@@ -39,7 +39,7 @@ const VERSION: &str = "4.0";
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 
 /// Прошлые имена: чистим при установке, чтобы не осталось двух копий.
-const OLD_NAMES: [&str; 3] = ["ORBIT", "Endervasya", "RustBrowser"];
+const OLD_NAMES: [&str; 4] = ["ORBIT", "Endervasya", "RustBrowser", "ORVYN"];
 
 const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ ORVYN
 Версия 2.2.0, редакция от 15 ноября 2026 года

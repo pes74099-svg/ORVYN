@@ -26,8 +26,7 @@ $setupDir = Join-Path $root "rustbrowser-setup"
 $browserTarget = "D:\build\rustbrowser"
 $setupTarget = "D:\build\orbit-setup"
 
-$env:PATH = "D:\toolchain\mingw64\bin;D:\Rust\cargo\bin;$env:PATH"
-$env:CARGO_HOME = "D:\Rust\cargo"
+$env:PATH = "D:\mingw\mingw64\bin;D:\Rust\rustup\toolchains\stable-x86_64-pc-windows-gnu\bin;$env:PATH"
 $env:RUSTUP_HOME = "D:\Rust\rustup"
 
 function Step([string]$text) { Write-Host "== $text" }
