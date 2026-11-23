@@ -110,6 +110,16 @@ fn url_encode(s: &str) -> String {
 }
 const NEWTAB_HTML: &str = include_str!("../assets/newtab.html");
 const UI_HTML: &str = include_str!("../assets/ui.html");
+
+/// Подставляем пресет прямо в начальную разметку: стиль применён до первой отрисовки,
+/// без мигания дефолтной темой после загрузки сохранённых настроек.
+fn ui_html_for(preset: &str) -> String {
+    let p = match preset {
+        "chrome" | "firefox" => preset,
+        _ => "orvyn",
+    };
+    UI_HTML.replace("__UI_PRESET__", p)
+}
 const FIND_JS: &str = include_str!("../assets/findbar.js");
 const READER_JS: &str = include_str!("../assets/reader.js");
 
@@ -715,7 +725,7 @@ impl App {
         let _ = dark; // CSS paints chrome bar; transparent avoids white flash on bounds changes.
         let chrome = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_bounds(rect(0.0, 0.0, w, CHROME_H))
-            .with_html(UI_HTML)
+            .with_html(ui_html_for(&store.settings.ui_style))
             .with_additional_browser_args(args.clone())
             .with_devtools(true)
             .with_background_color((0, 0, 0, 0))
@@ -850,10 +860,9 @@ impl App {
     }
 
 
-    /// Полоса закладок показывается только в Chrome-стиле и при наличии закладок.
+    /// Полоса закладок доступна во всех пресетах и включается настройкой.
     fn bookmarks_bar_visible(&self) -> bool {
-        self.store.settings.ui_style != "orvyn"
-            && self.store.settings.bookmarks_bar
+        self.store.settings.bookmarks_bar
             && !self.store.settings.toolbar_hidden
             && !self.store.bookmarks.is_empty()
     }
@@ -900,6 +909,12 @@ impl App {
         // Z-order перекладываем только при открытии/закрытии overlay, а не при каждом ресайзе.
         if overlay != self.last_overlay {
             self.last_overlay = overlay;
+            // Сообщаем контентной странице, что UI-оверлей активен: тогда её клик
+            // закрывает панель даже если WebView2 перехватил ввод раньше backdrop.
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let flag = if overlay { "true" } else { "false" };
+                let _ = wv.evaluate_script(&format!("window.__orvynOverlay = {};", flag));
+            }
             if overlay {
                 let _ = unsafe {
                     SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
@@ -3796,11 +3811,12 @@ impl App {
             }
             "uiStyle" => {
                 self.store.settings.ui_style = match v.as_str() {
-                    Some("orvyn") => "orvyn".to_string(),
+                    Some("chrome") => "chrome".to_string(),
                     Some("firefox") => "firefox".to_string(),
-                    _ => "chrome".to_string(),
+                    _ => "orvyn".to_string(),
                 };
                 self.layout();
+                self.reload_newtab();
             }
             "windowMode" => {
                 let mode = match v.as_str() {
@@ -4257,6 +4273,14 @@ pub fn run() {
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
                 app.layout();
                 app.sync_maximized();
+            }
+            Event::WindowEvent { event: WindowEvent::Focused(false), .. } => {
+                // Панель не должна «залипать», если окно потеряло фокус.
+                if app.panel.is_some() {
+                    app.panel = None;
+                    app.layout();
+                    app.refresh();
+                }
             }
             Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app.layout(),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),

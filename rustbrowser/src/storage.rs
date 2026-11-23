@@ -154,7 +154,8 @@ pub struct Settings {
     pub ai_model_custom: String,
     /// Жесты правой кнопкой мыши: назад/вперёд и прокрутка.
     pub mouse_gestures: bool,
-    /// Стиль интерфейса: "chrome" (по умолчанию) или "orvyn".
+    /// Пресет интерфейса: "orvyn" (по умолчанию, Chrome-подобный свой),
+    /// "chrome" (точный Chrome) или "firefox".
     pub ui_style: String,
     /// Показывать полосу закладок под панелью (по умолчанию выключено, как в Chrome).
     pub bookmarks_bar: bool,
@@ -229,7 +230,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_model_custom: String::new(),
             mouse_gestures: true,
-            ui_style: "chrome".to_string(),
+            ui_style: "orvyn".to_string(),
             bookmarks_bar: false,
             sync_folder: String::new(),
         }
@@ -264,8 +265,8 @@ impl Settings {
         ) {
             self.ui_font = "segoe".to_string();
         }
-        if !matches!(self.ui_style.as_str(), "orvyn" | "firefox") {
-            self.ui_style = "chrome".to_string();
+        if !matches!(self.ui_style.as_str(), "orvyn" | "chrome" | "firefox") {
+            self.ui_style = "orvyn".to_string();
         }
         self.ui_opacity = self.ui_opacity.clamp(60, 100);
         self.ui_blur = self.ui_blur.min(24);
@@ -1313,6 +1314,11 @@ mod tests {
 
         let mut s = Settings::default();
         s.ui_style = "netscape".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "orvyn");
+
+        let mut s = Settings::default();
+        s.ui_style = "chrome".into();
         s.sanitize_appearance();
         assert_eq!(s.ui_style, "chrome");
     }

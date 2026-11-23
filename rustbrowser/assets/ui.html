@@ -7,6 +7,8 @@
     --motion-fast: .15s;
     --motion: .15s;
     --motion-slow: .15s;
+    /* Панели и оверлей: единый 160 ms GPU-переход. */
+    --panel-dur: .16s;
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --bg: #0c1018;
     --surface: #131b26;
@@ -156,20 +158,21 @@
   body.light.suggesting::after { opacity: .45; }
   body.suggesting #tabbar { background: color-mix(in srgb, var(--bg) calc(var(--ui-opacity) * 100%), transparent); }
   body.suggesting #toolbar { background: color-mix(in srgb, var(--surface) calc(var(--ui-opacity) * 100%), transparent); }
-  body.suggesting #backdrop { display: none; }
+  body.suggesting #backdrop { opacity: 0; pointer-events: none; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
   .row { display: flex; align-items: center; }
   svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7;
         stroke-linecap: round; stroke-linejoin: round; }
   .btn svg { width: 20px; height: 20px; }
 
-  #backdrop { position: fixed; inset: 0; z-index: 1; display: none; overflow: hidden;
-    background: color-mix(in srgb, #070a10 .14, transparent); opacity: 0; transition: opacity var(--motion) var(--ease-out);
-    will-change: transform, opacity; contain: strict layout paint; }
-  body.haspanel #backdrop { display: block; opacity: 1; }
-  body.haspanel #backdrop.backdrop-in { animation: backdropIn var(--motion) var(--ease-out); }
-  body.light #backdrop { background: color-mix(in srgb, #eef3fa .14, transparent); }
-  @keyframes backdropIn { from { opacity: 0; } to { opacity: 1; } }
+  /* Backdrop всегда в DOM, но прозрачен и не ловит клики, когда панели нет.
+     Это даёт настоящий transition opacity вместо резкого display:none -> block. */
+  #backdrop { position: fixed; inset: 0; z-index: 1; overflow: hidden;
+    background: color-mix(in srgb, #070a10 .18, transparent); opacity: 0; pointer-events: none;
+    transition: opacity var(--panel-dur) var(--ease-out);
+    will-change: transform, opacity; contain: paint layout; }
+  body.haspanel:not(.suggesting) #backdrop { opacity: 1; pointer-events: auto; }
+  body.light #backdrop { background: color-mix(in srgb, #eef3fa .20, transparent); }
 
   /* ---------- вкладки ---------- */
   #tabbar {
@@ -357,19 +360,20 @@
     box-shadow: 0 24px 64px color-mix(in srgb, #000 70%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 4%, transparent);
     -webkit-backdrop-filter: blur(var(--ui-blur)) saturate(140%);
     backdrop-filter: blur(var(--ui-blur)) saturate(140%);
-    padding: 6px; z-index: 50; transform-origin: top right; will-change: transform, opacity;
-    contain: strict layout paint;
+    padding: 6px; z-index: 50; transform-origin: top right;
+    /* Два GPU-свойства и ничего больше: 160 ms, одна кривая, без reflow. */
+    opacity: 0; transform: translate3d(0, -6px, 0) scale(.992); pointer-events: none;
+    transition: opacity var(--panel-dur) var(--ease-out), transform var(--panel-dur) var(--ease-out);
+    will-change: transform, opacity; contain: paint layout;
     scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
   }
+  #panel.panel-open { opacity: 1; transform: translate3d(0, 0, 0) scale(1); pointer-events: auto; }
+  #panel.hidden { display: none; }
+  #panel.panel-closing { pointer-events: none; }
   body.light #panel { background: color-mix(in srgb, var(--surface) calc(var(--ui-opacity) * 100%), transparent); border-color: var(--surface3); box-shadow: 0 24px 64px color-mix(in srgb, #000 18%, transparent); }
   body.light.style-chrome #panel { border-color: var(--surface3); box-shadow: 0 2px 10px color-mix(in srgb, #000 24%, transparent); }
-  #panel:not(.hidden):not(.panel-closing) { animation: panelIn var(--motion) var(--ease-out); }
-  #panel.hidden { display: none; }
-  #panel.panel-closing { pointer-events: none; animation: panelOut .15s cubic-bezier(.4,0,1,1) forwards; }
   @keyframes dlPulse { from { transform: scale(1); } 50% { transform: scale(1.12); } to { transform: scale(1); } }
   @keyframes drop { from { opacity: 0; transform: translateY(-4px) scale(.99); } to { opacity: 1; transform: none; } }
-  @keyframes panelIn { from { opacity: 0; transform: translateY(-6px) scale(.992); } to { opacity: 1; transform: none; } }
-  @keyframes panelOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(.992); } }
   .phead { display: flex; align-items: center; justify-content: space-between; padding: 8px 9px; }
   .phead .t { font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 700; }
   .phead .act { font-size: 11px; color: var(--accent); padding: 3px 8px; border-radius: 7px; }
@@ -587,7 +591,7 @@
       var(--surface);
   }
   body.noanim .tab, body.noanim .tab .fav, body.noanim #backdrop, body.noanim .item, body.noanim #omnisug { animation: none !important; transition: none !important; }
-  body.noanim #panel, body.noanim #panel:not(.hidden):not(.panel-closing), body.noanim #panel.panel-closing, body.noanim #backdrop.backdrop-in { animation: none !important; transition: none !important; }
+  body.noanim #panel, body.noanim #panel.panel-open, body.noanim #panel.panel-closing { animation: none !important; transition: none !important; }
   .danger { color: var(--danger); }
   .pbtn.danger { color: var(--danger); border-color: rgba(255,107,129,.35); }
 
@@ -701,9 +705,56 @@
   body.style-firefox #panel { border-radius: 8px; }
   body.style-firefox #bookmarksbar { background: var(--surface); }
   body.style-firefox .wbtn:hover { background: var(--surface2); }
+
+  /* ---------- пресеты через data-ui-preset ---------- */
+  /* ORVYN (по умолчанию): знакомая компоновка Chrome, но свой характер. */
+  body[data-ui-preset="orvyn"] #omni { border-radius: 14px; }
+  body[data-ui-preset="orvyn"] .profilebtn,
+  body[data-ui-preset="orvyn"] .extbtn,
+  body[data-ui-preset="firefox"] .profilebtn,
+  body[data-ui-preset="firefox"] .extbtn { display: grid; place-items: center; }
+  body[data-ui-preset="orvyn"] .tab.active::after { height: 2px; }
+
+  /* Точный Chrome: нижние «ушки» активной вкладки, тонкие разделители,
+     слияние вкладки с тулбаром, пилюля 9999px и кнопки окна в стиле Windows Chrome. */
+  body[data-ui-preset="chrome"] #tabbar { height: 44px; padding: 8px 8px 0; gap: 0; background: var(--bg); border-bottom: 0; }
+  body[data-ui-preset="chrome"] #tablist { gap: 0; }
+  body[data-ui-preset="chrome"] .tab {
+    height: 36px; min-width: 132px; max-width: 240px; border-radius: 9px 9px 0 0;
+    background: transparent; border: 0; box-shadow: none; color: var(--muted);
+    contain: layout; /* ears выходят за пределы вкладки */
+  }
+  body[data-ui-preset="chrome"] .tab:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--text); }
+  body[data-ui-preset="chrome"] .tab.active { background: var(--surface); color: var(--text); box-shadow: none; }
+  body[data-ui-preset="chrome"] .tab.active::after { display: none; }
+  body[data-ui-preset="chrome"] .tab:not(.active)::after {
+    content: ""; position: absolute; right: 0; top: 9px; bottom: 8px; width: 1px;
+    background: var(--surface3); opacity: .85; pointer-events: none;
+  }
+  body[data-ui-preset="chrome"] .tab:not(.active):hover::after { opacity: 0; }
+  .tab .ear { display: none; }
+  body[data-ui-preset="chrome"] .tab.active .ear {
+    display: block; position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none;
+  }
+  body[data-ui-preset="chrome"] .tab.active .ear.l {
+    left: -10px; background: radial-gradient(circle at 100% 0, transparent 9px, var(--surface) 9.5px);
+  }
+  body[data-ui-preset="chrome"] .tab.active .ear.r {
+    right: -10px; background: radial-gradient(circle at 0 0, transparent 9px, var(--surface) 9.5px);
+  }
+  body[data-ui-preset="chrome"] #addtab { margin-left: 2px; border-radius: 50%; }
+  body[data-ui-preset="chrome"] #winctl { height: 44px; margin-top: -8px; }
+  body[data-ui-preset="chrome"] .wbtn { width: 46px; height: 44px; }
+  body[data-ui-preset="chrome"] .wbtn svg { width: 14px; height: 14px; }
+  body[data-ui-preset="chrome"] #toolbar { height: 48px; padding: 0 6px; background: var(--surface); border-bottom: 1px solid var(--surface3); }
+  body[data-ui-preset="chrome"] .btn { width: 34px; height: 34px; border-radius: 50%; }
+  body[data-ui-preset="chrome"] #omni { height: 36px; margin: 0 8px; border-radius: 9999px;
+                                        background: var(--surface2); border: 1px solid transparent; }
+  body[data-ui-preset="chrome"] #omni:focus-within { background: var(--surface); border-color: var(--accent);
+                                                     box-shadow: 0 1px 6px color-mix(in srgb, #000 22%, transparent); }
 </style>
 </head>
-<body>
+<body data-ui-preset="__UI_PRESET__">
   <div id="backdrop"></div>
 
   <div id="tabbar" class="row">
@@ -1071,7 +1122,8 @@
       const isBlank = !t.url || t.url === ORVYN_NEWTAB || host === "Новая вкладка";
       const letter = (host === "Новая вкладка" || host === "Поиск" ? "o" : host.trim().charAt(0)) || "o";
       const title = t.incognito ? "Инкогнито" : label;
-      el.innerHTML = '<span class="fav">' + (isBlank ? I.globe : esc(t.incognito ? "I" : letter.toUpperCase())) + '</span>' +
+      el.innerHTML = '<span class="ear l"></span><span class="ear r"></span>' +
+                     '<span class="fav">' + (isBlank ? I.globe : esc(t.incognito ? "I" : letter.toUpperCase())) + '</span>' +
                      (t.group ? '<span class="gdot" title="Группа: ' + esc(t.group) + '"></span>' : '') +
                      '<span class="ttl">' + esc(title) + '</span>' +
                      (t.muted ? '<span class="mute" title="Звук выключен">' + I.mute + '</span>' : '') +
@@ -1217,7 +1269,7 @@
       const k = el.getAttribute("data-set");
       if (el === active) return;
       const map = {
-        searchEngine: st.searchEngine || "ddg", theme: st.theme || "dark", uiStyle: st.uiStyle || "chrome",
+        searchEngine: st.searchEngine || "ddg", theme: st.theme || "dark", uiStyle: st.uiStyle || "orvyn",
         uiOpacity: String(st.uiOpacity ?? 100), uiBlur: String(st.uiBlur ?? 0), wallpaper: st.wallpaper || "none",
         idle: String(st.idleMinutes ?? 5), ramLimit: String(st.ramLimit ?? 0),
         aiEndpoint: st.aiEndpoint || "", aiModelCustom: st.aiModelCustom || "", syncFolder: st.syncFolder || ""
@@ -1278,56 +1330,61 @@
     }
   }
 
+  // Открытие/закрытие панели — только transform + opacity (GPU, 160 ms).
+  // Скрытое состояние наступает строго по transitionend, без таймеров.
+  let panelCloseToken = 0;
+  let panelCloseDone = null;
+  function openPanelEl(p) {
+    panelCloseToken++;
+    if (panelCloseDone) {
+      p.removeEventListener("transitionend", panelCloseDone);
+      panelCloseDone = null;
+    }
+    p.classList.remove("panel-closing");
+    const wasHidden = p.classList.contains("hidden");
+    if (wasHidden) {
+      p.classList.remove("hidden");
+      void p.offsetWidth; // единственный reflow на открытие: transition стартует гарантированно
+    }
+    p.classList.add("panel-open");
+    return wasHidden;
+  }
+  function closePanelEl(p) {
+    if (p.classList.contains("hidden")) return;
+    const token = ++panelCloseToken;
+    p.classList.add("panel-closing");
+    p.classList.remove("panel-open");
+    if (prefersReducedMotion()) {
+      p.classList.add("hidden");
+      p.classList.remove("panel-closing");
+      return;
+    }
+    const done = (e) => {
+      if (e && (e.target !== p || e.propertyName !== "opacity")) return;
+      p.removeEventListener("transitionend", done);
+      if (panelCloseDone === done) panelCloseDone = null;
+      if (token !== panelCloseToken) return;
+      p.classList.add("hidden");
+      p.classList.remove("panel-closing");
+    };
+    panelCloseDone = done;
+    p.addEventListener("transitionend", done);
+  }
+
   function renderPanel() {
     const p = $("panel");
-    const bd = $("backdrop");
     if (!st.panel) {
-      if (bd) bd.classList.remove("backdrop-in");
-      if (!p.classList.contains("hidden") && !p.classList.contains("panel-closing")) {
-        if (prefersReducedMotion()) {
-          p.classList.add("hidden");
-          p.classList.remove("panel-closing");
-          p.style.animation = "";
-        } else {
-          p.classList.add("panel-closing");
-          let finished = false;
-          const done = () => {
-            if (finished) return;
-            finished = true;
-            p.classList.add("hidden");
-            p.classList.remove("panel-closing");
-            p.style.animation = "";
-          };
-          p.addEventListener("animationend", done, { once: true });
-        }
-      }
+      closePanelEl(p);
       lastPanelSig = "";
       lastPanelName = null;
       return;
     }
-    if (p.classList.contains("panel-closing")) {
-      p.classList.remove("panel-closing");
-      p.style.animation = "";
-    }
+    const wasHidden = openPanelEl(p);
     const sig = panelSignature(st);
     if (sig === lastPanelSig && st.panel === lastPanelName) return;
     lastPanelSig = sig;
     const samePanel = st.panel === lastPanelName;
     lastPanelName = st.panel;
-    const wasHidden = p.classList.contains("hidden");
-    p.classList.remove("hidden");
-    if (wasHidden) {
-      if (!prefersReducedMotion()) {
-        if (bd) { bd.classList.remove("backdrop-in"); bd.style.removeProperty("animation"); void bd.offsetWidth; bd.classList.add("backdrop-in"); }
-        p.style.removeProperty("animation");
-      } else {
-        p.style.setProperty("animation", "none", "important");
-        if (bd) { bd.classList.remove("backdrop-in"); bd.style.setProperty("animation", "none", "important"); }
-      }
-    } else if (prefersReducedMotion()) {
-      p.style.setProperty("animation", "none", "important");
-      if (bd) bd.style.setProperty("animation", "none", "important");
-    }
     const scrollTop = samePanel ? p.scrollTop : 0;
     const searchValue = ($("setsearch") || {}).value || "";
     const snap = saveInputs();
@@ -1939,12 +1996,12 @@
 
       h += '<div class="setsec" data-sec="look">';
       h += '<div class="sect">Внешний вид</div>';
-      h += '<div class="sform"><div class="fline"><span class="note" style="flex:1 1 auto">Стиль интерфейса</span><select data-set="uiStyle" data-k="uiStyle">' +
-           '<option value="chrome"' + (st.uiStyle !== "orvyn" && st.uiStyle !== "firefox" ? " selected" : "") + '>Chrome — по умолчанию</option>' +
-           '<option value="firefox"' + (st.uiStyle === "firefox" ? " selected" : "") + '>Firefox — как в Firefox</option>' +
-           '<option value="orvyn"' + (st.uiStyle === "orvyn" ? " selected" : "") + '>ORVYN</option>' +
+      h += '<div class="sform"><div class="fline"><span class="note" style="flex:1 1 auto">Пресет интерфейса</span><select data-set="uiStyle" data-k="uiStyle">' +
+           '<option value="orvyn"' + (st.uiStyle !== "chrome" && st.uiStyle !== "firefox" ? " selected" : "") + '>ORVYN — Chrome-подобный, свой (по умолчанию)</option>' +
+           '<option value="chrome"' + (st.uiStyle === "chrome" ? " selected" : "") + '>Chrome — точный стиль</option>' +
+           '<option value="firefox"' + (st.uiStyle === "firefox" ? " selected" : "") + '>Firefox — Proton</option>' +
            '</select></div>' +
-           '<div class="note">Chrome-стиль повторяет привычную раскладку: вкладки сверху, омнибокс-пилюля, круглые кнопки. Firefox-стиль — те же скорость и раскладка, но цвета, вкладки и панели как в Firefox. Тема и акценты работают во всех стилях.</div></div>';
+           '<div class="note">«ORVYN» — знакомая раскладка Chrome (вкладки, полная строка навигации, омнибокс-пилюля) с собственным характером и плавностью Firefox. «Chrome» — точное оформление с «ушками» вкладок и слиянием активной вкладки с панелью. «Firefox» — цвета и вкладки Proton. Тема, акценты и видимость элементов работают во всех пресетах.</div></div>';
       h += '<div class="item" data-t="bookmarksBar"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Полоса закладок</div><div class="l2">под панелью, как в Chrome (выкл. по умолчанию)</div></div>' + switchRow(st.bookmarksBar) + '</div>';
       h += '<div class="sform"><div class="fline"><select data-set="theme" data-k="theme">' +
            '<option value="dark"' + (st.theme === "dark" ? " selected" : "") + '>Тёмная тема</option>' +
@@ -2607,7 +2664,7 @@
     const bb = $("bookmarksbar");
     if (!bb) return;
     const items = s.bookmarks || [];
-    const show = s.uiStyle !== "orvyn" && !!s.bookmarksBar && items.length > 0;
+    const show = !!s.bookmarksBar && items.length > 0;
     const sig = (show ? "1" : "0") + "|" + items.slice(0, 16).map((b) => b.url + "\u0001" + (b.title || "")).join("\u0002");
     if (sig === lastBarSig) return;
     lastBarSig = sig;
@@ -2643,8 +2700,10 @@
       document.body.classList.toggle("haspanel", !!s.panel);
       document.body.classList.toggle("light", s.theme === "light");
       document.body.classList.toggle("amoled", s.theme === "amoled");
-      document.body.classList.toggle("style-chrome", s.uiStyle !== "orvyn");
-      document.body.classList.toggle("style-firefox", s.uiStyle === "firefox");
+      const preset = (s.uiStyle === "chrome" || s.uiStyle === "firefox") ? s.uiStyle : "orvyn";
+      document.body.setAttribute("data-ui-preset", preset);
+      document.body.classList.toggle("style-chrome", preset === "chrome");
+      document.body.classList.toggle("style-firefox", preset === "firefox");
       document.body.classList.toggle("maximized", !!s.maximized);
       document.body.classList.toggle("fullscreen", !!s.fullscreen);
       const b = document.body;
@@ -2662,7 +2721,7 @@
       b.classList.add("shape-" + (s.tabShape || "rounded"));
       b.classList.remove("wall-none", "wall-aurora", "wall-grid", "wall-dots", "wall-paper");
       b.classList.add("wall-" + (s.wallpaper || "none"));
-      const hasBm = s.uiStyle !== "orvyn" && !!s.bookmarksBar && !s.toolbarHidden && (s.bookmarks || []).length > 0;
+      const hasBm = !!s.bookmarksBar && !s.toolbarHidden && (s.bookmarks || []).length > 0;
       const top = s.fullscreen ? 0 : (38 + (s.toolbarHidden ? 0 : (s.addressRow ? 88 : 54)) + (hasBm ? 32 : 0));
       b.style.setProperty("--chrome-top", top + "px");
     }
@@ -3036,16 +3095,38 @@
     else if (e.altKey && k === "arrowleft") { e.preventDefault(); ipc({ cmd: "back" }); }
     else if (e.altKey && k === "arrowright") { e.preventDefault(); ipc({ cmd: "forward" }); }
     else if (e.altKey && k === "home") { e.preventDefault(); ipc({ cmd: "home" }); }
-    else if (k === "escape") { ipc({ cmd: "panel", name: "" }); }
+    else if (k === "escape") {
+      const m = $("ctxToolbar"); if (m) m.classList.add("hidden");
+      hideSug();
+      typing = false;
+      ipc({ cmd: "panel", name: "" });
+    }
   }, true);
 
+  // Клик вне панели закрывает её. Исключаем только сами панели и toolbar-контролы,
+  // чтобы не гонять тумблер «открыть/закрыть» и не ломать ввод в омнибоксе.
+  // Клик по пустому месту (backdrop) и по контентному WebView обрабатывается здесь
+  // и на стороне Rust (rb:"pointer" из inject_script).
+  const PANEL_KEEP = "#panel, #menu, #shield, #downloads, #musicbtn, #profilebtn, #extbtn, #aibtn, #omni, button, input, select, a, .item, .sg";
   document.addEventListener("mousedown", (e) => {
     const p = $("panel");
-    if (p.classList.contains("hidden")) return;
-    if (p.contains(e.target) || e.target.closest("#menu") || e.target.closest("#shield") ||
-        e.target.closest("#downloads") || e.target.closest("#musicbtn")) return;
+    if (!p || p.classList.contains("hidden")) return;
+    const t = e.target;
+    if (t && typeof t.closest === "function" && t.closest(PANEL_KEEP)) return;
     ipc({ cmd: "panel", name: "" });
   }, true);
+
+  // Клик внутри панели никогда не должен её закрывать.
+  (function () {
+    const p = $("panel");
+    if (!p) return;
+    p.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+      const m = $("ctxToolbar"); if (m) m.classList.add("hidden");
+      const s = $("omnisug"); if (s && !s.classList.contains("hidden")) hideSug();
+    });
+    p.addEventListener("click", (e) => e.stopPropagation());
+  })();
 
   let dragFrom = null;
   const tabbar = $("tabbar");

@@ -205,6 +205,15 @@ pub fn inject_script(protect: bool, gestures: bool) -> String {
   var blockedCount = 0;
   window.__orvynProtect = {protect};
   window.__orvynGestures = {gestures};
+  // true, пока Rust держит поверх страницы UI-оверлей (панель/меню).
+  window.__orvynOverlay = false;
+
+  // Клик по контентному WebView закрывает панель, если ввод дошёл до страницы
+  // раньше, чем до прозрачного backdrop хром-WebView.
+  document.addEventListener("pointerdown", function(e) {{
+    if (!window.__orvynOverlay) return;
+    try {{ window.ipc.postMessage(JSON.stringify({{ rb: "pointer" }})); }} catch (err) {{}}
+  }}, true);
 
   // Рантайм-переключатель для правил «защита на этом сайте».
   // Меняется из Rust через evaluate_script, без перезагрузки страницы.

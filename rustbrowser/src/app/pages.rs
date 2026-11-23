@@ -10,6 +10,15 @@ impl App {
         let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
         let kind = v["rb"].as_str().unwrap_or("");
         match kind {
+            "pointer" => {
+                // Клик по странице при открытом оверлее: закрываем панель и возвращаем
+                // контентный WebView в верхний слой единым проходом layout().
+                if self.panel.is_some() {
+                    self.panel = None;
+                    self.layout();
+                    self.refresh();
+                }
+            }
             "blocked" => {
                 self.blocked = self.blocked.saturating_add(1);
                 if let Some(h) = v["host"].as_str() {
