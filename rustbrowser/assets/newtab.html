@@ -202,16 +202,29 @@
   .search .go:hover { transform: scale(1.06); filter: brightness(1.08); }
   .search .go svg { width: 18px; height: 18px; fill: none; stroke: #051018; stroke-width: 2.2; stroke-linecap: round; }
 
-  .tiles { margin-top: clamp(26px, 4.4vh, 44px); display: grid; grid-template-columns: repeat(6, 100px);
-           gap: 13px; justify-content: center; }
-  .tile { height: 100px; border-radius: 18px; background: rgba(15,20,29,.82); border: 1px solid #192231;
-          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-          text-decoration: none; color: #b6c2d8; font-size: 12px;
-          transition: transform .16s ease, background .16s, border-color .16s, box-shadow .16s; }
-  .tile:hover { transform: translateY(-4px); background: rgba(25,32,45,.96); border-color: #2b3a52;
-                color: #fff; box-shadow: 0 16px 36px rgba(0,0,0,.4); }
-  .tile .logo { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
-                font-size: 16px; font-weight: 700; color: #051018; }
+  /* Ярлыки в стиле Google — компактные, сверху, иконка + текст под ней. */
+  .shortcuts { margin-top: 16px; display: flex; align-items: center; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+  .addtile { width: 72px; height: 78px; border-radius: 10px; border: 2px dashed #9aa0a6; background: transparent;
+             display: grid; place-items: center; color: #9aa0a6; font-size: 24px; font-weight: 700;
+             cursor: pointer; transition: border-color .12s, background .12s, color .12s; }
+  .addtile:hover { border-color: var(--accent); color: var(--accent); background: rgba(79,209,255,.08); }
+  body.light .addtile { border-color: #9aa0a6; color: #5f6368; }
+  body.light .addtile:hover { border-color: #1a73e8; color: #1a73e8; background: #e8f0fe; }
+  body.amoled .addtile { border-color: #5f6368; color: #e8eaed; }
+  body.amoled .addtile:hover { border-color: var(--accent); color: var(--accent); background: rgba(255,255,255,.06); }
+  .tile { width: 72px; height: 78px; border-radius: 10px; background: transparent; border: 0;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          text-decoration: none; color: inherit; font-size: 12.5px; font-weight: 500;
+          transition: opacity .12s, background .12s; }
+  .tile:hover { background: rgba(255,255,255,.08); border-radius: 10px; }
+  body.light .tile { color: #202124; }
+  body.light .tile:hover { background: #f1f3f4; }
+  body.amoled .tile:hover { background: rgba(255,255,255,.06); }
+  .tile .logo { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center;
+                font-size: 20px; font-weight: 700; color: #051018; margin-bottom: 6px; }
+  body.light .tile .logo { color: #3c4043; }
+  body.amoled .tile .logo { color: #e8eaed; }
   .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
   .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
   .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
@@ -362,22 +375,11 @@
   <canvas id="snowCanvas"></canvas>
   <canvas id="particlesCanvas"></canvas>
   <div class="wrap">
-    <div class="orb">
-      <svg viewBox="0 0 78 78">
-        <defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#4fd1ff"/><stop offset="1" stop-color="#8b7cff"/>
-        </linearGradient></defs>
-        <ellipse cx="39" cy="39" rx="32" ry="13.5" transform="rotate(-26 39 39)"
-                 fill="none" stroke="url(#og2)" stroke-width="2.2" opacity=".9"/>
-        <circle cx="39" cy="39" r="9" fill="url(#og2)"/>
-        <circle cx="39" cy="39" r="15.5" fill="none" stroke="rgba(79,209,255,.22)" stroke-width="1"/>
-        <g class="sat"><circle cx="71" cy="39" r="3.4" fill="#d8f4ff"/></g>
-      </svg>
+    <div class="shortcuts">
+      <div class="tiles" id="tiles"></div>
+      <button class="addtile" id="addTile" type="button" title="Добавить ярлык">+</button>
+      <button class="editlink" id="editTiles" type="button">Изменить ярлыки</button>
     </div>
-    <div class="wordmark">ORVYN</div>
-
-    <div class="clock" id="clock">--:--</div>
-    <div class="date" id="date"></div>
 
     <form class="search" id="sf" autocomplete="off">
       <input id="q" placeholder="Поиск или адрес сайта" autofocus>
@@ -385,9 +387,6 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
       </button>
     </form>
-
-    <div class="tiles" id="tiles"></div>
-    <button class="editlink" id="editTiles" type="button">Изменить ярлыки</button>
 
     <div class="badge"><span class="dot"></span>Реклама и трекеры отключены</div>
   </div>
@@ -654,6 +653,8 @@
   }
   const editBtn = document.getElementById("editTiles");
   if (editBtn) editBtn.onclick = openEditor;
+  const newTileBtn = document.getElementById("addTile");
+  if (newTileBtn) newTileBtn.onclick = openEditor;
   if (editor) {
     editor.addEventListener("mousedown", (e) => { if (e.target === editor) closeEditor(); });
     const closeBtn = document.getElementById("teClose");

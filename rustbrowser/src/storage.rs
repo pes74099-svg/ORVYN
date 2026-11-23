@@ -230,7 +230,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_model_custom: String::new(),
             mouse_gestures: true,
-            ui_style: "orvyn".to_string(),
+            ui_style: "chrome".to_string(),
             bookmarks_bar: false,
             sync_folder: String::new(),
         }
@@ -401,7 +401,7 @@ impl Default for ThemeProfile {
         Self {
             version: 2,
             name: String::new(),
-            theme: "dark".to_string(),
+            theme: "light".to_string(),
             accent: "#4fd1ff".to_string(),
             accent2: "#8b7cff".to_string(),
             tab_shape: "rounded".to_string(),

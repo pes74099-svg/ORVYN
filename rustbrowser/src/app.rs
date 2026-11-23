@@ -516,14 +516,15 @@ struct App {
 /// Стандартные быстрые сайты новой вкладки.
 fn default_shortcuts() -> Vec<storage::Shortcut> {
     let pairs = [
+        ("Gmail", "https://mail.google.com"),
         ("YouTube", "https://www.youtube.com"),
+        ("Карты", "https://maps.google.com"),
+        ("Переводчик", "https://translate.google.com"),
         ("ВКонтакте", "https://vk.com"),
         ("GitHub", "https://github.com"),
         ("Steam", "https://store.steampowered.com"),
         ("Википедия", "https://ru.wikipedia.org"),
         ("Музыка", "#music"),
-        ("Почта", "https://mail.google.com"),
-        ("Карты", "https://maps.google.com"),
     ];
     pairs
         .iter()
