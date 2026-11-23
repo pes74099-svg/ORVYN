@@ -170,11 +170,20 @@
   .wrap { position: relative; z-index: 1; display: flex; flex-direction: column;
           align-items: center; width: 100%; }
 
+  .header { width: 100%; max-width: 660px; display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
+  .header .logo { width: 56px; height: 56px; display: grid; place-items: center; margin-bottom: 10px; }
+  .header .logo svg { width: 100%; height: 100%; overflow: visible; }
+  .header .logo .sat { animation: orbit 9s linear infinite; transform-origin: 28px 28px; }
+  body.noanim .header .logo .sat { animation: none; }
+  @keyframes orbit { to { transform: rotate(360deg); } }
+
+  /* Скрываем старые элементы ORVYN-стиля в Firefox-пресете */
+  body.style-firefox .orb, body.style-firefox .wordmark, body.style-firefox .clock, body.style-firefox .date { display: none !important; }
+
   .orb { width: 78px; height: 78px; margin-bottom: 20px; position: relative; }
   .orb svg { width: 100%; height: 100%; overflow: visible; }
   .orb .sat { animation: orbit 9s linear infinite; transform-origin: 39px 39px; }
   body.noanim .orb .sat { animation: none; }
-  @keyframes orbit { to { transform: rotate(360deg); } }
 
   .wordmark { font-size: 10px; font-weight: 700; letter-spacing: .52em; text-transform: uppercase;
               color: var(--muted); margin-bottom: 16px; padding-left: .52em; }
@@ -186,6 +195,7 @@
   .date { margin-top: 10px; color: var(--muted); font-size: 13.5px; letter-spacing: .04em; }
 
   .search { margin-top: clamp(22px, 3.6vh, 36px); width: 100%; max-width: 660px; position: relative; }
+  body.style-firefox .search { margin-top: clamp(40px, 6vh, 80px); }
   .search input {
     width: 100%; height: 58px; padding: 0 58px 0 22px; border-radius: 18px;
     background: rgba(13,18,27,.9); border: 1px solid #1d2738; color: #e9eefb;
@@ -215,8 +225,9 @@
   body.amoled .addtile:hover { border-color: var(--accent); color: var(--accent); background: rgba(255,255,255,.06); }
   .tile { width: 72px; height: 78px; border-radius: 10px; background: transparent; border: 0;
           display: flex; flex-direction: column; align-items: center; justify-content: center;
-          text-decoration: none; color: inherit; font-size: 12.5px; font-weight: 500;
-          transition: opacity .12s, background .12s; }
+          text-decoration: none; color: inherit; font-size: 12px; font-weight: 500;
+          line-height: 1.15; transition: opacity .12s, background .12s; overflow: hidden; }
+  .tile > *:not(.logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
   .tile:hover { background: rgba(255,255,255,.08); border-radius: 10px; }
   body.light .tile { color: #202124; }
   body.light .tile:hover { background: #f1f3f4; }
@@ -246,10 +257,14 @@
   .sign { position: relative; z-index: 1; margin-top: 14px; font-size: 10px; letter-spacing: .3em;
           text-transform: uppercase; color: #2c3850; padding-left: .3em; }
 
+  /* Firefox-стиль: убираем лишние элементы, оставляем только логотип, поиск, ярлыки */
+  body.style-firefox .badge, body.style-firefox .hint, body.style-firefox .sign, body.style-firefox .cust { display: none !important; }
+
   .editlink { margin-top: 16px; padding: 7px 14px; border-radius: 999px; border: 1px solid transparent;
               background: transparent; color: #7c89a4; font: inherit; font-size: 12px; cursor: pointer; }
   .editlink:hover { background: rgba(255,255,255,.06); color: #c7d2e5; }
   body.light .editlink { color: #6b7a93; }
+  body.style-firefox .editlink { display: none !important; }
   body.light .editlink:hover { background: rgba(20,40,70,.06); color: #24344c; }
   body.style-chrome .editlink { color: #5f6368; }
   body.style-chrome .editlink:hover { background: #f1f3f4; color: #202124; }
@@ -363,30 +378,71 @@
     .search { margin-top: 16px; }
     .clock { font-size: 46px; }
   }
-  /* Chrome-стиль в светлой теме: убираем карточки у ярлыков. */
-  body.light.style-chrome .tile { background: transparent; border: 0; color: #202124; }
-  body.light.style-chrome .tile:hover { background: #f1f3f4; color: #202124; }
-  body.light.style-chrome .search input { box-shadow: none; }
-  body.light.style-chrome .search input:focus { box-shadow: 0 1px 6px rgba(32,33,36,.24); }
-  body.light.style-chrome .search input:hover { box-shadow: 0 1px 6px rgba(32,33,36,.18); }
+  /* Firefox-стиль: ярлыки в одну строку снизу, иконки квадратные + текст под ними. */
+  body.style-firefox .shortcuts { margin-top: 30px; gap: 14px; }
+  body.style-firefox .tiles { display: flex; flex-wrap: nowrap; gap: 16px; justify-content: center; padding-bottom: 10px; }
+  body.style-firefox .addtile { width: 76px; height: 76px; font-size: 26px; }
+  body.style-firefox .tile { width: 76px; height: 76px; flex-direction: column; align-items: center; gap: 8px; background: #2a2a35; border: 1px solid #3a3a47; border-radius: 10px; color: #e8eaed; font-size: 12px; text-decoration: none; transition: background .12s, border-color .12s; overflow: hidden; }
+  body.style-firefox .tile:hover { background: #3a3a47; border-color: #5c5c70; }
+  body.style-firefox .tile .logo { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #051018; margin-bottom: 2px; overflow: hidden; }
+  body.style-firefox .tile .logo { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
+  body.style-firefox .tile .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile .t4 { background: linear-gradient(135deg,#c0c6ff,#8b93ff); }
+  body.style-firefox .tile .t5 { background: linear-gradient(135deg,#ffd166,#ff9f45); }
+  body.style-firefox .tile .t6 { background: linear-gradient(135deg,#ff8fd6,#a97bff); }
+  body.style-firefox .tile .t7 { background: linear-gradient(135deg,#ff6b6b,#ffb35a); }
+  body.style-firefox .tile .t8 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile .logo span { display: block; text-align: center; }
+  body.style-firefox .tile > *:not(.logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+  body.style-firefox .tile { width: 76px; height: 76px; flex-direction: column; align-items: center; gap: 8px; background: #2a2a35; border: 1px solid #3a3a47; border-radius: 10px; color: #e8eaed; font-size: 12px; text-decoration: none; transition: background .12s, border-color .12s; overflow: hidden; }
+  body.style-firefox .tile:hover { background: #3a3a47; border-color: #5c5c70; }
+  body.style-firefox .tile .logo { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #051018; margin-bottom: 2px; overflow: hidden; }
+  body.style-firefox .tile .logo { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
+  body.style-firefox .tile .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile .t4 { background: linear-gradient(135deg,#c0c6ff,#8b93ff); }
+  body.style-firefox .tile .t5 { background: linear-gradient(135deg,#ffd166,#ff9f45); }
+  body.style-firefox .tile .t6 { background: linear-gradient(135deg,#ff8fd6,#a97bff); }
+  body.style-firefox .tile .t7 { background: linear-gradient(135deg,#ff6b6b,#ffb35a); }
+  body.style-firefox .tile .t8 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile .logo span { display: block; text-align: center; }
+  body.style-firefox .tile:not(.extra) .logo { width: 44px; height: 44px; }
 </style>
 </head>
 <body class="{{THEME}} {{WALL}} {{STYLE}}">
   <canvas id="snowCanvas"></canvas>
   <canvas id="particlesCanvas"></canvas>
   <div class="wrap">
+    <div class="header">
+      <div class="logo">
+        <svg viewBox="0 0 78 78">
+          <defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#4fd1ff"/><stop offset="1" stop-color="#8b7cff"/>
+          </linearGradient></defs>
+          <ellipse cx="39" cy="39" rx="32" ry="13.5" transform="rotate(-26 39 39)"
+                   fill="none" stroke="url(#og2)" stroke-width="2.2" opacity=".9"/>
+          <circle cx="39" cy="39" r="9" fill="url(#og2)"/>
+          <circle cx="39" cy="39" r="15.5" fill="none" stroke="rgba(79,209,255,.22)" stroke-width="1"/>
+          <g class="sat"><circle cx="71" cy="39" r="3.4" fill="#d8f4ff"/></g>
+        </svg>
+      </div>
+    </div>
+
+    <form class="search" id="sf" autocomplete="off">
+      <input id="q" placeholder="Найти в Google или введите адрес сайта" autofocus>
+      <button class="go" type="submit" title="Найти">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
+      </button>
+    </form>
+
     <div class="shortcuts">
       <div class="tiles" id="tiles"></div>
       <button class="addtile" id="addTile" type="button" title="Добавить ярлык">+</button>
       <button class="editlink" id="editTiles" type="button">Изменить ярлыки</button>
     </div>
-
-    <form class="search" id="sf" autocomplete="off">
-      <input id="q" placeholder="Поиск или адрес сайта" autofocus>
-      <button class="go" type="submit" title="Найти">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
-      </button>
-    </form>
 
     <div class="badge"><span class="dot"></span>Реклама и трекеры отключены</div>
   </div>
