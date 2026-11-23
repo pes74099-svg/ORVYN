@@ -1485,7 +1485,7 @@
       h += '<div class="item" data-a="music"><span class="ic">' + I.music + '</span><div class="body"><div class="l1">Музыка</div><div class="l2">бесплатные сервисы и обход региона</div></div></div>';
       h += '<div class="item" data-a="fullscreen"><span class="ic">' + I.cam + '</span><div class="body"><div class="l1">Полный экран</div><div class="l2">F11 · ' + (st.fullscreen ? 'выйти' : 'страница на весь экран') + '</div></div></div>';
       h += '<div class="item" data-a="devtools"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">DevTools</div><div class="l2">Ctrl+Shift+I</div></div></div>';
-      h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div><div class="l2">' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.0") + '</div></div></div>';
+      h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div><div class="l2">' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.1") + '</div></div></div>';
     }
 
     if (st.panel === "music") {
@@ -2101,7 +2101,8 @@
       h += '<div class="sform"><div class="fline"><input data-set="aiEndpoint" data-k="aiEndpoint" spellcheck="false" placeholder="https://api.openai.com/v1 (пусто — бесплатный AI)" value="' + esc(st.aiEndpoint || "") + '"></div>' +
            '<div class="fline"><input data-set="aiModelCustom" data-k="aiModelCustom" spellcheck="false" placeholder="Модель: gpt-4o-mini, llama-3.3-70b…" value="' + esc(st.aiModelCustom || "") + '"></div>' +
            '<div class="fline"><input data-set="aiKey" data-k="aiKey" type="password" spellcheck="false" placeholder="' + (st.aiKeySet ? "Ключ сохранён — введи новый, чтобы заменить" : "API-ключ провайдера") + '" value=""></div>' +
-           '<div class="note">Свой OpenAI-совместимый провайдер: полный адрес API и модель. Ключ хранится локально в store.json открытым текстом — не вводи чужой ключ на общем ПК. Пустые поля = бесплатный ORVYN AI без ключей.</div></div>';
+           '<div class="fline"><button class="pbtn" data-a="aiOmni">OmniRoute · auto</button><button class="pbtn" data-a="aiOmniFast">OmniRoute · auto/fast</button></div>' +
+           '<div class="note">OmniRoute: локальный AI-гейтвей на http://localhost:20128/v1. Модель auto выбирает провайдера сама, auto/fast — самый быстрый вариант. Ключ бери из раздела Dashboard → Endpoints; гейтвей должен быть запущен. Свой OpenAI-совместимый провайдер: полный адрес API и модель. Ключ хранится локально в store.json открытым текстом — не вводи чужой ключ на общем ПК. Пустые поля = бесплатный ORVYN AI без ключей.</div></div>';
       h += '</div>';
 
       h += '<div class="setsec" data-sec="sites">';
@@ -2255,7 +2256,7 @@
 
     if (st.panel === "about") {
       h += '<div class="phead"><span class="t">О браузере</span><span class="act" data-a="close">Закрыть</span></div>';
-      h += '<div class="about"><b>' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.0") + '</b> — лёгкий браузер на Rust.<br>' +
+      h += '<div class="about"><b>' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.1") + '</b> — лёгкий браузер на Rust.<br>' +
            'Оболочка, вкладки и вся логика — Rust (tao + wry), движок — WebView2 (Chromium).<br>' +
            'Без Electron и лишних фоновых процессов.<br>' +
            'Поиск: DuckDuckGo по умолчанию, Google и своя выдача ORVYN — на выбор.<br>' +
@@ -2366,6 +2367,15 @@
         else if (a === "themeExport") ipc({ cmd: "themeExport" });
         else if (a === "themeImport") ipc({ cmd: "themeImport" });
         else if (a === "themeShare") copyPlain(st.themeJson || "");
+        else if (a === "aiOmni" || a === "aiOmniFast") {
+          const setProviderField = (key, value) => {
+            const field = p.querySelector('[data-set="' + key + '"]');
+            if (field) { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); }
+          };
+          setProviderField("aiEndpoint", "http://localhost:20128/v1");
+          setProviderField("aiModelCustom", a === "aiOmniFast" ? "auto/fast" : "auto");
+          if (!settingValue("aiOn")) ipc({ cmd: "toggle", name: "aiOn" });
+        }
         else if (a === "themeSave") ipc({ cmd: "themeSave", name: ($("themename") || {}).value || "" });
         else if (a === "spaceSave") ipc({ cmd: "spaceSave" });
         else if (a === "setSave") ipc({ cmd: "setSave", name: ($("setname") || {}).value || "" });
