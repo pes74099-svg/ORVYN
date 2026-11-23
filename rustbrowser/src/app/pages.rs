@@ -19,6 +19,22 @@ impl App {
                     self.refresh();
                 }
             }
+            "fullscreen" => {
+                // Видео вошло/вышло из полноэкранного режима элемента (YouTube F и т.п.).
+                // Скрываем хром-бар и расширяем контент на всё окно — без чёрных рамок.
+                let on = v["on"].as_bool().unwrap_or(false);
+                let cur = self.tabs.get(self.active).map(|t| t.id);
+                let change = if on {
+                    self.video_fullscreen_tab != cur
+                } else {
+                    self.video_fullscreen_tab.is_some()
+                };
+                if change {
+                    self.video_fullscreen_tab = if on { cur } else { None };
+                    self.layout();
+                    self.refresh();
+                }
+            }
             "blocked" => {
                 self.blocked = self.blocked.saturating_add(1);
                 if let Some(h) = v["host"].as_str() {

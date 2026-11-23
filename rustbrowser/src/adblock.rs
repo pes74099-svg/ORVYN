@@ -439,6 +439,18 @@ pub fn inject_script(protect: bool, gestures: bool) -> String {
     try {{ window.ipc.postMessage(JSON.stringify({{ rb: "gesture", action: action }})); }} catch (err) {{}}
   }}, true);
 
+  // --- полноэкранный элемент (видео YouTube и т.п.): убираем хром-бар,
+  // чтобы не было чёрных рамок, как в других браузерах ---
+  try {{
+    document.addEventListener("fullscreenchange", function(e) {{
+      var on = !!document.fullscreenElement;
+      if (window.__orvynVideoFullscreen !== on) {{
+        window.__orvynVideoFullscreen = on;
+        try {{ window.ipc.postMessage(JSON.stringify({{ rb: "fullscreen", on: on }})); }} catch (err) {{}}
+      }}
+    }}, true);
+  }} catch (e) {{}}
+
   // --- пользовательские скрипты (замена расширениям) ---
   {userscripts}
 

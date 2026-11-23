@@ -41,6 +41,29 @@
     background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 60%),
                 var(--bg);
   }
+  /* Аврора — мягкие полярные сияния по углам, без резких пятен. */
+  body.wall-aurora {
+    background:
+      radial-gradient(1000px 520px at 16% -8%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 62%),
+      radial-gradient(900px 480px at 88% -12%, color-mix(in srgb, var(--accent2) 13%, transparent), transparent 60%),
+      linear-gradient(180deg, #0c1422, var(--bg) 74%);
+  }
+  /* Хром: плоский фон как в новой вкладке Chrome — без градиентов и шума. */
+  body.wall-chrome { background: #202124; color: #e8eaed; }
+  /* Firefox: спокойный переход фирменных фиолетового в синий. */
+  body.wall-firefox {
+    background:
+      linear-gradient(158deg, rgba(89,42,203,.26), transparent 58%),
+      linear-gradient(202deg, rgba(0,96,223,.16), transparent 55%),
+      #15141b;
+  }
+  /* ORVYN: два чистых акцентных луча по краям на глубоком фоне. */
+  body.wall-orvyn {
+    background:
+      radial-gradient(720px 420px at 10% -6%, rgba(79,209,255,.13), transparent 60%),
+      radial-gradient(720px 420px at 92% 2%, rgba(139,124,255,.11), transparent 60%),
+      linear-gradient(180deg, #0a1120, var(--bg) 70%);
+  }
 
   /* ---------- чистые обои для светлой темы ---------- */
   body.light { background: linear-gradient(180deg, #ffffff, #f4f7fb 60%); color: #1b2436; }
@@ -74,6 +97,25 @@
     background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 3%, transparent), transparent 60%),
                 #ffffff;
   }
+  body.light.wall-aurora {
+    background:
+      radial-gradient(900px 480px at 16% -8%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
+      radial-gradient(800px 440px at 88% -12%, color-mix(in srgb, var(--accent2) 7%, transparent), transparent 60%),
+      linear-gradient(180deg, #ffffff, #f4f7fb 74%);
+  }
+  body.light.wall-chrome { background: #f8f9fa; color: #202124; }
+  body.light.wall-firefox {
+    background:
+      linear-gradient(158deg, rgba(89,42,203,.09), transparent 58%),
+      linear-gradient(202deg, rgba(0,96,223,.06), transparent 55%),
+      #f9f9fb;
+  }
+  body.light.wall-orvyn {
+    background:
+      radial-gradient(700px 400px at 10% -6%, rgba(47,125,216,.08), transparent 60%),
+      radial-gradient(700px 400px at 92% 2%, rgba(107,114,226,.06), transparent 60%),
+      linear-gradient(180deg, #ffffff, #f4f7fb 70%);
+  }
 
   /* ---------- чистые обои для AMOLED ---------- */
   body.amoled { background: #000000; }
@@ -93,6 +135,25 @@
   body.amoled.wall-soft {
     background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 2%, transparent), transparent 60%),
                 #000000;
+  }
+  body.amoled.wall-aurora {
+    background:
+      radial-gradient(900px 460px at 16% -8%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+      radial-gradient(800px 420px at 88% -12%, color-mix(in srgb, var(--accent2) 6%, transparent), transparent 60%),
+      #000000;
+  }
+  body.amoled.wall-chrome { background: #000000; }
+  body.amoled.wall-firefox {
+    background:
+      linear-gradient(158deg, rgba(89,42,203,.13), transparent 58%),
+      linear-gradient(202deg, rgba(0,96,223,.09), transparent 55%),
+      #000000;
+  }
+  body.amoled.wall-orvyn {
+    background:
+      radial-gradient(700px 400px at 10% -6%, rgba(90,169,255,.09), transparent 60%),
+      radial-gradient(700px 400px at 92% 2%, rgba(139,147,255,.07), transparent 60%),
+      #000000;
   }
 
   /* ---------- общие элементы ---------- */
@@ -219,10 +280,13 @@
   /* --- Chrome-стиль новой вкладки: без часов и снега, как в браузере Chrome --- */
   .tile.extra, .cust { display: none; }
   body.style-chrome {
-    background: #fff; color: #202124;
+    color: #202124;
     padding: clamp(34px, 8vh, 88px) 24px 46px;
   }
-  body.style-chrome.dark, body.style-chrome.amoled { background: #202124; color: #e8eaed; }
+  body.style-chrome.dark, body.style-chrome.amoled { color: #e8eaed; }
+  /* Плоский фон Chrome — только когда обои не выбраны. */
+  body.style-chrome.wall-none { background: #fff; }
+  body.style-chrome.dark.wall-none, body.style-chrome.amoled.wall-none { background: #202124; }
   body.style-chrome #fx, body.style-chrome .glow, body.style-chrome .badge,
   body.style-chrome .hint, body.style-chrome .sign,
   body.style-chrome .clock, body.style-chrome .date { display: none; }

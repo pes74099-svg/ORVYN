@@ -272,7 +272,8 @@ impl Settings {
         self.ui_blur = self.ui_blur.min(24);
         if !matches!(
             self.wallpaper.as_str(),
-            "none" | "aurora" | "grid" | "dots" | "paper"
+            "none" | "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
+                | "dots" | "paper" | "soft"
         ) {
             self.wallpaper = "none".to_string();
         }
@@ -463,7 +464,8 @@ pub fn normalize_theme(p: &mut ThemeProfile) {
     p.ui_blur = p.ui_blur.min(24);
     if !matches!(
         p.wallpaper.as_str(),
-        "none" | "aurora" | "grid" | "dots" | "paper"
+        "none" | "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
+            | "dots" | "paper" | "soft"
     ) {
         p.wallpaper = "none".to_string();
     }
@@ -1321,6 +1323,23 @@ mod tests {
         s.ui_style = "chrome".into();
         s.sanitize_appearance();
         assert_eq!(s.ui_style, "chrome");
+    }
+
+    #[test]
+    fn wallpaper_presets_are_kept_and_garbage_dropped() {
+        for valid in [
+            "none", "aurora", "chrome", "firefox", "orvyn", "solid", "gradient", "grid",
+            "dots", "paper", "soft",
+        ] {
+            let mut s = Settings::default();
+            s.wallpaper = valid.to_string();
+            s.sanitize_appearance();
+            assert_eq!(s.wallpaper, valid);
+        }
+        let mut s = Settings::default();
+        s.wallpaper = "ai-generated-unicorn".to_string();
+        s.sanitize_appearance();
+        assert_eq!(s.wallpaper, "none");
     }
 
     #[test]

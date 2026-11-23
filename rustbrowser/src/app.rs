@@ -424,6 +424,10 @@ struct App {
     fullscreen: bool,
     /// Обычное окно было развёрнуто до входа в fullscreen (для корректного выхода F11).
     maximized_before_fullscreen: bool,
+    /// ID вкладки, чьё видео сейчас в полноэкранном режиме элемента (YouTube F и т.п.).
+    video_fullscreen_tab: Option<usize>,
+    /// Кэш видимости хром-бара для video fullscreen (чтобы не дёргать set_visible зря).
+    last_video_fullscreen: bool,
     chrome: WebView,
     web_context: WebContext,
     music_context: Option<(String, WebContext)>,
@@ -760,6 +764,8 @@ impl App {
             maximized: false,
             fullscreen: false,
             maximized_before_fullscreen: false,
+            video_fullscreen_tab: None,
+            last_video_fullscreen: false,
             chrome,
             web_context,
             music_context: None,
@@ -834,9 +840,16 @@ impl App {
         (s.width as f64 / sf, s.height as f64 / sf)
     }
 
+    /// Видео активной вкладки в полноэкранном режиме элемента (F на YouTube).
+    fn in_video_fullscreen(&self) -> bool {
+        self.video_fullscreen_tab
+            .and_then(|id| self.tabs.get(self.active).map(|t| t.id == id))
+            .unwrap_or(false)
+    }
+
     fn content_rect(&self) -> Rect {
         let (w, h) = self.logical_size();
-        let top = self.chrome_bar_height();
+        let top = if self.in_video_fullscreen() { 0.0 } else { self.chrome_bar_height() };
         rect(0.0, top, w, (h - top).max(1.0))
     }
 
@@ -872,6 +885,14 @@ impl App {
         // Full-size chrome avoids WebView2 white flash on resize. Z-order controls input.
         let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, h));
         let cr = self.content_rect();
+        let vf = self.in_video_fullscreen();
+        // Видео в fullscreen: хром скрыт, контент занимает всё окно и лежит сверху.
+        if vf != self.last_video_fullscreen {
+            self.last_video_fullscreen = vf;
+            let _ = self.chrome.set_visible(!vf);
+            // Форсируем повторную укладку z-порядка ниже.
+            self.last_overlay = !self.panel.is_some() && !self.suggesting;
+        }
         let overlay = self.panel.is_some() || self.suggesting;
         // Размеры вебвью обновляем всегда (ресайз окна). Видимость/память применяем
         // только при смене активной вкладки, но гарантируем, что активная вкладка
@@ -949,11 +970,9 @@ impl App {
             "consolas" => "Consolas, monospace",
             _ => "\"Segoe UI\", system-ui, sans-serif",
         };
-        let wall = if s.wallpaper == "none" {
-            String::new()
-        } else {
-            format!("wall-{}", s.wallpaper)
-        };
+        // Класс есть всегда (в т.ч. wall-none) — так пресеты могут различать
+        // «плоский фон» и пользовательские обои.
+        let wall = format!("wall-{}", s.wallpaper);
         NEWTAB_HTML
             .replace("{{SNOW}}", if s.snow { "true" } else { "false" })
             .replace("{{PARTICLES}}", if s.particles { "true" } else { "false" })
@@ -1270,6 +1289,16 @@ impl App {
         if idx >= self.tabs.len() {
             return;
         }
+        // Если уходящая вкладка была в video fullscreen — выходим из него,
+        // иначе хром останется скрытым на другой вкладке.
+        if self.in_video_fullscreen() {
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.evaluate_script(
+                    "if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }",
+                );
+            }
+            self.video_fullscreen_tab = None;
+        }
         self.active = idx;
         self.panel = None;
         self.ensure_loaded(idx);
@@ -1284,6 +1313,9 @@ impl App {
         let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
         let active_id = self.tabs.get(self.active).map(|t| t.id);
         let tab = self.tabs.remove(pos);
+        if self.video_fullscreen_tab == Some(tab.id) {
+            self.video_fullscreen_tab = None;
+        }
         if tab.webview.is_some() || tab.url.starts_with("http") {
             self.closed.push(ClosedTab {
                 url: tab.url.clone(),
@@ -2653,7 +2685,7 @@ impl App {
         s.ui_blur = p.ui_blur;
         s.wallpaper = p.wallpaper.clone();
         s.sanitize_appearance();
-        self.reload_newtab();
+        self.reload_newtabs();
         self.layout();
         self.refresh();
     }
@@ -2734,7 +2766,7 @@ impl App {
         s.toolbar_hidden = d.toolbar_hidden;
         s.panel_left = d.panel_left;
         s.address_row = d.address_row;
-        self.reload_newtab();
+        self.reload_newtabs();
         self.layout();
         storage::save(&self.store);
         self.status = "Оформление сброшено.".to_string();
@@ -3194,7 +3226,7 @@ impl App {
         self.perms.update(&self.store.settings);
         self.perms.update_sites(&self.store.site_rules);
         self.apply_all_site_policies();
-        self.reload_newtab();
+        self.reload_newtabs();
     }
 
     fn restore_session(&mut self) -> bool {
@@ -3723,7 +3755,7 @@ impl App {
             self.layout();
         }
         if matches!(name, "snow" | "glow" | "anim") {
-            self.reload_newtab();
+            self.reload_newtabs();
         }
         self.refresh();
     }
@@ -3750,7 +3782,8 @@ impl App {
                     Some("amoled") => "amoled".to_string(),
                     _ => "dark".to_string(),
                 };
-                self.reload_newtab();
+                // Обновляем все открытые новые вкладки, а не только активную.
+                self.reload_newtabs();
             }
             "idle" => {
                 let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(30);
@@ -3777,7 +3810,7 @@ impl App {
                         self.store.settings.accent2 = t.to_ascii_lowercase();
                     }
                 }
-                self.reload_newtab();
+                self.reload_newtabs();
             }
             "tabShape" => {
                 let shape = v.as_str().unwrap_or("rounded");
@@ -3816,7 +3849,7 @@ impl App {
                     _ => "orvyn".to_string(),
                 };
                 self.layout();
-                self.reload_newtab();
+                self.reload_newtabs();
             }
             "windowMode" => {
                 let mode = match v.as_str() {
@@ -3846,11 +3879,12 @@ impl App {
             "wallpaper" => {
                 let w = v.as_str().unwrap_or("none");
                 self.store.settings.wallpaper = match w {
-                    "aurora" | "grid" | "dots" | "paper" => w,
+                    "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
+                    | "dots" | "paper" | "soft" => w,
                     _ => "none",
                 }
                 .to_string();
-                self.reload_newtab();
+                self.reload_newtabs();
             }
             _ => return,
         }
@@ -4084,7 +4118,7 @@ impl App {
         self.apply_all_site_policies();
         storage::save(&self.store);
         self.status = "Настройки сброшены.".to_string();
-        self.reload_newtab();
+        self.reload_newtabs();
         self.refresh();
     }
 
@@ -4107,7 +4141,7 @@ impl App {
         self.apply_all_site_policies();
         storage::save(&self.store);
         if section == "look" || section == "search" {
-            self.reload_newtab();
+            self.reload_newtabs();
         }
         let name = storage::SETTINGS_SECTIONS
             .iter()

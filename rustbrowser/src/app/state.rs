@@ -345,15 +345,4 @@ impl App {
             }
         }
     }
-
-    pub(super) fn reload_newtab(&mut self) {
-        let html = self.newtab_html();
-        if let Some(t) = self.tabs.get_mut(self.active) {
-            if t.url == "orvyn://newtab" || t.url.is_empty() {
-                if let Some(wv) = t.webview.as_ref() {
-                    let _ = wv.load_html(&html);
-                }
-            }
-        }
-    }
 }

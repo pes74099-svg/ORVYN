@@ -1920,11 +1920,11 @@
            '<div class="fline"><span class="note" style="flex:1 1 auto">Размытие</span><select data-set="uiBlur" data-k="uiBlur">' +
            [0,6,12,20].map((n) => '<option value="' + n + '"' + (st.uiBlur === n ? " selected" : "") + '>' + (n ? n + ' px' : 'нет') + '</option>').join("") + '</select></div>' +
            '<div class="fline"><span class="note" style="flex:1 1 auto">Обои</span><select data-set="wallpaper" data-k="wallpaper">' +
-           '<option value="none"' + (st.wallpaper === "none" ? " selected" : "") + '>Без обоев</option>' +
-           '<option value="aurora"' + (st.wallpaper === "aurora" ? " selected" : "") + '>Аврора</option>' +
-           '<option value="grid"' + (st.wallpaper === "grid" ? " selected" : "") + '>Сетка</option>' +
-           '<option value="dots"' + (st.wallpaper === "dots" ? " selected" : "") + '>Точки</option>' +
-           '<option value="paper"' + (st.wallpaper === "paper" ? " selected" : "") + '>Бумага</option></select></div></div>';
+           [["none","Без обоев"],["aurora","Аврора"],["orvyn","ORVYN"],["chrome","Chrome"],
+            ["firefox","Firefox"],["solid","Однотонный"],["gradient","Градиент"],
+            ["soft","Мягкий"],["grid","Сетка"],["dots","Точки"],["paper","Бумага"]]
+             .map(([v,label]) => '<option value="' + v + '"' + (st.wallpaper === v ? " selected" : "") + '>' + label + '</option>').join("") +
+           '</select></div></div>';
       h += '<div class="item" data-t="toolbarHidden"><span class="ic">' + I.gear + '</span><div class="body"><div class="l1">Прятать панель инструментов</div><div class="l2">вернуть — Ctrl+Shift+B</div></div>' + switchRow(st.toolbarHidden) + '</div>';
       h += '<div class="item" data-t="panelLeft"><span class="ic">' + I.globe + '</span><div class="body"><div class="l1">Панель слева</div><div class="l2">щит, меню и настройки с левой стороны</div></div>' + switchRow(st.panelLeft) + '</div>';
       h += '<div class="item" data-t="addressRow"><span class="ic">' + I.gear + '</span><div class="body"><div class="l1">Адресная строка отдельной строкой</div><div class="l2">кнопки сверху, адрес под ними</div></div>' + switchRow(st.addressRow) + '</div>';
