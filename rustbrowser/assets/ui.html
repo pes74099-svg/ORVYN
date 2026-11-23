@@ -165,7 +165,7 @@
 
   #backdrop { position: fixed; inset: 0; z-index: 1; display: none; overflow: hidden;
     background: color-mix(in srgb, #070a10 .14, transparent); opacity: 0; transition: opacity var(--motion) var(--ease-out);
-    will-change: transform, opacity; contain: paint layout; }
+    will-change: transform, opacity; contain: strict layout paint; }
   body.haspanel #backdrop { display: block; opacity: 1; }
   body.haspanel #backdrop.backdrop-in { animation: backdropIn var(--motion) var(--ease-out); }
   body.light #backdrop { background: color-mix(in srgb, #eef3fa .14, transparent); }
@@ -358,7 +358,7 @@
     -webkit-backdrop-filter: blur(var(--ui-blur)) saturate(140%);
     backdrop-filter: blur(var(--ui-blur)) saturate(140%);
     padding: 6px; z-index: 50; transform-origin: top right; will-change: transform, opacity;
-    contain: strict;
+    contain: strict layout paint;
     scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
   }
   body.light #panel { background: color-mix(in srgb, var(--surface) calc(var(--ui-opacity) * 100%), transparent); border-color: var(--surface3); box-shadow: 0 24px 64px color-mix(in srgb, #000 18%, transparent); }
@@ -1061,6 +1061,7 @@
                      (t.sleeping ? " sleep" : "") + (isNew ? " tab-enter" : "");
       if (isNew) el.addEventListener("animationend", () => el.classList.remove("tab-enter"), { once: true });
       el.dataset.tabId = String(t.id);
+      if (t.url && !t.url.startsWith("orvyn://")) el.dataset.tabUrl = t.url;
       if (t.group) {
         el.classList.add("grouped");
         el.style.setProperty("--gcolor", groupColor(t.group));
@@ -3067,6 +3068,30 @@
   }
 
   function currentId() { const t = st.tabs.find((x) => x.active); return t ? t.id : 0; }
+
+  // Предварительное соединение (preconnect/DNS-prefetch) при наведении на вкладку или ссылку.
+  const _preconnected = new Set();
+  function preconnect(url) {
+    if (!url || !url.startsWith("http") || _preconnected.has(url)) return;
+    _preconnected.add(url);
+    try {
+      const l = document.createElement("link");
+      l.rel = "preconnect"; l.href = url; l.crossOrigin = "anonymous";
+      document.head.appendChild(l);
+      const d = document.createElement("link");
+      d.rel = "dns-prefetch"; d.href = url;
+      document.head.appendChild(d);
+    } catch (e) {}
+  }
+  document.addEventListener("mouseover", (e) => {
+    const a = e.target.closest("a[href]");
+    if (a) preconnect(a.href);
+    const tab = e.target.closest(".tab");
+    if (tab) {
+      const url = tab.dataset.tabUrl;
+      if (url) preconnect(url);
+    }
+  }, { passive: true });
 
   render({
     tabs: [], url: "", title: "", canBack: false, canForward: false, loading: false,
