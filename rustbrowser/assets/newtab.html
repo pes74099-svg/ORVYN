@@ -215,14 +215,22 @@
   /* Ярлыки в стиле Google — компактные, сверху, иконка + текст под ней. */
   .shortcuts { margin-top: 16px; display: flex; align-items: center; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .tiles { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
-  .addtile { width: 72px; height: 78px; border-radius: 10px; border: 2px dashed #9aa0a6; background: transparent;
-             display: grid; place-items: center; color: #9aa0a6; font-size: 24px; font-weight: 700;
-             cursor: pointer; transition: border-color .12s, background .12s, color .12s; }
-  .addtile:hover { border-color: var(--accent); color: var(--accent); background: rgba(79,209,255,.08); }
-  body.light .addtile { border-color: #9aa0a6; color: #5f6368; }
-  body.light .addtile:hover { border-color: #1a73e8; color: #1a73e8; background: #e8f0fe; }
-  body.amoled .addtile { border-color: #5f6368; color: #e8eaed; }
-  body.amoled .addtile:hover { border-color: var(--accent); color: var(--accent); background: rgba(255,255,255,.06); }
+  .addtile { width: 72px; height: 78px; border-radius: 10px; border: 0; background: rgba(255,255,255,.06);
+             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+             color: #9aa0a6; font-size: 12px; font-weight: 500; cursor: pointer;
+             transition: background .12s, color .12s; overflow: hidden; }
+  .addtile .plus { font-size: 26px; font-weight: 700; line-height: 1; }
+  .addtile .label { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .addtile:hover { background: rgba(255,255,255,.12); color: var(--accent); }
+  body.light .addtile { background: #f1f3f4; color: #5f6368; }
+  body.light .addtile:hover { background: #e8f0fe; color: #1a73e8; }
+  body.amoled .addtile { background: rgba(255,255,255,.04); color: #e8eaed; }
+  body.amoled .addtile:hover { background: rgba(255,255,255,.08); color: var(--accent); }
+
+  /* Firefox-стиль: плитка плюсика как у остальных ярлыков */
+  body.style-firefox .addtile { width: 76px; height: 76px; background: #2a2a35; border: 1px solid #3a3a47;
+                                border-radius: 10px; color: #e8eaed; }
+  body.style-firefox .addtile:hover { background: #3a3a47; border-color: #5c5c70; color: var(--accent); }
   .tile { width: 72px; height: 78px; border-radius: 10px; background: transparent; border: 0;
           display: flex; flex-direction: column; align-items: center; justify-content: center;
           text-decoration: none; color: inherit; font-size: 12px; font-weight: 500;
@@ -440,7 +448,10 @@
 
     <div class="shortcuts">
       <div class="tiles" id="tiles"></div>
-      <button class="addtile" id="addTile" type="button" title="Добавить ярлык">+</button>
+      <button class="addtile" id="addTile" type="button" title="Добавить ярлык">
+        <span class="plus">+</span>
+        <span class="label">Добавить ярлык</span>
+      </button>
       <button class="editlink" id="editTiles" type="button">Изменить ярлыки</button>
     </div>
 
