@@ -2182,6 +2182,9 @@
            (st.updateReady ? "openUpdate" : "checkUpdate") + '">' +
            (st.updateReady ? "Скачать" : "Проверить") + '</button></div>' +
            '<div class="note">Без фоновой установки: ORVYN покажет новую версию и откроет страницу загрузки. Ничего не ставится без твоего согласия.</div></div>';
+      if (st.updateReady && st.updateNotes) {
+        h += '<div class="sect">Что нового</div><div class="about" style="white-space:pre-wrap">' + esc(st.updateNotes.slice(0, 600)) + '</div>';
+      }
     }
 
     p.innerHTML = h;

@@ -260,14 +260,19 @@ impl App {
             "updateChecking": self.update_checking,
             "updateText": self.update_result.as_ref().map(|r| match r {
                 Ok(rel) => {
+                    let title = if rel.name.trim().is_empty() { rel.tag.clone() } else { rel.name.clone() };
                     if update::is_newer(env!("CARGO_PKG_VERSION"), &rel.tag) {
-                        format!("Доступна версия {} — {} МБ", rel.tag, rel.size_mb.max(1))
+                        format!("Доступна версия {} ({}) — {} МБ", rel.tag, title, rel.size_mb.max(1))
                     } else {
                         format!("Версия {} — последняя", rel.tag)
                     }
                 }
                 Err(e) => format!("Не удалось проверить: {e}"),
             }),
+            "updateNotes": self.update_result.as_ref().map(|r| match r {
+                Ok(rel) => rel.notes.clone(),
+                Err(_) => String::new(),
+            }).unwrap_or_default(),
             "updateReady": self
                 .update_result
                 .as_ref()

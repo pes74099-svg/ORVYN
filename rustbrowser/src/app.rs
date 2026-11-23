@@ -849,12 +849,6 @@ impl App {
         h
     }
 
-    fn chrome_height(&self) -> f64 {
-        if self.panel.is_some() || self.suggesting {
-            return self.logical_size().1;
-        }
-        self.chrome_bar_height()
-    }
 
     /// Полоса закладок показывается только в Chrome-стиле и при наличии закладок.
     fn bookmarks_bar_visible(&self) -> bool {
