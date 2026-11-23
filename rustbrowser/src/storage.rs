@@ -230,7 +230,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_model_custom: String::new(),
             mouse_gestures: true,
-            ui_style: "chrome".to_string(),
+            ui_style: "firefox".to_string(),
             bookmarks_bar: false,
             sync_folder: String::new(),
         }

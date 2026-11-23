@@ -356,6 +356,38 @@
   body.light.style-chrome .search input { box-shadow: none; }
   body.light.style-chrome .search input:focus { box-shadow: 0 1px 6px rgba(32,33,36,.24); }
   body.light.style-chrome .search input:hover { box-shadow: 0 1px 6px rgba(32,33,36,.18); }
+
+  /* Firefox-стиль: логотип и поиск по центру, ярлыки в строку снизу */
+  body.style-firefox .orb, body.style-firefox .wordmark { display: none !important; }
+  body.style-firefox .clock, body.style-firefox .date { display: none !important; }
+  body.style-firefox .badge, body.style-firefox .hint, body.style-firefox .sign, body.style-firefox .cust { display: none !important; }
+  body.style-firefox .editlink { display: none !important; }
+
+  body.style-firefox .wrap { margin-top: 60px; }
+  body.style-firefox .search { margin-top: 30px; width: 100%; max-width: 700px; }
+  body.style-firefox .search input { height: 48px; border-radius: 24px; padding: 0 50px 0 22px; font-size: 15px; }
+  body.style-firefox .search .go { right: 12px; top: 6px; width: 40px; height: 40px; border-radius: 20px; }
+
+  body.style-firefox .tiles { display: flex; flex-wrap: nowrap; gap: 16px; justify-content: center; margin-top: 30px; padding-bottom: 40px; }
+  body.style-firefox .tile { width: 72px; height: 76px; flex-direction: column; align-items: center; gap: 6px; background: #2a2a35; border: 1px solid #3a3a47; border-radius: 10px; color: #e8eaed; font-size: 11px; text-decoration: none; transition: background .12s, border-color .12s; overflow: hidden; }
+  body.style-firefox .tile:hover { background: #3a3a47; border-color: #5c5c70; }
+  body.style-firefox .tile .logo { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #051018; margin-bottom: 2px; overflow: hidden; }
+  body.style-firefox .tile .logo { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
+  body.style-firefox .tile .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
+  body.style-firefox .tile .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile .t4 { background: linear-gradient(135deg,#c0c6ff,#8b93ff); }
+  body.style-firefox .tile .t5 { background: linear-gradient(135deg,#ffd166,#ff9f45); }
+  body.style-firefox .tile .t6 { background: linear-gradient(135deg,#ff8fd6,#a97bff); }
+  body.style-firefox .tile .t7 { background: linear-gradient(135deg,#ff6b6b,#ffb35a); }
+  body.style-firefox .tile .t8 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
+  body.style-firefox .tile > *:not(.logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+  body.style-firefox .light .tile { background: #f1f3f4; border: 1px solid #dadce0; color: #202124; }
+  body.style-firefox .light .tile:hover { background: #e8f0fe; border-color: #dadce0; }
+  body.style-firefox .light .tile .logo { background: linear-gradient(135deg,#4285f4,#34a853); }
+  body.style-firefox .light .tile .logo { color: #fff; }
+  body.style-firefox .amoled .tile { background: #000000; border-color: #1a1a1a; color: #e8eaed; }
+  body.style-firefox .amoled .tile:hover { background: #1a1a1a; border-color: #333333; }
 </style>
 </head>
 <body class="{{THEME}} {{WALL}} {{STYLE}}">
