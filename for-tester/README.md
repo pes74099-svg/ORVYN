@@ -8,7 +8,7 @@ GitHub-аккаунт не нужен: работаем локально, изм
 ```cmd
 git clone orvyn.bundle orvyn
 cd orvyn
-git checkout 3.0-dev
+git checkout 4.0-dev
 copy ..\patch.cmd .
 ```
 
@@ -64,7 +64,7 @@ patch.cmd
 ## 6. Как владелец применяет патч
 
 ```cmd
-git checkout 3.0-dev
+git checkout 4.0-dev
 git checkout -b review/tester-1
 git am changes.patch        :: или: git apply changes.patch
 cargo test

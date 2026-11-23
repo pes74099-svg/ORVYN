@@ -947,6 +947,7 @@ impl App {
         };
         NEWTAB_HTML
             .replace("{{SNOW}}", if s.snow { "true" } else { "false" })
+            .replace("{{PARTICLES}}", if s.particles { "true" } else { "false" })
             .replace("{{GLOW}}", if s.glow { "true" } else { "false" })
             .replace("{{ANIM}}", if s.anim { "true" } else { "false" })
             .replace("{{THEME}}", &s.theme)
@@ -3622,6 +3623,7 @@ impl App {
         let s = &mut self.store.settings;
         match name {
             "snow" => s.snow = v,
+            "particles" => s.particles = v,
             "glow" => s.glow = v,
             "anim" => s.anim = v,
             "restore" => s.restore_session = v,

@@ -47,6 +47,8 @@ pub struct Settings {
     pub theme: String,
     /// Снежинки на новой вкладке.
     pub snow: bool,
+    /// Частицы на новой вкладке.
+    pub particles: bool,
     /// Мягкое свечение.
     pub glow: bool,
     /// Плавные анимации интерфейса.
@@ -167,6 +169,7 @@ impl Default for Settings {
             homepage: "orvyn://newtab".to_string(),
             theme: "dark".to_string(),
             snow: true,
+            particles: false,
             glow: true,
             anim: true,
             restore_session: true,
@@ -557,6 +560,7 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
         "look" => {
             s.theme = d.theme;
             s.snow = d.snow;
+            s.particles = d.particles;
             s.glow = d.glow;
             s.anim = d.anim;
             s.accent = d.accent;

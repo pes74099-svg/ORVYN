@@ -292,6 +292,7 @@ impl App {
             "zoom": cur.map(|t| t.zoom).unwrap_or(1.0),
             "theme": self.store.settings.theme,
             "snow": self.store.settings.snow,
+            "particles": self.store.settings.particles,
             "glow": self.store.settings.glow,
             "anim": self.store.settings.anim,
             "proxyOn": self.store.settings.proxy_on,

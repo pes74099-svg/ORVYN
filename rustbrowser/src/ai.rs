@@ -55,7 +55,7 @@ fn ask_free(messages: &[Message]) -> Result<Reply, String> {
     }
     let response = ureq::get(&url)
         .timeout(Duration::from_secs(45))
-        .set("User-Agent", "ORVYN/3.0")
+        .set("User-Agent", "ORVYN/4.0")
         .call();
     match response {
         Ok(r) => {
@@ -102,7 +102,7 @@ fn ask_openai(p: &Provider, messages: &[Message]) -> Result<Reply, String> {
     let mut req = ureq::post(&url)
         .timeout(Duration::from_secs(90))
         .set("Content-Type", "application/json")
-        .set("User-Agent", "ORVYN/3.0");
+        .set("User-Agent", "ORVYN/4.0");
     let key = p.key.trim();
     if !key.is_empty() {
         req = req.set("Authorization", &format!("Bearer {key}"));

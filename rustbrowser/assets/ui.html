@@ -1393,7 +1393,7 @@
       h += '<div class="item" data-a="music"><span class="ic">' + I.music + '</span><div class="body"><div class="l1">Музыка</div><div class="l2">бесплатные сервисы и обход региона</div></div></div>';
       h += '<div class="item" data-a="fullscreen"><span class="ic">' + I.cam + '</span><div class="body"><div class="l1">Полный экран</div><div class="l2">F11 · ' + (st.fullscreen ? 'выйти' : 'страница на весь экран') + '</div></div></div>';
       h += '<div class="item" data-a="devtools"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">DevTools</div><div class="l2">Ctrl+Shift+I</div></div></div>';
-      h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div><div class="l2">' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "3.0") + '</div></div></div>';
+      h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div><div class="l2">' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.0") + '</div></div></div>';
     }
 
     if (st.panel === "music") {
@@ -1952,6 +1952,7 @@
            '<option value="amoled"' + (st.theme === "amoled" ? " selected" : "") + '>AMOLED — чистый чёрный</option>' +
            '</select></div></div>';
       h += '<div class="item" data-t="snow"><span class="ic">' + I.snow + '</span><div class="body"><div class="l1">Снег</div><div class="l2">снежинки на новой вкладке</div></div>' + switchRow(st.snow) + '</div>';
+      h += '<div class="item" data-t="particles"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Частицы</div><div class="l2">разные частицы на новой вкладке</div></div>' + switchRow(st.particles) + '</div>';
       h += '<div class="item" data-t="glow"><span class="ic">' + I.glow + '</span><div class="body"><div class="l1">Свечение</div><div class="l2">мягкие пятна и подсветка</div></div>' + switchRow(st.glow) + '</div>';
       h += '<div class="item" data-t="anim"><span class="ic">' + I.anim + '</span><div class="body"><div class="l1">Анимации</div><div class="l2">плавные переходы</div></div>' + switchRow(st.anim) + '</div>';
       h += '<div class="item" data-a="custom"><span class="ic">' + I.glow + '</span><div class="body"><div class="l1">Оформление</div><div class="l2">цвета, форма, шрифт, обои и профили</div></div></div>';
@@ -2162,7 +2163,7 @@
 
     if (st.panel === "about") {
       h += '<div class="phead"><span class="t">О браузере</span><span class="act" data-a="close">Закрыть</span></div>';
-      h += '<div class="about"><b>' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "3.0") + '</b> — лёгкий браузер на Rust.<br>' +
+      h += '<div class="about"><b>' + esc(st.brand || BRAND) + ' ' + esc(st.appVersion || "4.0") + '</b> — лёгкий браузер на Rust.<br>' +
            'Оболочка, вкладки и вся логика — Rust (tao + wry), движок — WebView2 (Chromium).<br>' +
            'Без Electron и лишних фоновых процессов.<br>' +
            'Поиск: DuckDuckGo по умолчанию, Google и своя выдача ORVYN — на выбор.<br>' +

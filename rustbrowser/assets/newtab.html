@@ -9,56 +9,102 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: {{FONT}}; }
   body {
-    background:
-      radial-gradient(900px 520px at 14% -12%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 62%),
-      radial-gradient(760px 520px at 92% -6%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 62%),
-      radial-gradient(640px 440px at 50% 112%, color-mix(in srgb, var(--ok) 6%, transparent), transparent 62%),
-      var(--bg);
+    background: var(--bg);
     color: var(--text); display: flex; flex-direction: column; align-items: center;
     padding: clamp(34px, 9vh, 104px) 24px 26px; min-height: 100%;
     overflow-y: auto; overflow-x: hidden; position: relative;
     scrollbar-width: none;
   }
   body::-webkit-scrollbar { display: none; }
-  body.wall-grid::before, body.wall-dots::before, body.wall-paper::before {
-    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+
+  /* ---------- чистые обои для тёмной темы ---------- */
+  body.wall-solid { background: var(--bg); }
+  body.wall-gradient {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--bg)), var(--bg));
   }
   body.wall-grid::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
     background-image:
-      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
-    background-size: 34px 34px;
+      linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size: 24px 24px;
   }
   body.wall-dots::before {
-    background-image: radial-gradient(circle, rgba(255,255,255,.08) 1px, transparent 1.4px);
-    background-size: 22px 22px;
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: radial-gradient(circle, rgba(255,255,255,.06) 1px, transparent 1.5px);
+    background-size: 20px 20px;
   }
-  body.wall-paper { background: linear-gradient(180deg, #121824, #090d14 72%); }
+  body.wall-paper {
+    background: linear-gradient(180deg, #121824, #090d14 72%);
+  }
+  body.wall-soft {
+    background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 60%),
+                var(--bg);
+  }
+
+  /* ---------- чистые обои для светлой темы ---------- */
+  body.light { background: linear-gradient(180deg, #ffffff, #f4f7fb 60%); color: #1b2436; }
+  body.light .brand { background: linear-gradient(180deg, #24344c, #16233a); }
+  body.light .search input { background: rgba(255,255,255,.94); border-color: #d8e2ef; color: #1b2436; }
+  body.light .search input::placeholder { color: #8794ab; }
+  body.light .tile { background: rgba(255,255,255,.9); border-color: #dfe7f2; color: #43516a; }
+  body.light .tile:hover { background: #fff; border-color: #c6d5e8; color: #101a2b; box-shadow: 0 16px 36px rgba(30,50,80,.12); }
+  body.light .date { color: #6b7a93; }
+  body.light .clock { background: linear-gradient(180deg, #1d2c44 18%, #5c7294); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  body.light .wordmark { color: #33465f; }
+  body.light .hint { color: #7b89a0; }
+  body.light .hint b { color: #4a5a74; }
+  body.light .sign { color: #a9b6c9; }
+  body.light .glow { opacity: .35; }
+
+  body.light.wall-solid { background: #ffffff; }
+  body.light.wall-gradient { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, #ffffff), #ffffff); }
   body.light.wall-grid::before {
     background-image:
-      linear-gradient(rgba(20,40,70,.055) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(20,40,70,.055) 1px, transparent 1px);
+      linear-gradient(rgba(20,40,70,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(20,40,70,.04) 1px, transparent 1px);
+    background-size: 24px 24px;
   }
-  body.light.wall-dots::before { background-image: radial-gradient(circle, rgba(20,40,70,.09) 1px, transparent 1.4px); }
+  body.light.wall-dots::before {
+    background-image: radial-gradient(circle, rgba(20,40,70,.05) 1px, transparent 1.5px);
+    background-size: 20px 20px;
+  }
   body.light.wall-paper { background: linear-gradient(180deg, #ffffff, #eef3fa 72%); }
-  body.amoled { background: #000; }
-  body.amoled.wall-paper { background: #000; }
-  body.amoled .glow { opacity: .16; }
+  body.light.wall-soft {
+    background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 3%, transparent), transparent 60%),
+                #ffffff;
+  }
+
+  /* ---------- чистые обои для AMOLED ---------- */
+  body.amoled { background: #000000; }
+  body.amoled.wall-solid { background: #000000; }
+  body.amoled.wall-gradient { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 3%, #000), #000000); }
+  body.amoled.wall-grid::before {
+    background-image:
+      linear-gradient(rgba(255,255,255,.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.02) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  body.amoled.wall-dots::before {
+    background-image: radial-gradient(circle, rgba(255,255,255,.03) 1px, transparent 1.5px);
+    background-size: 20px 20px;
+  }
+  body.amoled.wall-paper { background: #000000; }
+  body.amoled.wall-soft {
+    background: radial-gradient(800px 500px at 50% 0%, color-mix(in srgb, var(--accent) 2%, transparent), transparent 60%),
+                #000000;
+  }
+
+  /* ---------- общие элементы ---------- */
   body.noanim *, body.noanim *::before, body.noanim *::after { transition: none !important; animation: none !important; }
 
-  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-  .glow { position: fixed; border-radius: 50%; opacity: .55; pointer-events: none; z-index: 0; }
-  .glow.a { width: 640px; height: 640px; left: -180px; top: -240px;
-            background: radial-gradient(circle, rgba(79,209,255,.42), transparent 64%);
-            animation: float1 19s ease-in-out infinite; }
-  .glow.b { width: 700px; height: 700px; right: -220px; top: -180px;
-            background: radial-gradient(circle, rgba(139,124,255,.38), transparent 64%);
-            animation: float2 24s ease-in-out infinite; }
-  .glow.c { width: 560px; height: 560px; left: 42%; bottom: -320px;
-            background: radial-gradient(circle, rgba(91,227,165,.24), transparent 64%);
-            animation: float1 28s ease-in-out infinite reverse; }
-  @keyframes float1 { 0%,100% { transform: translate(0,0) } 50% { transform: translate(44px, 32px) } }
-  @keyframes float2 { 0%,100% { transform: translate(0,0) } 50% { transform: translate(-52px, 42px) } }
+  /* ---------- снег и частицы (включаются в настройках) ---------- */
+  #snowCanvas, #particlesCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none;
+    z-index: 0; display: none;
+  }
+  body.snow-on #snowCanvas { display: block; }
+  body.particles-on #particlesCanvas { display: block; }
 
   .wrap { position: relative; z-index: 1; display: flex; flex-direction: column;
           align-items: center; width: 100%; }
@@ -228,23 +274,6 @@
   @media (max-width: 980px) { body.style-chrome .tiles { grid-template-columns: repeat(4, 108px); } }
   @media (max-width: 520px) { body.style-chrome .tiles { grid-template-columns: repeat(3, 96px); } }
 
-  body.light {
-    background: linear-gradient(180deg, #ffffff, #eef3fa 60%, #e9f0f9);
-    color: #1b2436;
-  }
-  body.light .brand { background: linear-gradient(180deg, #24344c, #16233a); }
-  body.light .search input { background: rgba(255,255,255,.94); border-color: #d8e2ef; color: #1b2436; }
-  body.light .search input::placeholder { color: #8794ab; }
-  body.light .tile { background: rgba(255,255,255,.9); border-color: #dfe7f2; color: #43516a; }
-  body.light .tile:hover { background: #fff; border-color: #c6d5e8; color: #101a2b; box-shadow: 0 16px 36px rgba(30,50,80,.12); }
-  body.light .date { color: #6b7a93; }
-  body.light .clock { background: linear-gradient(180deg, #1d2c44 18%, #5c7294); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  body.light .wordmark { color: #33465f; }
-  body.light .hint { color: #7b89a0; }
-  body.light .hint b { color: #4a5a74; }
-  body.light .sign { color: #a9b6c9; }
-  body.light .glow { opacity: .35; }
-
   @media (max-width: 760px) { .tiles { grid-template-columns: repeat(3, 94px); } }
   @media (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 94px); } }
   @media (max-height: 650px) {
@@ -257,7 +286,7 @@
     .search { margin-top: 16px; }
     .clock { font-size: 46px; }
   }
-  /* Chrome-стиль в светлой теме: убираем карточки у ярлыков (правила выше идут раньше body.light). */
+  /* Chrome-стиль в светлой теме: убираем карточки у ярлыков. */
   body.light.style-chrome .tile { background: transparent; border: 0; color: #202124; }
   body.light.style-chrome .tile:hover { background: #f1f3f4; color: #202124; }
   body.light.style-chrome .search input { box-shadow: none; }
@@ -266,9 +295,8 @@
 </style>
 </head>
 <body class="{{THEME}} {{WALL}} {{STYLE}}">
-  <canvas id="fx"></canvas>
-  <div class="glow a"></div><div class="glow b"></div><div class="glow c"></div>
-
+  <canvas id="snowCanvas"></canvas>
+  <canvas id="particlesCanvas"></canvas>
   <div class="wrap">
     <div class="orb">
       <svg viewBox="0 0 78 78">
@@ -329,12 +357,141 @@
 <script>
 (function () {
   const SNOW = {{SNOW}};
+  const PARTICLES = {{PARTICLES}};
   const GLOW = {{GLOW}};
   const ANIM = {{ANIM}};
   let SHORTCUTS = {{SHORTCUTS}};
   const GRADS = ["t1", "t2", "t4", "t3", "t5", "t6", "t7", "t8"];
   if (!ANIM) document.body.classList.add("noanim");
-  if (!GLOW) document.querySelectorAll(".glow").forEach((g) => g.remove());
+
+  /* ---------- качественный снег ---------- */
+  (function () {
+    if (!SNOW || document.body.classList.contains("noanim")) return;
+    document.body.classList.add("snow-on");
+    const cv = document.getElementById("snowCanvas");
+    const ctx = cv.getContext("2d");
+    let w, h, flakes = [], raf = 0, running = false, last = 0;
+    const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    function resize() {
+      w = cv.clientWidth; h = cv.clientHeight;
+      cv.width = Math.floor(w * DPR); cv.height = Math.floor(h * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const n = Math.min(120, Math.max(40, Math.round((w * h) / 20000)));
+      flakes = Array.from({ length: n }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        r: Math.random() * 2 + 0.5,
+        s: Math.random() * 0.6 + 0.15,
+        d: Math.random() * Math.PI * 2,
+        o: Math.random() * 0.6 + 0.2
+      }));
+    }
+
+    function frame(now) {
+      if (!running) return;
+      const dt = Math.min(40, now - last); last = now;
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.d += 0.008;
+        f.y += f.s * dt * 0.05;
+        f.x += Math.sin(f.d) * 0.4;
+        if (f.y > h + 4) { f.y = -4; f.x = Math.random() * w; }
+        if (f.x < -4) f.x = w + 4; else if (f.x > w + 4) f.x = -4;
+        ctx.beginPath();
+        ctx.fillStyle = "rgba(235,240,250," + f.o + ")";
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (running) return;
+      running = true; last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function stop() {
+      running = false; cancelAnimationFrame(raf);
+    }
+
+    resize();
+    addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", () => { document.hidden ? stop() : start(); });
+    start();
+  })();
+
+  /* ---------- частицы (как в майнкрафте/из жизни) ---------- */
+  (function () {
+    if (!PARTICLES || document.body.classList.contains("noanim")) return;
+    document.body.classList.add("particles-on");
+    const cv = document.getElementById("particlesCanvas");
+    const ctx = cv.getContext("2d");
+    let w, h, particles = [], raf = 0, running = false, last = 0;
+    const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    const types = ["dot", "square", "leaf", "spark"];
+
+    function resize() {
+      w = cv.clientWidth; h = cv.clientHeight;
+      cv.width = Math.floor(w * DPR); cv.height = Math.floor(h * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const n = Math.min(60, Math.max(20, Math.round((w * h) / 30000)));
+      particles = Array.from({ length: n }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.8,
+        vy: (Math.random() - 0.5) * 0.8,
+        r: Math.random() * 3 + 1,
+        type: types[Math.floor(Math.random() * types.length)],
+        color: `hsl(${Math.random() * 60 + 180}, 70%, 60%)`,
+        life: Math.random() * 100 + 50,
+        age: 0
+      }));
+    }
+
+    function frame(now) {
+      if (!running) return;
+      const dt = Math.min(40, now - last); last = now;
+      ctx.clearRect(0, 0, w, h);
+      for (const p of particles) {
+        p.age++;
+        p.x += p.vx * dt * 0.04;
+        p.y += p.vy * dt * 0.04;
+        if (p.age > p.life) {
+          p.x = Math.random() * w; p.y = Math.random() * h;
+          p.age = 0; p.life = Math.random() * 100 + 50;
+        }
+        ctx.save();
+        ctx.globalAlpha = 1 - p.age / p.life;
+        ctx.fillStyle = p.color;
+        if (p.type === "dot") {
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else if (p.type === "square") {
+          ctx.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        } else if (p.type === "leaf") {
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, p.r * 1.5, p.r, Math.sin(p.age * 0.1), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(p.x - p.r/2, p.y - p.r/2, p.r, p.r);
+        }
+        ctx.restore();
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (running) return;
+      running = true; last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function stop() {
+      running = false; cancelAnimationFrame(raf);
+    }
+
+    resize();
+    addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", () => { document.hidden ? stop() : start(); });
+    start();
+  })();
 
   const ipc = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
   const q = document.getElementById("q");
@@ -516,63 +673,6 @@
   tick();
   setInterval(tick, 10000);
   q.focus();
-
-  // --- снег (останавливается, когда вкладка не видна) ---
-  (function () {
-    if (!SNOW || document.body.classList.contains("noanim") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const cv = document.getElementById("fx");
-    const ctx = cv.getContext("2d", { alpha: true });
-    let w = 0, h = 0, flakes = [], raf = 0, running = false, last = 0;
-    const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-
-    function resize() {
-      w = cv.clientWidth; h = cv.clientHeight;
-      cv.width = Math.floor(w * DPR); cv.height = Math.floor(h * DPR);
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      const n = Math.min(150, Math.max(36, Math.round((w * h) / 15000)));
-      flakes = Array.from({ length: n }, () => ({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        r: Math.random() * 2.1 + 0.6,
-        s: Math.random() * 0.5 + 0.22,
-        d: Math.random() * Math.PI * 2,
-        o: Math.random() * 0.45 + 0.22
-      }));
-    }
-
-    function frame(now) {
-      if (!running) return;
-      const dt = Math.min(48, now - last); last = now;
-      ctx.clearRect(0, 0, w, h);
-      for (const f of flakes) {
-        f.d += 0.01;
-        f.y += f.s * dt * 0.06;
-        f.x += Math.sin(f.d) * 0.38;
-        if (f.y > h + 6) { f.y = -6; f.x = Math.random() * w; }
-        if (f.x < -6) f.x = w + 6; else if (f.x > w + 6) f.x = -6;
-        ctx.beginPath();
-        ctx.fillStyle = "rgba(226,235,255," + f.o + ")";
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      raf = requestAnimationFrame(frame);
-    }
-
-    function start() {
-      if (running) return;
-      running = true; last = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
-    function stop() {
-      running = false;
-      cancelAnimationFrame(raf);
-    }
-
-    resize();
-    addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", () => { document.hidden ? stop() : start(); });
-    start();
-  })();
 })();
 </script>
 </body>
