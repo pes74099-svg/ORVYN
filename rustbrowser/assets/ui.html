@@ -1096,15 +1096,50 @@
 
   function renderTabs() {
     const list = $("tablist");
+    if (!list) return;
     const sig = tabsSignature();
     if (sig === lastTabsSig) return;
+
+    const next = st.tabs || [];
+    const prevEls = [...list.querySelectorAll(".tab")];
+    const sameIds = prevEls.length === next.length &&
+      prevEls.every((el, i) => Number(el.dataset.tabId) === (next[i] && next[i].id));
+
+    // Быстрый путь: только активная вкладка сменилась — меняем классы без перестройки DOM.
+    if (sameIds && prevEls.length > 0) {
+      prevEls.forEach((el, i) => {
+        const t = next[i];
+        const wantActive = !!t.active;
+        const wasActive = el.classList.contains("active");
+        if (wantActive !== wasActive) {
+          el.classList.toggle("active", wantActive);
+          if (wantActive) {
+            try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) {}
+          }
+        }
+        // Обновляем динамические флаги без пересборки узлов.
+        el.classList.toggle("loading", !!t.loading);
+        el.classList.toggle("pinned", !!t.pinned);
+        el.classList.toggle("incognito", !!t.incognito);
+        el.classList.toggle("sleeping", !!t.sleeping);
+        el.classList.toggle("muted", !!t.muted);
+        const title = t.incognito ? "Инкогнито" : ((t.title || hostOf(t.url) || "Новая вкладка").slice(0, 80));
+        const ttl = el.querySelector(".ttl");
+        if (ttl && ttl.textContent !== title) ttl.textContent = title;
+      });
+      lastTabsSig = sig;
+      window._tabIds = new Set(next.map((t) => t.id));
+      return;
+    }
+
+    // Полная перестройка при изменении состава/порядка вкладок.
     lastTabsSig = sig;
     list.innerHTML = "";
     const prevIds = window._tabIds || new Set();
-    const nextIds = new Set(st.tabs.map((t) => t.id));
+    const nextIds = new Set(next.map((t) => t.id));
     const canAnimateTabs = !prefersReducedMotion() && prevIds.size > 0;
     let activeEl = null;
-    for (const t of st.tabs) {
+    for (const t of next) {
       const el = document.createElement("div");
       const isNew = canAnimateTabs && !prevIds.has(t.id);
       el.className = "tab" + (t.active ? " active" : "") + (t.loading ? " loading" : "") +
