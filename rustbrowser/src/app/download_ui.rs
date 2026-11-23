@@ -6,6 +6,24 @@ use super::*;
 
 impl App {
     pub(super) fn download_action(&mut self, id: u64, action: &str) {
+        if action == "clear_done" {
+            let ids: Vec<u64> = self
+                .downloads
+                .iter()
+                .filter(|d| matches!(d.state.as_str(), "completed" | "canceled" | "interrupted"))
+                .map(|d| d.id)
+                .collect();
+            crate::logging::info(&format!("download clear_done count={}", ids.len()));
+            for did in ids {
+                downloads::forget(did);
+            }
+            self.downloads.retain(|d| {
+                !matches!(d.state.as_str(), "completed" | "canceled" | "interrupted")
+            });
+            self.refresh();
+            return;
+        }
+
         if action == "resume" {
             let blocked = self
                 .downloads
@@ -23,45 +41,64 @@ impl App {
                 return;
             }
         }
-        let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) else { return };
+
+        let Some(pos) = self.downloads.iter().position(|d| d.id == id) else {
+            crate::logging::warn(&format!("download action missing id={id} action={action}"));
+            return;
+        };
+        let state = self.downloads[pos].state.clone();
+        crate::logging::info(&format!("download action id={id} action={action} state={state}"));
+
         match action {
             "pause" => {
                 if downloads::control(id, "pause") {
+                    let d = &mut self.downloads[pos];
                     d.state = "paused".to_string();
                     d.speed = 0;
                 }
             }
             "resume" => {
                 if downloads::control(id, "resume") {
-                    d.state = "progress".to_string();
+                    self.downloads[pos].state = "progress".to_string();
                 }
             }
             "cancel" => {
-                if downloads::control(id, "cancel") {
+                let controlled = downloads::control(id, "cancel");
+                if controlled || state == "blocked" {
+                    let d = &mut self.downloads[pos];
                     d.state = "canceled".to_string();
                     d.speed = 0;
                     downloads::forget(id);
                 }
             }
             "open" => {
-                let path = d.path.clone();
-                if !path.is_empty() {
-                    let _ = std::process::Command::new("explorer").arg(path).spawn();
+                let path = self.downloads[pos].path.clone();
+                if path.is_empty() {
+                    self.status = "У загрузки нет пути к файлу.".to_string();
+                } else if !std::path::Path::new(&path).exists() {
+                    self.status = "Файл не найден. Возможно, он был перемещён или удалён.".to_string();
+                } else if let Err(e) = std::process::Command::new("explorer").arg(&path).spawn() {
+                    crate::logging::warn(&format!("download open failed id={id}: {e}"));
+                    self.status = "Не удалось открыть файл.".to_string();
                 }
             }
             "folder" => {
-                let path = d.path.clone();
-                if !path.is_empty() {
-                    let _ = std::process::Command::new("explorer")
-                        .arg(format!("/select,{path}"))
-                        .spawn();
+                let path = self.downloads[pos].path.clone();
+                if path.is_empty() {
+                    self.status = "У загрузки нет пути к файлу.".to_string();
+                } else if !std::path::Path::new(&path).exists() {
+                    self.status = "Файл не найден. Возможно, он был перемещён или удалён.".to_string();
+                } else {
+                    let arg = format!("/select,\"{}\"", path.replace('"', ""));
+                    if let Err(e) = std::process::Command::new("explorer").arg(arg).spawn() {
+                        crate::logging::warn(&format!("download folder failed id={id}: {e}"));
+                        self.status = "Не удалось открыть папку загрузки.".to_string();
+                    }
                 }
             }
             "clear" => {
-                self.downloads.retain(|d| {
-                    !(d.state == "completed" || d.state == "canceled" || d.state == "interrupted")
-                });
                 downloads::forget(id);
+                self.downloads.retain(|d| d.id != id);
             }
             _ => {}
         }

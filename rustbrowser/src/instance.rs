@@ -14,6 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_RESTORE,
 };
 
+pub const BRAND: &str = "ORVYN";
 const MUTEX_NAME: &str = "Local\\ORVYN.SingleInstance.v1";
 pub const WINDOW_TITLE: &str = concat!("ORVYN ", env!("CARGO_PKG_VERSION"));
 
@@ -51,10 +52,10 @@ pub fn focus_existing() -> bool {
     true
 }
 
-/// Если окно найти не удалось, честно сообщаем, что ORVYN уже запущен.
+/// Если окно найти не удалось, честно сообщаем, что браузер уже запущен.
 pub fn notify_running() {
-    let text = wide("ORVYN уже запущен. Переключись на открытое окно.");
-    let caption = wide("ORVYN");
+    let text = wide(&format!("{BRAND} уже запущен. Переключись на открытое окно."));
+    let caption = wide(BRAND);
     unsafe {
         let _ = MessageBoxW(
             None,

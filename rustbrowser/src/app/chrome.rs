@@ -70,7 +70,13 @@ impl App {
             "qr" => self.show_qr(),
             "screenshot" => self.screenshot(),
             "savePage" => self.save_page(),
-            "reopenTab" => self.reopen_closed(),
+            "reopenTab" => {
+                if let Some(idx) = v["idx"].as_u64() {
+                    self.reopen_closed_idx(Some(idx as usize));
+                } else {
+                    self.reopen_closed();
+                }
+            }
             "navigate" => {
                 let text = v["text"].as_str().unwrap_or("").to_string();
                 self.navigate(&text);

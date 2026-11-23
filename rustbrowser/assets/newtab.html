@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <title>Новая вкладка</title>
 <style>
-  :root { --accent: {{ACCENT}}; --accent2: {{ACCENT2}}; --ok: #5be3a5; }
+  :root { --accent: {{ACCENT}}; --accent2: {{ACCENT2}}; --ok: #5be3a5;
+          --bg: #070a10; --text: #e9eefb; --muted: #7c89a4; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: {{FONT}}; }
   body {
     background:
-      radial-gradient(900px 520px at 14% -12%, rgba(79,209,255,.15), transparent 62%),
-      radial-gradient(760px 520px at 92% -6%, rgba(139,124,255,.14), transparent 62%),
-      radial-gradient(640px 440px at 50% 112%, rgba(91,227,165,.06), transparent 62%),
-      #070a10;
-    color: #e9eefb; display: flex; flex-direction: column; align-items: center;
+      radial-gradient(900px 520px at 14% -12%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 62%),
+      radial-gradient(760px 520px at 92% -6%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 62%),
+      radial-gradient(640px 440px at 50% 112%, color-mix(in srgb, var(--ok) 6%, transparent), transparent 62%),
+      var(--bg);
+    color: var(--text); display: flex; flex-direction: column; align-items: center;
     padding: clamp(34px, 9vh, 104px) 24px 26px; min-height: 100%;
     overflow-y: auto; overflow-x: hidden; position: relative;
     scrollbar-width: none;
@@ -69,13 +70,13 @@
   @keyframes orbit { to { transform: rotate(360deg); } }
 
   .wordmark { font-size: 10px; font-weight: 700; letter-spacing: .52em; text-transform: uppercase;
-              color: #7c89a4; margin-bottom: 16px; padding-left: .52em; }
+              color: var(--muted); margin-bottom: 16px; padding-left: .52em; }
 
   .clock { font-size: clamp(52px, 8.4vw, 82px); font-weight: 200; letter-spacing: -2.5px; line-height: 1;
            background: linear-gradient(180deg, #ffffff 18%, #9fb0cc);
            -webkit-background-clip: text; background-clip: text; color: transparent;
-           text-shadow: 0 18px 54px rgba(79,209,255,.14); }
-  .date { margin-top: 10px; color: #6d7b96; font-size: 13.5px; letter-spacing: .04em; }
+           text-shadow: 0 18px 54px color-mix(in srgb, var(--accent) 14%, transparent); }
+  .date { margin-top: 10px; color: var(--muted); font-size: 13.5px; letter-spacing: .04em; }
 
   .search { margin-top: clamp(22px, 3.6vh, 36px); width: 100%; max-width: 660px; position: relative; }
   .search input {
@@ -518,7 +519,7 @@
 
   // --- снег (останавливается, когда вкладка не видна) ---
   (function () {
-    if (!SNOW) return;
+    if (!SNOW || document.body.classList.contains("noanim") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const cv = document.getElementById("fx");
     const ctx = cv.getContext("2d", { alpha: true });
     let w = 0, h = 0, flakes = [], raf = 0, running = false, last = 0;

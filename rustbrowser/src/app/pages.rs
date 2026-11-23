@@ -156,6 +156,17 @@ impl App {
 
     pub(super) fn hotkey(&mut self, combo: &str) {
         match combo {
+            "ctrl+1" | "ctrl+2" | "ctrl+3" | "ctrl+4" | "ctrl+5" | "ctrl+6" | "ctrl+7" | "ctrl+8" => {
+                let idx = combo.chars().last().and_then(|c| c.to_digit(10)).unwrap_or(1) as usize;
+                if idx > 0 && idx <= self.tabs.len() {
+                    self.select(idx - 1);
+                }
+            }
+            "ctrl+9" => {
+                if !self.tabs.is_empty() {
+                    self.select(self.tabs.len() - 1);
+                }
+            }
             "ctrl+t" => self.new_tab(None, true),
             "ctrl+shift+t" => self.reopen_closed(),
             "ctrl+shift+n" => self.new_incognito(),

@@ -1,35 +1,35 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <title>Поиск — {{QUERY}}</title>
 <style>
-  :root { --accent:#4fd1ff; --accent2:#8b7cff; }
+  :root { --accent:#4fd1ff; --accent2:#8b7cff; --bg:#0b0d11; --surface:#121926; --surface2:#192233; --surface3:#223049; --text:#e9eefb; --muted:#8fa0b3; --ok:#5be3a5; --danger:#e06b7f; --amber:#d7a35a; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: #0b0d11; color: #e7ebf3;
+  html, body { margin: 0; background: var(--bg); color: var(--text);
                font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
   .head { position: sticky; top: 0; z-index: 5; padding: 18px 28px 16px;
-          background: rgba(11,13,17,.92); border-bottom: 1px solid #1a2030;
+          background: color-mix(in srgb, var(--surface) 92%, transparent); border-bottom: 1px solid var(--surface3);
           backdrop-filter: blur(10px); }
   .head .q { font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
-  .head .q em { font-style: normal; background: linear-gradient(90deg,#8fc4ff,#b9a4ff);
+  .head .q em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--accent2));
                 -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .head .meta { margin-top: 4px; color: #5f6a82; font-size: 12px; }
+  .head .meta { margin-top: 4px; color: var(--muted); font-size: 12px; }
   .list { max-width: 780px; padding: 14px 28px 60px; }
   .res { display: flex; gap: 14px; padding: 14px 14px 16px; border-radius: 14px;
-         transition: background .14s; }
-  .res:hover { background: #10141c; }
-  .idx { width: 22px; flex: 0 0 auto; color: #39435a; font-size: 12px; padding-top: 3px; text-align: right; }
+         transition: background var(--motion-fast) var(--ease-out); }
+  .res:hover { background: var(--surface2); }
+  .idx { width: 22px; flex: 0 0 auto; color: var(--muted); font-size: 12px; padding-top: 3px; text-align: right; }
   .body { min-width: 0; }
-  .host { display: flex; align-items: center; gap: 7px; color: #7d89a3; font-size: 12px; margin-bottom: 3px; }
-  .fav { width: 16px; height: 16px; border-radius: 5px; background: #1d2534; display: grid;
-         place-items: center; font-size: 9px; font-weight: 700; color: #9fb0cc; }
-  a.title { color: #9ecbff; font-size: 16px; text-decoration: none; display: inline-block;
+  .host { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .fav { width: 16px; height: 16px; border-radius: 5px; background: var(--surface3); display: grid;
+         place-items: center; font-size: 9px; font-weight: 700; color: var(--muted); }
+  a.title { color: var(--accent); font-size: 16px; text-decoration: none; display: inline-block;
             max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   a.title:hover { text-decoration: underline; }
-  .snip { margin-top: 5px; color: #98a3b8; font-size: 13px; }
-  .err { margin: 26px 14px; padding: 16px 18px; border-radius: 12px; background: #161b26;
-         border: 1px solid #242e42; color: #b6c1d6; }
+  .snip { margin-top: 5px; color: var(--muted); font-size: 13px; }
+  .err { margin: 26px 14px; padding: 16px 18px; border-radius: 12px; background: var(--surface2);
+         border: 1px solid var(--surface3); color: var(--muted); }
   body.light { background: #f4f7fb; color: #1b2436; }
   body.light .head { background: rgba(244,247,251,.94); border-color: #dde5f1; }
   body.light .head .meta { color: #6c7a93; }

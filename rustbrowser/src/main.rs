@@ -36,5 +36,11 @@ fn main() {
     if !webview_loader::runtime_present() {
         logging::warn("WebView2 Runtime не найден: ORVYN не сможет открыть окно без него");
     }
+    // Принудительный Per-Monitor V2 DPI Aware — исключает интерполяцию и размытие UI при масштабировании экрана.
+    // SetThreadDpiAwarenessContext из shcore.dll, PROCESS_PER_MONITOR_V2_DPI_AWARE = -4.
+    extern "system" {
+        fn SetThreadDpiAwarenessContext(dpi_context: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+    let _ = unsafe { SetThreadDpiAwarenessContext(-4i32 as *mut _) };
     app::run();
 }

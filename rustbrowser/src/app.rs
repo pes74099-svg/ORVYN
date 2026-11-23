@@ -25,6 +25,10 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
+use tao::platform::windows::WindowExtWindows;
+use windows::Win32::UI::WindowsAndMessaging::{
+    SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2Profile2,
     ICoreWebView2Profile4, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_8,
@@ -34,6 +38,16 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
     COREWEBVIEW2_PERMISSION_STATE_DENY,
 };
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+};
+
+// EmptyWorkingSet из psapi.h — декларируем напрямую, т.к. не всегда есть в биндингах windows-rs.
+extern "system" {
+    fn EmptyWorkingSet(handle: *mut std::ffi::c_void) -> i32;
+}
+
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
     PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
@@ -110,7 +124,10 @@ fn browser_args(s: &storage::Settings) -> String {
          --disable-crash-reporter --disable-domain-reliability --no-first-run \
          --no-default-browser-check --noerrdialogs --no-pings --metrics-recording-only \
          --disk-cache-size=67108864 --media-cache-size=33554432 \
-         --js-flags=--max-old-space-size=128 --autoplay-policy=no-user-gesture-required",
+         --js-flags=--max-old-space-size=128 --autoplay-policy=no-user-gesture-required \
+         --enable-features=DnsOverHttps,NetworkService,Http3Client,PreferIPv6OverIPv4 \
+         --dns-prefetch-enable --enable-features=NetworkService,NetworkServiceInProcess \
+         --renderer-process-limit=4 --process-per-site",
     );
     if s.bg_limit {
         a.push_str(
@@ -122,7 +139,17 @@ fn browser_args(s: &storage::Settings) -> String {
     }
     if !s.hw_accel {
         a.push_str(" --disable-gpu --disable-gpu-compositing");
+    } else {
+        // Аппаратное декодирование видео (VA-API/NVDEC/DXVA через WebView2) и обработка медиа-клавиш для 4K/60fps.
+        // GPU-растеризация и zero-copy исключают лишние копирование кадров и нагрузку на основной UI-поток.
+        a.push_str(
+            " --enable-features=VideoHardwareDecoding,HardwareMediaKeyHandling \
+             --enable-gpu-rasterization --enable-zero-copy --enable-gpu-memory-buffer-video-frames \
+             --disable-features=DisableGpuDriverBugWorkarounds",
+        );
     }
+    // Кэш ресурсов в памяти для мгновенного повторного открытия вкладок и ссылок (preconnect).
+    a.push_str(" --media-cache-size=134217728 --disk-cache-size=134217728");
     a
 }
 
@@ -311,6 +338,8 @@ enum Target {
 struct Tab {
     id: usize,
     webview: Option<WebView>,
+    /// OS-процесс WebView2 вкладки (для gezble EmptyWorkingSet при спящем режиме).
+    pid: u32,
     title: String,
     url: String,
     loading: bool,
@@ -325,6 +354,34 @@ struct Tab {
     heap_mb: f64,
     /// Название группы вкладок (пусто — без группы).
     group: String,
+}
+
+/// Возвращает PID процесса WebView2 по его окну (hwnd).
+fn webview_pid_by_hwnd(hwnd: *mut std::ffi::c_void) -> u32 {
+    let mut pid: u32 = 0;
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            Some(&mut pid),
+        );
+    }
+    pid
+}
+
+/// Принудительно сбрасывает рабочий набор процесса (текстуры, неиспользуемые страницы памяти),
+/// чтобы вкладка в спящем режиме не «съедала» ОЗУ.
+fn empty_working_set(pid: u32) {
+    let Ok(handle) = (unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+            false,
+            pid,
+        )
+    }) else {
+        return;
+    };
+    let _ = unsafe { EmptyWorkingSet(handle.0) };
+    let _ = unsafe { CloseHandle(handle) };
 }
 
 struct ClosedTab {
@@ -353,14 +410,22 @@ struct App {
     maximized: bool,
     /// Окно развёрнуто на весь экран (F11).
     fullscreen: bool,
+    /// Обычное окно было развёрнуто до входа в fullscreen (для корректного выхода F11).
+    maximized_before_fullscreen: bool,
     chrome: WebView,
     web_context: WebContext,
     music_context: Option<(String, WebContext)>,
     tabs: Vec<Tab>,
     active: usize,
+    /// Последний активный индекс, для которого применена видимость/уровень памяти.
+    /// usize::MAX означает «ещё не инициализирован», чтобы первая смена активной вкладки
+    /// всегда применяла set_visible/set_memory_usage_level.
+    last_active_idx: usize,
     next_id: usize,
     store: storage::Store,
     panel: Option<String>,
+    /// Последнее состояние overlay, для которого применён z-order.
+    last_overlay: bool,
     /// Открыт список подсказок адресной строки: chrome-слой занимает всё окно.
     suggesting: bool,
     blocked: u32,
@@ -641,16 +706,13 @@ impl App {
 
         let mut web_context = WebContext::new(Some(storage::data_dir().join("webview")));
         let p = proxy.clone();
+        let _ = dark; // CSS paints chrome bar; transparent avoids white flash on bounds changes.
         let chrome = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_bounds(rect(0.0, 0.0, w, CHROME_H))
             .with_html(UI_HTML)
             .with_additional_browser_args(args.clone())
             .with_devtools(true)
-            .with_background_color(if dark {
-                (7, 10, 16, 255)
-            } else {
-                (244, 247, 251, 255)
-            })
+            .with_background_color((0, 0, 0, 0))
             .with_ipc_handler(move |req| {
                 let _ = p.send_event(UserEvent::Chrome(req.body().clone()));
             })
@@ -680,15 +742,18 @@ impl App {
             window,
             maximized: false,
             fullscreen: false,
+            maximized_before_fullscreen: false,
             chrome,
             web_context,
             music_context: None,
             tabs: Vec::new(),
             active: 0,
+            last_active_idx: usize::MAX,
             next_id: 1,
             store,
             panel: None,
             suggesting: false,
+            last_overlay: false,
             blocked: 0,
             blocked_site: HashMap::new(),
             blocked_domains: HashMap::new(),
@@ -753,14 +818,11 @@ impl App {
 
     fn content_rect(&self) -> Rect {
         let (w, h) = self.logical_size();
-        let top = self.chrome_height();
+        let top = self.chrome_bar_height();
         rect(0.0, top, w, (h - top).max(1.0))
     }
 
-    fn chrome_height(&self) -> f64 {
-        if self.panel.is_some() || self.suggesting {
-            return self.logical_size().1;
-        }
+    fn chrome_bar_height(&self) -> f64 {
         if self.fullscreen {
             // Полный экран как в Chrome: остаётся только страница.
             return 0.0;
@@ -779,6 +841,13 @@ impl App {
         h
     }
 
+    fn chrome_height(&self) -> f64 {
+        if self.panel.is_some() || self.suggesting {
+            return self.logical_size().1;
+        }
+        self.chrome_bar_height()
+    }
+
     /// Полоса закладок показывается только в Chrome-стиле и при наличии закладок.
     fn bookmarks_bar_visible(&self) -> bool {
         self.store.settings.ui_style != "orvyn"
@@ -787,21 +856,58 @@ impl App {
             && !self.store.bookmarks.is_empty()
     }
 
-    fn layout(&self) {
-        let (w, _h) = self.logical_size();
-        let chrome_h = self.chrome_height();
-        let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, chrome_h));
+    fn layout(&mut self) {
+        let (w, h) = self.logical_size();
+        // Full-size chrome avoids WebView2 white flash on resize. Z-order controls input.
+        let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, h));
         let cr = self.content_rect();
-        for (i, t) in self.tabs.iter().enumerate() {
+        let overlay = self.panel.is_some() || self.suggesting;
+        // Размеры вебвью обновляем всегда (ресайз окна). Видимость/память применяем
+        // только при смене активной вкладки, но гарантируем, что активная вкладка
+        // всегда видима (крывает ленивое создание webview после ensure_loaded).
+        let active_changed = self.active != self.last_active_idx;
+        // При смене вкладки сначала показываем новую, потом скрываем старую —
+        // чтобы между кадрами не был виден пустой фон (белый флеш).
+        if active_changed {
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.set_visible(true);
+                let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+                let _ = wv.focus();
+                if let Some(t) = self.tabs.get(self.active) {
+                    let _ = wv.zoom(t.zoom);
+                }
+            }
+            let prev = self.last_active_idx;
+            self.last_active_idx = self.active;
+            if let Some(wv) = self.tabs.get(prev).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.set_visible(false);
+                let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+            }
+        } else {
+            // Активная вкладка всегда видна и на Normal уровне памяти.
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.set_visible(true);
+                let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+            }
+        }
+        // Бounds для всех вебвью (нужны при ресайзе окна).
+        for t in self.tabs.iter() {
             let Some(wv) = t.webview.as_ref() else { continue };
-            let active = i == self.active;
             let _ = wv.set_bounds(cr);
-            let _ = wv.set_visible(active && self.panel.is_none() && !self.suggesting);
-            let _ = wv.set_memory_usage_level(if active {
-                MemoryUsageLevel::Normal
-            } else {
-                MemoryUsageLevel::Low
-            });
+        }
+        // Z-order перекладываем только при открытии/закрытии overlay, а не при каждом ресайзе.
+        if overlay != self.last_overlay {
+            self.last_overlay = overlay;
+            if overlay {
+                let _ = unsafe {
+                    SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                };
+            } else if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                // Content on top receives page input; chrome bar remains visible above content rect.
+                let _ = unsafe {
+                    SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                };
+            }
         }
     }
 
@@ -838,7 +944,13 @@ impl App {
             .replace("{{THEME}}", &s.theme)
             .replace(
                 "{{STYLE}}",
-                if s.ui_style == "orvyn" { "style-orvyn" } else { "style-chrome" },
+                if s.ui_style == "orvyn" {
+                    "style-orvyn"
+                } else if s.ui_style == "firefox" {
+                    "style-firefox"
+                } else {
+                    "style-chrome"
+                },
             )
             .replace("{{ACCENT}}", &s.accent)
             .replace("{{ACCENT2}}", &s.accent2)
@@ -902,6 +1014,7 @@ impl App {
                 Tab {
                     id,
                     webview: None,
+                    pid: 0,
                     title: "Новая вкладка".to_string(),
                     url: initial_url,
                     loading: false,
@@ -978,9 +1091,11 @@ impl App {
         };
 
         let initial_url = raw_url.unwrap_or_else(|| "orvyn://newtab".to_string());
+        let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
         let tab = Tab {
             id,
             webview: Some(wv),
+            pid: tab_pid,
             title: "Новая вкладка".to_string(),
             url: initial_url,
             loading: true,
@@ -1087,6 +1202,7 @@ impl App {
 
         match built {
             Ok(wv) => {
+                let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
                 let _ = wv.zoom(zoom);
                 let muted = self.tabs.get(idx).map(|t| t.muted).unwrap_or(false);
                 if muted {
@@ -1094,6 +1210,7 @@ impl App {
                 }
                 if let Some(t) = self.tabs.get_mut(idx) {
                     t.webview = Some(wv);
+                    t.pid = tab_pid;
                     t.loading = true;
                 }
             }
@@ -1140,12 +1257,6 @@ impl App {
             t.last_active = Instant::now();
         }
         self.layout();
-        if let Some(t) = self.tabs.get(idx) {
-            if let Some(wv) = t.webview.as_ref() {
-                let _ = wv.focus();
-                let _ = wv.zoom(t.zoom);
-            }
-        }
         self.refresh();
     }
 
@@ -1181,7 +1292,15 @@ impl App {
     }
 
     fn reopen_closed(&mut self) {
-        let Some(c) = self.closed.pop() else { return };
+        self.reopen_closed_idx(None);
+    }
+
+    fn reopen_closed_idx(&mut self, idx: Option<usize>) {
+        let Some(i) = idx.or_else(|| self.closed.len().checked_sub(1)) else { return };
+        if i >= self.closed.len() {
+            return;
+        }
+        let c = self.closed.remove(i);
         let before = self.next_id;
         match c.kind {
             TabKind::Search(q) => {
@@ -1271,6 +1390,9 @@ impl App {
 
     /// Полноэкранный режим: F11 или меню «⋮».
     fn toggle_fullscreen(&mut self) {
+        if !self.fullscreen {
+            self.maximized_before_fullscreen = self.window.is_maximized();
+        }
         self.fullscreen = !self.fullscreen;
         let mode = if self.fullscreen {
             Some(Fullscreen::Borderless(self.window.current_monitor()))
@@ -1278,6 +1400,9 @@ impl App {
             None
         };
         self.window.set_fullscreen(mode);
+        if !self.fullscreen && self.maximized_before_fullscreen {
+            self.window.set_maximized(true);
+        }
         if self.fullscreen {
             self.status = "Полный экран · F11 — выйти".to_string();
         } else {
@@ -1293,6 +1418,36 @@ impl App {
             self.maximized = maximized;
             self.refresh();
         }
+    }
+
+    fn apply_window_mode(&mut self) {
+        match self.store.settings.window_mode.as_str() {
+            "fullscreen" => {
+                if !self.fullscreen {
+                    self.maximized_before_fullscreen = self.window.is_maximized();
+                    self.fullscreen = true;
+                    self.window
+                        .set_fullscreen(Some(Fullscreen::Borderless(self.window.current_monitor())));
+                }
+            }
+            "maximized" => {
+                if self.fullscreen {
+                    self.fullscreen = false;
+                    self.window.set_fullscreen(None);
+                }
+                self.window.set_maximized(true);
+                self.maximized = true;
+            }
+            _ => {
+                if self.fullscreen {
+                    self.fullscreen = false;
+                    self.window.set_fullscreen(None);
+                }
+                self.window.set_maximized(false);
+                self.maximized = false;
+            }
+        }
+        self.layout();
     }
 
     fn toggle_mute(&mut self, id: usize) {
@@ -1332,9 +1487,13 @@ impl App {
         self.refresh();
     }
 
-    fn open_downloads_folder(&self) {
+    fn open_downloads_folder(&mut self) {
         let dir = capture::downloads_dir();
-        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+        if let Err(e) = std::process::Command::new("explorer").arg(&dir).spawn() {
+            crate::logging::warn(&format!("open downloads folder failed: {e}"));
+            self.status = "Не удалось открыть папку загрузок.".to_string();
+            self.refresh();
+        }
     }
 
     fn show_qr(&mut self) {
@@ -1665,6 +1824,11 @@ impl App {
         }
         let Some(wv) = t.webview.take() else { return false };
         let _ = wv.set_visible(false);
+        // Принудительно сбрасываем рабочий набор процесса вкладки (текстуры, неиспользуемые страницы памяти),
+        // чтобы спящая вкладка не занимала ОЗУ.
+        if t.pid > 0 {
+            empty_working_set(t.pid);
+        }
         drop(wv);
         t.loading = false;
         true
@@ -1682,6 +1846,16 @@ impl App {
             return false;
         }
         if music::is_music_url(&t.url) {
+            return false;
+        }
+        // Conservative: active downloads have no tab association in this engine.
+        // Avoid auto-discard while downloads are active to prevent losing a tab
+        // that may be important to an in-progress download flow.
+        if self
+            .downloads
+            .iter()
+            .any(|d| matches!(d.state.as_str(), "progress" | "paused" | "blocked"))
+        {
             return false;
         }
         !t.url.is_empty() && t.url != "orvyn://newtab"
@@ -1883,7 +2057,7 @@ impl App {
         let url = t.url.clone();
         let host = security::host_of(&url).unwrap_or_default();
         if host.is_empty() || url.starts_with("orvyn://") {
-            self.status = "Это внутренняя страница ORVYN, проверять нечего.".to_string();
+            self.status = format!("Это внутренняя страница {}, проверять нечего.", crate::instance::BRAND);
             self.refresh();
             return;
         }
@@ -2074,6 +2248,7 @@ impl App {
                     Tab {
                         id: tab_id,
                         webview: None,
+                        pid: 0,
                         title: if s.title.is_empty() {
                             "Новая вкладка".into()
                         } else {
@@ -2347,7 +2522,7 @@ impl App {
         self.ai_error.clear();
         self.panel = Some("ai".to_string());
         self.layout();
-        self.status = "ORVYN AI думает…".to_string();
+        self.status = format!("{} AI думает…", crate::instance::BRAND);
         let messages = self.ai_request_messages();
         let provider = ai::Provider {
             endpoint: self.store.settings.ai_endpoint.trim().to_string(),
@@ -2372,7 +2547,7 @@ impl App {
     fn ai_request_messages(&self) -> Vec<ai::Message> {
         let mut out = vec![ai::Message {
             role: "system".to_string(),
-            content: "Ты ORVYN AI — быстрый встроенный помощник браузера ORVYN. Отвечай кратко и по делу на языке пользователя; код и шаги — только когда просят. Не выдумывай факты и не проси пароли.".to_string(),
+            content: format!("Ты {} AI — быстрый встроенный помощник браузера {}. Отвечай кратко и по делу на языке пользователя; код и шаги — только когда просят. Не выдумывай факты и не проси пароли.", crate::instance::BRAND, crate::instance::BRAND),
         }];
         if let Some(ctx) = &self.ai_context {
             out.push(ai::Message {
@@ -2415,7 +2590,7 @@ impl App {
         self.ai_error.clear();
         self.store.ai_history.clear();
         storage::save(&self.store);
-        self.status = "История ORVYN AI очищена.".to_string();
+        self.status = format!("История {} AI очищена.", crate::instance::BRAND);
         self.refresh();
     }
 
@@ -3037,6 +3212,7 @@ impl App {
                 Tab {
                     id,
                     webview: None,
+                    pid: 0,
                     title: if s.title.is_empty() { "Новая вкладка".into() } else { s.title },
                     url: s.url,
                     loading: false,
@@ -3613,12 +3789,21 @@ impl App {
                     v.as_str().unwrap_or("").trim().to_string();
             }
             "uiStyle" => {
-                self.store.settings.ui_style = if v.as_str() == Some("orvyn") {
-                    "orvyn".to_string()
-                } else {
-                    "chrome".to_string()
+                self.store.settings.ui_style = match v.as_str() {
+                    Some("orvyn") => "orvyn".to_string(),
+                    Some("firefox") => "firefox".to_string(),
+                    _ => "chrome".to_string(),
                 };
                 self.layout();
+            }
+            "windowMode" => {
+                let mode = match v.as_str() {
+                    Some("maximized") => "maximized",
+                    Some("fullscreen") => "fullscreen",
+                    _ => "normal",
+                };
+                self.store.settings.window_mode = mode.to_string();
+                self.apply_window_mode();
             }
             "bookmarksBar" => {
                 self.store.settings.bookmarks_bar = v.as_bool().unwrap_or(false);
@@ -4001,7 +4186,22 @@ pub fn run() {
         .build(&event_loop)
         .expect("не удалось создать окно");
 
+    // DWM Glass/Mica/Acrylic — полупрозрачный фон окна через Win32 DWM API.
+    // DWMWA_MICA_ENABLED = 1019.
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: *mut std::ffi::c_void, attribute: u32, pv_attribute: *const std::ffi::c_void, cb_attribute: u32) -> u32;
+    }
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            window.hwnd() as *mut std::ffi::c_void,
+            1019u32, // DWMWA_MICA_ENABLED
+            &1u32 as *const u32 as *const std::ffi::c_void,
+            4u32,
+        )
+    };
+
     let mut app = App::new(window, proxy, args, store).expect("не удалось инициализировать браузер");
+    app.apply_window_mode();
 
     let urls: Vec<String> = std::env::args()
         .skip(1)

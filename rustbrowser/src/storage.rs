@@ -124,6 +124,18 @@ pub struct Settings {
     pub panel_left: bool,
     /// Отдельная строка адресной строки под кнопками.
     pub address_row: bool,
+    /// Режим окна при запуске: "normal", "maximized", "fullscreen".
+    pub window_mode: String,
+    /// Показывать строку поиска на панели инструментов.
+    pub toolbar_show_search: bool,
+    /// Показывать кнопки управления на панели инструментов.
+    pub toolbar_show_buttons: bool,
+    /// Показывать иконку загрузок на панели инструментов.
+    pub toolbar_show_downloads: bool,
+    /// Статус профиля (отображается в меню профиля).
+    pub profile_status: String,
+    /// Статус синхронизации (отображается в меню профиля).
+    pub sync_status: String,
     /// ORVYN WARP: подключать WARP при запуске ORVYN (только с согласия).
     pub warp_auto: bool,
     /// Язык, на который переводить страницы (код Google Translate).
@@ -200,6 +212,12 @@ impl Default for Settings {
             toolbar_hidden: false,
             panel_left: false,
             address_row: false,
+            window_mode: "normal".to_string(),
+            toolbar_show_search: true,
+            toolbar_show_buttons: true,
+            toolbar_show_downloads: true,
+            profile_status: "Активен".to_string(),
+            sync_status: "Отключена".to_string(),
             warp_auto: false,
             translate_lang: "ru".to_string(),
             ai_on: true,
@@ -243,7 +261,7 @@ impl Settings {
         ) {
             self.ui_font = "segoe".to_string();
         }
-        if self.ui_style != "orvyn" {
+        if !matches!(self.ui_style.as_str(), "orvyn" | "firefox") {
             self.ui_style = "chrome".to_string();
         }
         self.ui_opacity = self.ui_opacity.clamp(60, 100);
@@ -552,6 +570,12 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
             s.toolbar_hidden = d.toolbar_hidden;
             s.panel_left = d.panel_left;
             s.address_row = d.address_row;
+            s.window_mode = d.window_mode.clone();
+            s.toolbar_show_search = d.toolbar_show_search;
+            s.toolbar_show_buttons = d.toolbar_show_buttons;
+            s.toolbar_show_downloads = d.toolbar_show_downloads;
+            s.profile_status = d.profile_status.clone();
+            s.sync_status = d.sync_status.clone();
             s.ui_style = d.ui_style;
             s.bookmarks_bar = d.bookmarks_bar;
             s.sync_folder = d.sync_folder;
@@ -1109,6 +1133,11 @@ fn normalize(store: &mut Store) {
         }
     }
     store.settings.homepage = normalize_home(&store.settings.homepage);
+    store.settings.window_mode = match store.settings.window_mode.as_str() {
+        "maximized" => "maximized".to_string(),
+        "fullscreen" => "fullscreen".to_string(),
+        _ => "normal".to_string(),
+    };
     if !matches!(store.settings.theme.as_str(), "light" | "dark" | "amoled") {
         store.settings.theme = "dark".to_string();
     }
@@ -1264,6 +1293,24 @@ mod tests {
         assert!(s.protection_on);
         assert!(s.redirect_guard);
         assert!(s.download_guard);
+    }
+
+    #[test]
+    fn ui_style_keeps_firefox_and_drops_garbage() {
+        let mut s = Settings::default();
+        s.ui_style = "firefox".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "firefox");
+
+        let mut s = Settings::default();
+        s.ui_style = "orvyn".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "orvyn");
+
+        let mut s = Settings::default();
+        s.ui_style = "netscape".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "chrome");
     }
 
     #[test]

@@ -57,6 +57,23 @@ impl App {
             .iter()
             .filter(|d| d.state == "progress" || d.state == "paused" || d.state == "blocked")
             .count();
+        let closed_tabs: Vec<Value> = self
+            .closed
+            .iter()
+            .rev()
+            .take(12)
+            .enumerate()
+            .map(|(i, t)| {
+                let idx = self.closed.len().saturating_sub(1 + i);
+                json!({
+                    "idx": idx,
+                    "title": t.title,
+                    "url": t.url,
+                    "incognito": t.incognito,
+                    "group": t.group,
+                })
+            })
+            .collect();
 
         let cur_url = cur.map(|t| t.url.clone()).unwrap_or_default();
         let cur_host = security::host_of(&cur_url).unwrap_or_default();
@@ -198,6 +215,7 @@ impl App {
             "uiOpacity": self.store.settings.ui_opacity,
             "uiBlur": self.store.settings.ui_blur,
             "wallpaper": self.store.settings.wallpaper,
+            "windowMode": self.store.settings.window_mode,
             "toolbarHidden": self.store.settings.toolbar_hidden,
             "panelLeft": self.store.settings.panel_left,
             "addressRow": self.store.settings.address_row,
@@ -238,6 +256,7 @@ impl App {
             "aiContextChars": self.ai_context.as_ref().map(|s| s.chars().count()).unwrap_or(0),
             "startupMs": self.startup_ms,
             "appVersion": env!("CARGO_PKG_VERSION"),
+            "brand": crate::instance::BRAND,
             "updateChecking": self.update_checking,
             "updateText": self.update_result.as_ref().map(|r| match r {
                 Ok(rel) => {
@@ -269,6 +288,7 @@ impl App {
             "panel": self.panel,
             "maximized": self.maximized,
             "fullscreen": self.fullscreen,
+            "windowMode": self.store.settings.window_mode,
             "zoom": cur.map(|t| t.zoom).unwrap_or(1.0),
             "theme": self.store.settings.theme,
             "snow": self.store.settings.snow,
@@ -296,6 +316,7 @@ impl App {
             "downloads": dl,
             "dlActive": dl_active,
             "closedCount": self.closed.len(),
+            "closedTabs": closed_tabs,
             "sleeping": sleeping,
             "ram": (self.ram_mb * 10.0).round() / 10.0,
             "cpu": (self.cpu_pct * 10.0).round() / 10.0,

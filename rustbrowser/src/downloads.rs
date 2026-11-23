@@ -79,6 +79,12 @@ pub fn attach(wv: &wry::WebView, sink: Sink, guard: Arc<AtomicBool>) {
             let path = text(fp);
 
             let id = NEXT.fetch_add(1, Ordering::SeqCst);
+            crate::logging::info(&format!(
+                "download start id={id} guard={} path={} url={}",
+                guard.load(Ordering::Relaxed),
+                path,
+                url
+            ));
 
             // Опасные типы файлов отменяем сразу и показываем предупреждение.
             // Если пользователь нажмёт «Продолжить», URL получит одноразовое разрешение
@@ -86,8 +92,13 @@ pub fn attach(wv: &wry::WebView, sink: Sink, guard: Arc<AtomicBool>) {
             if guard.load(Ordering::Relaxed) {
                 if let Some(reason) = security::dangerous_download(&path, &url) {
                     if take_allow(&url) {
+                        crate::logging::info(&format!("download allow-once id={id} url={url}"));
                         // Разрешено вручную — продолжаем обычную загрузку.
                     } else {
+                        crate::logging::warn(&format!(
+                            "download blocked id={id} reason={} path={} url={}",
+                            reason, path, url
+                        ));
                         let _ = op.Cancel();
                         let _ = s(Msg::Danger {
                             id,
