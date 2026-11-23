@@ -17,6 +17,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -40,7 +41,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetCurrentThread, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 
 // EmptyWorkingSet из psapi.h — декларируем напрямую, т.к. не всегда есть в биндингах windows-rs.
@@ -437,6 +439,8 @@ struct App {
     inject: String,
     proxy_status: String,
     proxy: EventLoopProxy<UserEvent>,
+    /// Канал в высокоприоритетный IPC-поток для событий активной вкладки (исключает микрофризы при 4K/60fps).
+    ipc_tx: mpsc::Sender<UserEvent>,
     args: String,
     guard: security::Guard,
     perms: Perms,
@@ -612,6 +616,7 @@ fn spawn_webview(
     bounds: Rect,
     inject: &str,
     proxy: EventLoopProxy<UserEvent>,
+    ipc_tx: mpsc::Sender<UserEvent>,
     guard: security::Guard,
     perms: Perms,
     dl_guard: Arc<AtomicBool>,
@@ -621,7 +626,7 @@ fn spawn_webview(
     let p1 = proxy.clone();
     let p2 = proxy.clone();
     let p3 = proxy.clone();
-    let p4 = proxy.clone();
+    let p4 = ipc_tx;
     let p5 = proxy.clone();
     let g = guard.clone();
 
@@ -675,7 +680,7 @@ fn spawn_webview(
             let _ = p3.send_event(UserEvent::Title { id, title: t });
         })
         .with_ipc_handler(move |req| {
-            let _ = p4.send_event(UserEvent::Page(id, req.body().clone()));
+            let _ = p4.send(UserEvent::Page(id, req.body().clone()));
         });
 
     let b = match url {
@@ -695,6 +700,7 @@ impl App {
     fn new(
         window: Window,
         proxy: EventLoopProxy<UserEvent>,
+        ipc_tx: mpsc::Sender<UserEvent>,
         args: String,
         store: storage::Store,
     ) -> wry::Result<Self> {
@@ -728,6 +734,7 @@ impl App {
         let guard = security::Guard::default();
         guard.set_strict(store.settings.redirect_guard);
         let dl_guard = Arc::new(AtomicBool::new(store.settings.download_guard));
+        let ipc_tx = ipc_tx.clone();
         let inject = adblock::inject_script(store.settings.protection_on, store.settings.mouse_gestures);
         let ai_history = store.ai_history.clone();
 
@@ -761,6 +768,7 @@ impl App {
             inject,
             proxy_status: status,
             proxy,
+            ipc_tx,
             args,
             guard,
             perms,
@@ -1059,7 +1067,7 @@ impl App {
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, Some(&newtab), bounds,
-                &inject, proxy, guard, perms, dl_guard, id, dark,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, id, dark,
             )
         } else {
             spawn_webview(
@@ -1074,6 +1082,7 @@ impl App {
                 bounds,
                 &inject,
                 proxy,
+                self.ipc_tx.clone(),
                 guard,
                 perms,
                 dl_guard,
@@ -1177,7 +1186,7 @@ impl App {
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, Some(&newtab), bounds,
-                &inject, proxy, guard, perms, dl_guard, id, dark,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, id, dark,
             )
         } else {
             spawn_webview(
@@ -1192,6 +1201,7 @@ impl App {
                 bounds,
                 &inject,
                 proxy,
+                self.ipc_tx.clone(),
                 guard,
                 perms,
                 dl_guard,
@@ -4177,6 +4187,16 @@ pub fn run() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    // Высокоприоритетный IPC-поток для событий активной вкладки — исключает микрофризы при 4K/60fps.
+    let (ipc_tx, ipc_rx) = mpsc::channel();
+    let proxy_ipc = proxy.clone();
+    std::thread::spawn(move || {
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+        for event in ipc_rx {
+            let _ = proxy_ipc.send_event(event);
+        }
+    });
+
     let window = WindowBuilder::new()
         .with_title(instance::WINDOW_TITLE)
         .with_decorations(false)
@@ -4200,7 +4220,7 @@ pub fn run() {
         )
     };
 
-    let mut app = App::new(window, proxy, args, store).expect("не удалось инициализировать браузер");
+    let mut app = App::new(window, proxy, ipc_tx, args, store).expect("не удалось инициализировать браузер");
     app.apply_window_mode();
 
     let urls: Vec<String> = std::env::args()
