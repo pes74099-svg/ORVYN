@@ -45,6 +45,30 @@ fn usage(h: HANDLE) -> (u64, u64) {
     }
 }
 
+/// Приватная память одного процесса в байтах (PrivateUsage).
+/// Возвращает 0, если процесс не открылся или память не определена.
+pub fn private_bytes(pid: u32) -> u64 {
+    let Ok(h) = (unsafe {
+        OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)
+    }) else {
+        return 0;
+    };
+    let mut mem = PROCESS_MEMORY_COUNTERS_EX::default();
+    mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    let mut ram = 0u64;
+    if GetProcessMemoryInfo(
+        h,
+        &mut mem as *mut PROCESS_MEMORY_COUNTERS_EX as *mut _,
+        mem.cb,
+    )
+    .is_ok()
+    {
+        ram = mem.PrivateUsage as u64;
+    }
+    unsafe { let _ = CloseHandle(h); }
+    ram
+}
+
 /// Суммарные показатели оболочки и переданных процессов движка.
 pub fn sample(pids: &[u32]) -> Sample {
     let mut all = Vec::with_capacity(pids.len() + 1);

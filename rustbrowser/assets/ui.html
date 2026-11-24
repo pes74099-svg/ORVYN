@@ -1583,23 +1583,24 @@
       h += '<div class="bigstats"><div class="n">' + Math.round(st.ram) + ' МБ</div>' +
            '<div class="h">вся оболочка ORVYN вместе с WebView2 · ' + st.procs + ' процессов</div>' +
            '<div class="h">CPU: ' + n1(st.cpu) + '% · вкладок: ' + st.tabs.length + ' · спят: ' + st.sleeping + '</div>' +
-           '<div class="note">Общая память и CPU — оценка по процессам оболочки/WebView2, не точная разбивка движка по вкладкам. Память вкладки — только JS-heap (performance.memory), если доступна; это не полная память вкладки. Запуск: ' + st.startupMs + ' мс.</div></div>';
+           '<div class="note">Общая память — сумма приватной памяти процесса ORVYN и всех процессов WebView2 (оценка ОС). Память вкладки: JS-heap (performance.memory) и приватная память процесса вкладки. Запуск: ' + st.startupMs + ' мс.</div></div>';
       if (st.suggestDiscard) {
         h += '<div class="warnbox">Есть неактивные вкладки, которые можно выгрузить и вернуть память. Они откроются заново по клику.<div style="margin-top:7px"><button class="pbtn" data-a="discardIdle">Выгрузить неактивные</button></div></div>';
       }
       if (st.lastFreed > 0) {
         h += '<div class="secrow"><span>Последняя выгрузка освободила</span><span class="sp"></span><b>' + Math.round(st.lastFreed) + ' МБ</b></div>';
       }
-      const list = st.tabs.slice().sort((a, b) => (b.heap || 0) - (a.heap || 0));
+      const list = st.tabs.slice().sort((a, b) => ((b.private || 0) - (a.private || 0)) || ((b.heap || 0) - (a.heap || 0)));
       if (list.length) {
         h += '<div class="sect">Вкладки</div>';
         for (const t of list) {
-          const mb = t.sleeping ? "спит" : (st.tabMetrics ? (t.heap ? t.heap + " МБ" : "—") : "—");
+          const heap = t.sleeping ? "спит" : (st.tabMetrics ? (t.heap ? t.heap + " МБ" : "—") : "—");
+          const priv = t.sleeping ? "спит" : (st.tabMetrics ? (t.private ? t.private + " МБ" : "—") : "—");
           const sub = t.sleeping ? "выгружена, откроется по клику" :
             ((t.active ? "активная · " : "") + (hostOf(t.url) || "новая вкладка") + (t.idle ? " · простой " + t.idle + " мин" : ""));
           h += '<div class="memrow"><div class="t"><div class="l1">' + esc(t.title || "Без названия") + '</div>' +
                '<div class="l2">' + esc(sub) + '</div></div>' +
-               '<div class="mb">' + mb + '</div>' +
+               '<div class="mb">' + heap + ' JS · ' + priv + ' proc</div>' +
                (t.discardable ? '<button class="pbtn" data-discard="' + t.id + '">Выгрузить</button>' : '') +
                '</div>';
         }

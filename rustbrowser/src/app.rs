@@ -364,6 +364,8 @@ struct Tab {
     last_active: Instant,
     /// Оценка JS-памяти страницы в МБ (performance.memory).
     heap_mb: f64,
+    /// Приватная память процесса WebView2 вкладки в МБ (замер ОС, не только JS).
+    private_mb: f64,
     /// Название группы вкладок (пусто — без группы).
     group: String,
 }
@@ -1066,6 +1068,7 @@ impl App {
                     muted: false,
                     last_active: Instant::now(),
                     heap_mb: 0.0,
+                    private_mb: 0.0,
                     group: String::new(),
                 },
             );
@@ -1148,6 +1151,7 @@ impl App {
             muted: false,
             last_active: Instant::now(),
             heap_mb: 0.0,
+            private_mb: 0.0,
             group: String::new(),
         };
 
@@ -2319,6 +2323,7 @@ impl App {
                         muted: false,
                         last_active: Instant::now(),
                         heap_mb: 0.0,
+                        private_mb: 0.0,
                         group: s.group.clone(),
                     },
                 );
@@ -3279,6 +3284,7 @@ impl App {
                     muted: false,
                     last_active: Instant::now(),
                     heap_mb: 0.0,
+                    private_mb: 0.0,
                     group: s.group.clone(),
                 },
             );
@@ -3561,6 +3567,16 @@ impl App {
         self.procs = s.procs;
         self.last_sample = s;
         self.last_sample_at = now;
+
+        // Приватная память каждого таба по его PID процесса WebView2.
+        for t in self.tabs.iter_mut() {
+            if t.pid > 0 && t.webview.is_some() {
+                let bytes = monitor::private_bytes(t.pid);
+                t.private_mb = bytes as f64 / (1024.0 * 1024.0);
+            } else {
+                t.private_mb = 0.0;
+            }
+        }
     }
 
     fn discard_idle(&mut self) {

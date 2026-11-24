@@ -23,6 +23,7 @@ impl App {
                     "sleeping": t.webview.is_none(),
                     "group": t.group,
                     "heap": (t.heap_mb * 10.0).round() / 10.0,
+                    "private": (t.private_mb * 10.0).round() / 10.0,
                     "idle": t.last_active.elapsed().as_secs() / 60,
                     "discardable": self.can_discard(i),
                 })
