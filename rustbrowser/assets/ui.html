@@ -247,6 +247,10 @@
             cursor: pointer; transition: background .12s var(--ease-out), color .12s var(--ease-out); }
   #addtab:hover { background: var(--surface2); color: var(--text); }
   #addtab:active { transform: scale(.92); }
+  body[data-ui-preset="chrome"] #addtab { margin-left: 2px; }
+  body.style-firefox #addtab { margin-left: 4px; color: var(--muted); }
+  body.style-firefox #addtab:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--text); }
+  body.style-orvyn #addtab { margin-left: 4px; }
   #winctl { display: flex; align-self: flex-start; height: 38px; margin-top: -6px; margin-left: auto; flex: 0 0 auto; }
   .wbtn { width: 48px; height: 36px; border-radius: 0; display: grid; place-items: center;
           color: var(--muted); flex: 0 0 auto; }
@@ -342,6 +346,14 @@
                 background: color-mix(in srgb, var(--accent2) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent); }
   #incogBadge.on { display: flex; }
   body.light #incogBadge { color: color-mix(in srgb, var(--accent2) 80%, #000); }
+  /* Инкогнито-бейдж в заголовке окна (как в Chrome) */
+  #incogTabBadge { display: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+                   border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff;
+                   background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2);
+                   margin-left: 4px; flex: 0 0 auto; }
+  #incogTabBadge.on { display: flex; }
+  body.light #incogTabBadge { color: #202124; background: rgba(0,0,0,.08); border-color: rgba(0,0,0,.12); }
+  body.style-firefox #incogTabBadge { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.25); }
   /* Инкогнито бейдж в заголовке окна (как в Chrome) */
   #incogTabBadge { display: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
                    border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff;
