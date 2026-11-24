@@ -241,9 +241,12 @@
              display: grid; place-items: center; font-size: 11px; font-weight: 700;
              color: #fff; text-transform: uppercase; }
   @keyframes pulse { 0%,100% { opacity: .35; transform: scale(.92); } 50% { opacity: 1; transform: scale(1); } }
-  #addtab { width: 28px; height: 28px; border-radius: 9px; color: var(--muted); display: grid;
-            place-items: center; margin-left: 4px; flex: 0 0 auto; }
+  /* Кнопка + всегда сразу за последней вкладкой, как в Chrome. Кнопки окна — отдельно справа. */
+  #addtab { width: 28px; height: 28px; border-radius: 50%; color: var(--muted); display: grid;
+            place-items: center; margin-left: 4px; flex: 0 0 auto; border: 0; background: transparent;
+            cursor: pointer; transition: background .12s var(--ease-out), color .12s var(--ease-out); }
   #addtab:hover { background: var(--surface2); color: var(--text); }
+  #addtab:active { transform: scale(.92); }
   #winctl { display: flex; align-self: flex-start; height: 38px; margin-top: -6px; margin-left: auto; flex: 0 0 auto; }
   .wbtn { width: 48px; height: 36px; border-radius: 0; display: grid; place-items: center;
           color: var(--muted); flex: 0 0 auto; }
@@ -339,6 +342,13 @@
                 background: color-mix(in srgb, var(--accent2) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent); }
   #incogBadge.on { display: flex; }
   body.light #incogBadge { color: color-mix(in srgb, var(--accent2) 80%, #000); }
+  /* Инкогнито бейдж в заголовке окна (как в Chrome) */
+  #incogTabBadge { display: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+                   border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff;
+                   background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2);
+                   margin-left: 4px; flex: 0 0 auto; }
+  #incogTabBadge.on { display: flex; }
+  body.light #incogTabBadge { color: #202124; background: rgba(0,0,0,.08); border-color: rgba(0,0,0,.12); }
   #aibtn { color: var(--accent); }
   #aibtn:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
   #enginebtn { width: 30px; font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
@@ -742,7 +752,7 @@
   body[data-ui-preset="chrome"] .tab.active .ear.r {
     right: -10px; background: radial-gradient(circle at 0 0, transparent 9px, var(--surface) 9.5px);
   }
-  body[data-ui-preset="chrome"] #addtab { margin-left: 2px; border-radius: 50%; }
+
   body[data-ui-preset="chrome"] #winctl { height: 44px; margin-top: -8px; }
   body[data-ui-preset="chrome"] .wbtn { width: 46px; height: 44px; }
   body[data-ui-preset="chrome"] .wbtn svg { width: 14px; height: 14px; }
@@ -759,6 +769,10 @@
 
   <div id="tabbar" class="row">
     <div id="tablist"></div>
+    <div id="incogTabBadge" title="Режим инкогнито" style="display:none; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:999px; font-size:11px; font-weight:600; color:#fff; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.2);">
+      <svg viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M2 12h4l2-5 4 10 3-6 2 1h5"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+      <span>Инкогнито</span>
+    </div>
     <button id="addtab" title="Новая вкладка (Ctrl+T)">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -2101,8 +2115,7 @@
       h += '<div class="sform"><div class="fline"><input data-set="aiEndpoint" data-k="aiEndpoint" spellcheck="false" placeholder="https://api.openai.com/v1 (пусто — бесплатный AI)" value="' + esc(st.aiEndpoint || "") + '"></div>' +
            '<div class="fline"><input data-set="aiModelCustom" data-k="aiModelCustom" spellcheck="false" placeholder="Модель: gpt-4o-mini, llama-3.3-70b…" value="' + esc(st.aiModelCustom || "") + '"></div>' +
            '<div class="fline"><input data-set="aiKey" data-k="aiKey" type="password" spellcheck="false" placeholder="' + (st.aiKeySet ? "Ключ сохранён — введи новый, чтобы заменить" : "API-ключ провайдера") + '" value=""></div>' +
-           '<div class="fline"><button class="pbtn" data-a="aiOmni">OmniRoute · auto</button><button class="pbtn" data-a="aiOmniFast">OmniRoute · auto/fast</button></div>' +
-           '<div class="note">OmniRoute: локальный AI-гейтвей на http://localhost:20128/v1. Модель auto выбирает провайдера сама, auto/fast — самый быстрый вариант. Ключ бери из раздела Dashboard → Endpoints; гейтвей должен быть запущен. Свой OpenAI-совместимый провайдер: полный адрес API и модель. Ключ хранится локально в store.json открытым текстом — не вводи чужой ключ на общем ПК. Пустые поля = бесплатный ORVYN AI без ключей.</div></div>';
+           '<div class="note">Свой OpenAI-совместимый провайдер: полный адрес API и модель. Ключ хранится локально в store.json открытым текстом — не вводи чужой ключ на общем ПК. Пустые поля = бесплатный ORVYN AI без ключей.</div></div>';
       h += '</div>';
 
       h += '<div class="setsec" data-sec="sites">';
@@ -2367,15 +2380,7 @@
         else if (a === "themeExport") ipc({ cmd: "themeExport" });
         else if (a === "themeImport") ipc({ cmd: "themeImport" });
         else if (a === "themeShare") copyPlain(st.themeJson || "");
-        else if (a === "aiOmni" || a === "aiOmniFast") {
-          const setProviderField = (key, value) => {
-            const field = p.querySelector('[data-set="' + key + '"]');
-            if (field) { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); }
-          };
-          setProviderField("aiEndpoint", "http://localhost:20128/v1");
-          setProviderField("aiModelCustom", a === "aiOmniFast" ? "auto/fast" : "auto");
-          if (!settingValue("aiOn")) ipc({ cmd: "toggle", name: "aiOn" });
-        }
+
         else if (a === "themeSave") ipc({ cmd: "themeSave", name: ($("themename") || {}).value || "" });
         else if (a === "spaceSave") ipc({ cmd: "spaceSave" });
         else if (a === "setSave") ipc({ cmd: "setSave", name: ($("setname") || {}).value || "" });
@@ -2786,6 +2791,7 @@
       (s.siteBlocked ? " · на сайте заблокировано " + s.siteBlocked : "") +
       " · всего " + s.blocked;
     $("incogBadge").classList.toggle("on", !!s.incognito);
+    $("incogTabBadge").classList.toggle("on", !!s.incognito);
 
     // Загрузки: иконка всегда видна, при активных показываем прогресс/кол-во.
     const dls = s.downloads || [];
