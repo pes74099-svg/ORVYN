@@ -487,7 +487,7 @@ impl Default for Settings {
             idle_minutes: 30,
             ram_limit_mb: 2048,
             hw_accel: true,
-            bg_limit: true,
+            bg_limit: false,
             perm_notifications: false,
             perm_geolocation: false,
             perm_camera: false,

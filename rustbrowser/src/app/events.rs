@@ -404,7 +404,9 @@ impl App {
                 }
                 self.refresh();
             }
-            UserEvent::BadSite { id, url, reason } => {                let light = self.store.settings.light();
+            UserEvent::BadSite { id, url, reason } => {
+                let light = self.store.settings.light();
+                self.bad_override = Some(id);
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     t.url = url.clone();
                     t.title = "Опасный сайт".to_string();

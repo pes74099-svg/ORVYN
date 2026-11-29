@@ -9,6 +9,20 @@ impl App {
     pub(super) fn on_page(&mut self, id: usize, raw: &str) {
         let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
         let kind = v["rb"].as_str().unwrap_or("");
+        // Привилегированные сообщения принимаем только от внутренних страниц
+        // orvyn://. Иначе любая веб-страница могла бы переписать быстрые сайты,
+        // открыть панель паролей или запустить поиск от имени браузера.
+        let tab_url = self
+            .tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.url.as_str())
+            .unwrap_or("");
+        let internal = tab_url.starts_with("orvyn://");
+        if !internal && matches!(kind, "shortcuts" | "shortcutsReset" | "panel" | "search") {
+            crate::logging::warn("page IPC: привилегированное сообщение от веб-страницы отклонено");
+            return;
+        }
         match kind {
             "gm" => {
                 self.on_gm_message(id, &v);
@@ -233,6 +247,13 @@ impl App {
             }
             "pw" => self.on_password_message(id, &v),
             "allowbad" => {
+                // Разрешение опасного сайта принимаем только от той вкладки,
+                // которой Rust сам показал страницу предупреждения.
+                if self.bad_override != Some(id) {
+                    crate::logging::warn("page IPC: allowbad без страницы предупреждения отклонён");
+                    return;
+                }
+                self.bad_override = None;
                 if let Some(url) = v["url"].as_str() {
                     if let Some(host) = security::host_of(url) {
                         self.guard.allow(&host);

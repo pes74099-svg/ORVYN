@@ -259,39 +259,70 @@ fn log_err(msg: &str) {
 }
 
 fn browser_args(s: &storage::Settings) -> String {
-    let mut a = String::from(
-        "--disable-features=msEdgeSidebarV2,msEdgeShoppingAssistant,msEdgeSearchBar,msEdgeVisualSearch,msEdgeCollections,msEdgeWebCapture,msEdgeTranslate,msEdgeAutofill,CalculatedNativeWinOcclusion,msWebView2BrowserHitTransparent,Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,AutofillServerCommunication,InterestFeedContentSuggestions,PaintHolding,SegmentationPlatform,NetworkTimeServiceQuerying,CertificateTransparencyComponentUpdater,HeavyAdPrivacyMitigations,DecodeTilesInBackground \
+    // Chromium применяет последнее вхождение одного и того же switch. Раньше
+    // --disable-features/--enable-features задавались дважды, из-за чего второй
+    // список молча отменял первый (Edge-панели, DoH, Http3). Держим ровно один
+    // объединённый список каждого вида.
+    let mut off = vec![
+        "msEdgeSidebarV2",
+        "msEdgeShoppingAssistant",
+        "msEdgeSearchBar",
+        "msEdgeVisualSearch",
+        "msEdgeCollections",
+        "msEdgeWebCapture",
+        "msEdgeTranslate",
+        "msEdgeAutofill",
+        "CalculatedNativeWinOcclusion",
+        "msWebView2BrowserHitTransparent",
+        "Translate",
+        "MediaRouter",
+        "OptimizationHints",
+        "OptimizationGuideModelDownloading",
+        "AutofillServerCommunication",
+        "InterestFeedContentSuggestions",
+        "PaintHolding",
+        "SegmentationPlatform",
+        "NetworkTimeServiceQuerying",
+        "CertificateTransparencyComponentUpdater",
+        "HeavyAdPrivacyMitigations",
+        "DecodeTilesInBackground",
+    ];
+    let mut on = vec!["DnsOverHttps", "NetworkService", "Http3Client", "PreferIPv6OverIPv4"];
+    if s.hw_accel {
+        // Аппаратное декодирование видео (DXVA/NVDEC через WebView2) и медиа-клавиши.
+        off.push("DisableGpuDriverBugWorkarounds");
+        on.push("VideoHardwareDecoding");
+        on.push("HardwareMediaKeyHandling");
+    }
+    let mut a = format!(
+        "--disable-features={} \
          --disable-component-update --disable-component-extensions-with-background-pages \
-         --disable-default-apps --disable-client-side-phishing-detection --disable-breakpad \
+         --disable-default-apps --disable-breakpad \
          --disable-crash-reporter --disable-domain-reliability --no-first-run \
          --no-default-browser-check --noerrdialogs --no-pings --metrics-recording-only \
-         --disk-cache-size=67108864 --media-cache-size=33554432 \
          --autoplay-policy=no-user-gesture-required \
-         --enable-features=DnsOverHttps,NetworkService,Http3Client,PreferIPv6OverIPv4 \
-         --dns-prefetch-enable --enable-features=NetworkService,NetworkServiceInProcess \
-         --renderer-process-limit=4 --process-per-site",
+         --enable-features={} --dns-prefetch-enable \
+         --disk-cache-size=134217728 --media-cache-size=134217728",
+        off.join(","),
+        on.join(",")
     );
     if s.bg_limit {
+        // Только фоновые задачи. Никаких жёстких лимитов процессов, GPU-памяти
+        // и low-end режима: они снижают качество и изоляцию сайтов.
         a.push_str(
             " --disable-extensions --disable-sync --disable-background-networking \
-             --disable-gpu-shader-disk-cache --enable-low-end-device-mode \
-             --renderer-process-limit=2 --process-per-site \
-             --force-gpu-mem-available-mb=64 --gpu-program-cache-size-kb=2048",
+             --disable-gpu-shader-disk-cache",
         );
     }
     if !s.hw_accel {
         a.push_str(" --disable-gpu --disable-gpu-compositing");
     } else {
-        // Аппаратное декодирование видео (VA-API/NVDEC/DXVA через WebView2) и обработка медиа-клавиш для 4K/60fps.
-        // GPU-растеризация и zero-copy исключают лишние копирование кадров и нагрузку на основной UI-поток.
+        // GPU-растеризация и zero-copy убирают лишние копирования кадров.
         a.push_str(
-            " --enable-features=VideoHardwareDecoding,HardwareMediaKeyHandling \
-             --enable-gpu-rasterization --enable-zero-copy --enable-gpu-memory-buffer-video-frames \
-             --disable-features=DisableGpuDriverBugWorkarounds",
+            " --enable-gpu-rasterization --enable-zero-copy \
+             --enable-gpu-memory-buffer-video-frames",
         );
     }
-    // Кэш ресурсов в памяти для мгновенного повторного открытия вкладок и ссылок (preconnect).
-    a.push_str(" --media-cache-size=134217728 --disk-cache-size=134217728");
     a
 }
 
@@ -757,6 +788,9 @@ struct App {
     /// даже если периодическое сохранение уже перезаписало store.session.
     recovery_session: Vec<storage::SessionTab>,
     recovery_active: usize,
+    /// Вкладка, которой сейчас показана страница предупреждения об опасном сайте.
+    /// Только она имеет право прислать `allowbad`; обычная веб-страница — нет.
+    bad_override: Option<usize>,
     /// WebView, снятые с вкладки, но уничтожаемые с задержкой: даём blur/TSF
     /// контексту отвалиться, иначе ctfmon.exe может упасть с Fail Fast.
     pending_destroy: Vec<(Instant, WebView)>,
@@ -1312,6 +1346,7 @@ impl App {
             recovery: 0,
             recovery_session: Vec::new(),
             recovery_active: 0,
+            bad_override: None,
             pending_destroy: Vec::new(),
             ram_mb: 0.0,
             cpu_pct: 0.0,
@@ -2363,6 +2398,9 @@ impl App {
 
     fn close_tab(&mut self, id: usize) {
         let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
+        if self.bad_override == Some(id) {
+            self.bad_override = None;
+        }
         let active_id = self.tabs.get(self.active).map(|t| t.id);
         self.forget_userscript_pages(id);
         let mut tab = self.tabs.remove(pos);
@@ -4758,6 +4796,7 @@ impl App {
 
     fn navigate(&mut self, text: &str) {
         self.panel = None;
+        self.bad_override = None;
         match self.resolve(text) {
             Target::Url(url) => {
                 let is_music = music::is_music_url(&url);
@@ -6988,4 +7027,25 @@ pub fn run(profile_id: &str) {
             *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(wait_ms));
         }
     });
+}
+
+#[cfg(test)]
+mod browser_args_tests {
+    use super::*;
+
+    #[test]
+    fn feature_switches_are_merged_and_hard_limits_are_gone() {
+        let mut s = storage::Settings::default();
+        s.bg_limit = true;
+        s.hw_accel = true;
+        let a = browser_args(&s);
+        assert_eq!(a.matches("--disable-features=").count(), 1, "{a}");
+        assert_eq!(a.matches("--enable-features=").count(), 1, "{a}");
+        assert!(a.contains("DnsOverHttps"), "{a}");
+        assert!(a.contains("msEdgeSidebarV2"), "{a}");
+        assert!(!a.contains("renderer-process-limit"), "{a}");
+        assert!(!a.contains("process-per-site"), "{a}");
+        assert!(!a.contains("NetworkServiceInProcess"), "{a}");
+        assert!(!a.contains("enable-low-end-device-mode"), "{a}");
+    }
 }
