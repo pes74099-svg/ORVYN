@@ -737,6 +737,7 @@ impl App {
     }
 
     pub(super) fn reload_newtabs(&mut self) {
+        self.newtab_cache = None;
         // После перезагрузки страниц флаг паузы нужно применить заново.
         self.particle_pause_active = false;
         // Сначала цвет подложки/WebView2, потом HTML: первый кадр уже в новой теме.

@@ -773,6 +773,8 @@ struct App {
     inject: String,
     /// Вариант внедрения для приватного окна: скрипты выключены по умолчанию.
     inject_private: String,
+    /// Готовый HTML новой вкладки: 50+ подстановок в 160 КБ не делаем на каждый Ctrl+T.
+    newtab_cache: Option<String>,
     proxy_status: String,
     proxy: EventLoopProxy<UserEvent>,
     /// Канал в высокоприоритетный IPC-поток для событий активной вкладки (исключает микрофризы при 4K/60fps).
@@ -1320,6 +1322,7 @@ impl App {
             last_blocked: Instant::now(),
             inject,
             inject_private,
+            newtab_cache: None,
             proxy_status: status,
             proxy,
             ipc_tx,
@@ -1455,6 +1458,7 @@ impl App {
     /// Обновляет DefaultBackgroundColor всех WebView2 при смене темы/пресета/обоев.
     /// WebView2 красит этим цветом область до первого кадра страницы.
     fn refresh_webview_backgrounds(&mut self) {
+        self.newtab_cache = None;
         let nt = self.newtab_base().0;
         let url_bg = self.theme_bg();
         for t in self.tabs.iter() {
@@ -1888,7 +1892,10 @@ impl App {
         }
     }
 
-    fn newtab_html(&self) -> String {
+    fn newtab_html(&mut self) -> String {
+        if let Some(html) = &self.newtab_cache {
+            return html.clone();
+        }
         let s = &self.store.settings;
         let shortcuts = if self.store.shortcuts.is_empty() {
             default_shortcuts()
@@ -1926,7 +1933,7 @@ impl App {
         } else {
             s.particles_type.as_str()
         };
-        NEWTAB_HTML
+        let html = NEWTAB_HTML
             .replace("{{BASE}}", base)
             .replace("{{PARTICLES}}", if particles_on { "true" } else { "false" })
             .replace("{{PARTICLES_TYPE}}", particles_type)
@@ -1984,7 +1991,9 @@ impl App {
             .replace("{{ACCENT2}}", &s.accent2)
             .replace("{{FONT}}", font)
             .replace("{{WALL}}", &wall)
-            .replace("{{SHORTCUTS}}", &shortcuts_json)
+            .replace("{{SHORTCUTS}}", &shortcuts_json);
+        self.newtab_cache = Some(html.clone());
+        html
     }
 
     fn new_tab(&mut self, url: Option<String>, activate: bool) {
