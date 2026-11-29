@@ -43,9 +43,10 @@
 
 - `browser_args`: объединены `--disable-features`/`--enable-features` (раньше второй список отменял первый: Edge-панели, DoH, Http3); убраны `--renderer-process-limit`, `--process-per-site`, `--enable-low-end-device-mode`, `--force-gpu-mem-available-mb`, `NetworkServiceInProcess`; убран `--disable-client-side-phishing-detection`; `bg_limit` по умолчанию `false`.
 - IPC страниц: `shortcuts`, `shortcutsReset`, `panel`, `search` принимаются только от `orvyn://`; `allowbad` — только от вкладки, которой показана страница предупреждения (одноразовый флаг, сбрасывается при навигации/закрытии).
+- Дополнительно закрыто: `--profile ..\..\путь` больше не уводит данные из `%APPDATA%\Orvyn\profiles`; URL на странице предупреждения экранируется внутри `<script>`; `blocked_domains` ограничен 4096 записями; `key`/`escape`/`pointer`/`gesture`/`fullscreen`/`newtab` требуют секрет моста и `isTrusted`.
 - Подтверждено наличие: panic hook с backtrace, `ProcessFailed` с перезагрузкой renderer, отложенное уничтожение WebView (`pending_destroy`) как защита от ctfmon Fail Fast.
 - `cargo check` после правок — успешно (только старые dead-code warnings).
-- `cargo test` — 84 passed, 0 failed, 1 ignored; новый тест на объединение feature-switches и отсутствие жёстких лимитов.
+- `cargo test` — 84 passed, 0 failed, 1 ignored до последних правок; новые тесты профилей, warning-страницы и моста hotkey ещё не прогнаны (ждут закрытия игры).
 - Не проверено из-за игры: панели (20 циклов), recovery-панель, 0xC0000409 по журналу (за 7 дней записей нет), WER-архив, CSP, 2-часовой chaos.
 
 ## Блокеры
