@@ -867,7 +867,8 @@
   /* ---------- каталог userscripts в панели расширений ---------- */
   /* Каталог userscripts: шире обычной панели и с собственной прокруткой
      списка, чтобы шапка, вкладки и поиск не уезжали при листании. */
-  #panel.extwide { width: min(820px, calc(100vw - 24px)); display: flex; flex-direction: column; overflow: hidden; }
+  #panel.extwide { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - var(--chrome-top, 88px) - 8px);
+    display: flex; flex-direction: column; overflow: hidden; }
   #panel.extwide > * { flex: 0 0 auto; }
   #panel.extwide #usbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel.extwide .usscroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
@@ -3316,7 +3317,6 @@
   let snowRAF = 0, snowLast = 0, snowW = 0, snowH = 0, snowDpr = 1;
   let snowFlakes = [], snowPile = new Float32Array(0), snowProfile = new Float32Array(0);
   let snowSprites = null;
-  const snowCar = { x: -999, sc: 1, speed: 0, dist: 0, wait: 5, spray: [], smoke: [] };
 
   function snowActive() {
     if (!snowCanvas || st.particles === false) return false;
@@ -3461,182 +3461,6 @@
     }
   }
 
-  // Маленький снегоуборщик: кузов, кабина со стеклом, отвал, фары, маячок,
-  // вращающиеся колёса. Рисуется по кадрам только пока едет.
-  function snowDrawCar(ctx, light, ts, accent) {
-    const sc = snowCar.sc;
-    const top = snowH - 17.5 * sc;
-    const x = snowCar.x;
-    // Дымок из выхлопной трубы.
-    for (const d of snowCar.smoke) {
-      const a = Math.max(0, 1 - d.age / d.life);
-      ctx.globalAlpha = a * 0.16;
-      ctx.fillStyle = light ? "rgba(70,86,102,1)" : "rgba(190,205,220,1)";
-      ctx.beginPath();
-      ctx.arc(d.x, d.y, d.r * (1 + d.age * 1.6), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    ctx.save();
-    ctx.translate(x, top);
-    ctx.scale(sc, sc);
-    // Тень под машиной.
-    ctx.fillStyle = light ? "rgba(30,45,60,.16)" : "rgba(0,0,0,.24)";
-    ctx.beginPath();
-    ctx.ellipse(23, 16.5, 20.5, 1.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Стойки отвала: две тяги от рамы к полотну.
-    ctx.strokeStyle = "rgba(112,130,148,.95)";
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(37.2, 10.2); ctx.lineTo(42.1, 9.1); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(37.2, 12.6); ctx.lineTo(42.3, 12.1); ctx.stroke();
-    // Отвал: невысокое изогнутое полотно перед бампером, сталь + резиновая
-    // кромка + снежная шапка по верхнему краю. Высокое «полотно-парус»
-    // читалось как белая тряпка, поэтому высота ограничена капотом.
-    const blade = ctx.createLinearGradient(0, 4.2, 0, 15.4);
-    blade.addColorStop(0, "#e6eff8");
-    blade.addColorStop(.5, "#b9cbdc");
-    blade.addColorStop(1, "#8ea5ba");
-    ctx.fillStyle = blade;
-    ctx.beginPath();
-    ctx.moveTo(41.5, 15.5);
-    ctx.bezierCurveTo(40.7, 11.8, 41.4, 8.3, 43.6, 4.9);
-    ctx.lineTo(45.9, 4.2);
-    ctx.bezierCurveTo(43.8, 8.1, 43.3, 11.9, 44.7, 15.3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = "rgba(78,100,120,.6)";
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
-    // Резиновая кромка снизу — по ней видно, что отвал стоит на земле.
-    ctx.strokeStyle = "rgba(38,50,62,.85)";
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(41.6, 15.5);
-    ctx.lineTo(44.7, 15.3);
-    ctx.stroke();
-    // Снежная шапка на верхней кромке.
-    ctx.strokeStyle = "rgba(255,255,255,.92)";
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(43.6, 4.9);
-    ctx.lineTo(45.9, 4.2);
-    ctx.stroke();
-    // Кузов и кабина одним силуэтом.
-    const body = () => {
-      ctx.beginPath();
-      ctx.moveTo(3, 13.4);
-      ctx.lineTo(3, 8.4);
-      ctx.quadraticCurveTo(3, 7.4, 4.2, 7.4);
-      ctx.lineTo(19.6, 7.4);
-      ctx.lineTo(22.4, 3.4);
-      ctx.quadraticCurveTo(23.1, 2.3, 24.5, 2.3);
-      ctx.lineTo(28.6, 2.3);
-      ctx.quadraticCurveTo(30.1, 2.3, 31, 3.6);
-      ctx.lineTo(34.4, 7.6);
-      ctx.lineTo(37.6, 8.4);
-      ctx.quadraticCurveTo(39, 8.8, 39, 10.2);
-      ctx.lineTo(39, 13.4);
-      ctx.closePath();
-    };
-    body();
-    ctx.fillStyle = accent;
-    ctx.fill();
-    const shade = ctx.createLinearGradient(0, 2.3, 0, 13.4);
-    shade.addColorStop(0, "rgba(255,255,255,.34)");
-    shade.addColorStop(.38, "rgba(255,255,255,.04)");
-    shade.addColorStop(.72, "rgba(0,0,0,.12)");
-    shade.addColorStop(1, "rgba(0,0,0,.4)");
-    ctx.fillStyle = shade;
-    ctx.fill();
-    // Кузов: рейка, рёбра, дверь.
-    ctx.fillStyle = "rgba(0,0,0,.16)";
-    ctx.fillRect(4.4, 7.6, 14.8, 0.7);
-    for (let bx = 7; bx <= 17; bx += 5) ctx.fillRect(bx, 8.6, 0.7, 4.6);
-    ctx.strokeStyle = "rgba(0,0,0,.18)";
-    ctx.lineWidth = 0.6;
-    ctx.beginPath(); ctx.moveTo(22.8, 8.6); ctx.lineTo(22.8, 13.2); ctx.stroke();
-    // Окно кабины.
-    ctx.fillStyle = "rgba(16,26,38,.9)";
-    ctx.beginPath();
-    ctx.moveTo(24.2, 4);
-    ctx.lineTo(28.2, 4);
-    ctx.quadraticCurveTo(29.1, 4, 29.6, 4.9);
-    ctx.lineTo(31.6, 7.7);
-    ctx.lineTo(24.2, 7.7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.22)";
-    ctx.beginPath();
-    ctx.moveTo(25.5, 4.4); ctx.lineTo(26.8, 4.4);
-    ctx.lineTo(25.1, 7.4); ctx.lineTo(24.6, 7.4);
-    ctx.closePath();
-    ctx.fill();
-    // Колёса (нижняя половина выглядывает из-под кузова).
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 12.9, 54, 8);
-    ctx.clip();
-    const spin = snowCar.dist / 3;
-    for (const wx of [10.5, 28.5]) {
-      ctx.fillStyle = "#141b24";
-      ctx.beginPath(); ctx.arc(wx, 14.4, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#c9d7e4";
-      ctx.beginPath(); ctx.arc(wx, 14.7, 1.05, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(205,220,233,.8)";
-      ctx.lineWidth = 0.55;
-      for (let k = 0; k < 2; k++) {
-        const a = spin + k * Math.PI / 2;
-        ctx.beginPath();
-        ctx.moveTo(wx - Math.cos(a) * 0.95, 14.7 - Math.sin(a) * 0.95);
-        ctx.lineTo(wx + Math.cos(a) * 0.95, 14.7 + Math.sin(a) * 0.95);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-    // Фара и бампер.
-    const lamp = ctx.createRadialGradient(37.6, 10, 0, 37.6, 10, 3.4);
-    lamp.addColorStop(0, "rgba(255,231,170,.55)");
-    lamp.addColorStop(1, "rgba(255,231,170,0)");
-    ctx.fillStyle = lamp;
-    ctx.beginPath(); ctx.arc(37.6, 10, 3.4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#ffe6a8";
-    ctx.fillRect(36.6, 9.6, 2, 1.5);
-    ctx.fillStyle = "rgba(20,28,38,.62)";
-    ctx.fillRect(37.4, 12.5, 2.2, 0.9);
-    // Снег на крыше и на борту кузова.
-    ctx.fillStyle = "rgba(255,255,255,.92)";
-    ctx.beginPath();
-    ctx.moveTo(23.2, 2.7);
-    ctx.quadraticCurveTo(26.2, 1.9, 29.8, 2.5);
-    ctx.lineTo(30.4, 3.3);
-    ctx.quadraticCurveTo(26.6, 2.8, 23.4, 3.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillRect(4.2, 6.9, 14.4, 0.9);
-    // Маячок: пульсирующий ореол и сама лампа.
-    const blink = 0.5 + 0.5 * Math.sin(ts / 260);
-    const glow = ctx.createRadialGradient(26.5, 1.3, 0, 26.5, 1.3, 5.6);
-    glow.addColorStop(0, "rgba(255,138,92," + (0.22 + blink * 0.38).toFixed(3) + ")");
-    glow.addColorStop(1, "rgba(255,138,92,0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(26.5, 1.3, 5.6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(40,30,24,.8)";
-    ctx.fillRect(25.1, 2, 3, 0.6);
-    ctx.fillStyle = blink > 0.5 ? "#ffb199" : "#e0623f";
-    ctx.fillRect(25.5, 0.8, 2.2, 1.5);
-    ctx.restore();
-    // Брызги из-под отвала (мировые координаты).
-    for (const d of snowCar.spray) {
-      const a = Math.max(0, 1 - d.age / d.life);
-      ctx.globalAlpha = a * 0.85;
-      ctx.fillStyle = light ? "rgba(255,255,255,.98)" : "rgba(240,248,255,.95)";
-      ctx.beginPath();
-      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
 
   function snowClear() {
     if (!snowCanvas) return;
@@ -3682,79 +3506,7 @@
     for (let i = 0; i < snowPile.length; i++) {
       if (snowPile[i] > 0) snowPile[i] = Math.max(0, snowPile[i] - melt);
     }
-    // Машина: выезжает раз в ~30 секунд, едет вдоль нижней кромки.
-    if (snowCar.x < -900) {
-      snowCar.wait -= dt;
-      if (snowCar.wait <= 0) {
-        const sc = Math.max(1, Math.min(1.4, snowW / 1300));
-        snowCar.sc = sc;
-        snowCar.x = -62 * sc;
-        snowCar.speed = 80 + Math.random() * 18;
-        snowCar.dist = 0;
-        snowCar.spray.length = 0;
-        snowCar.smoke.length = 0;
-      }
-    } else {
-      snowCar.x += snowCar.speed * dt;
-      snowCar.dist += snowCar.speed * dt;
-      const sc = snowCar.sc;
-      const top = snowH - 17.5 * sc;
-      // Отвал сгребает снег вперёд, а не просто стирает: перед ним растёт вал.
-      const a = snowCar.x + 40 * sc, b = snowCar.x + 46 * sc;
-      const i0 = Math.max(0, Math.floor(a / SNOW_STEP));
-      const i1 = Math.min(snowPile.length - 1, Math.ceil(b / SNOW_STEP));
-      for (let i = i0; i <= i1; i++) {
-        const h = snowPile[i];
-        if (h <= 0.04) continue;
-        const j = Math.min(snowPile.length - 1, i + 2 + ((i - i0) >> 1));
-        snowPile[j] = Math.min(5.2, snowPile[j] + h * 0.42);
-        snowPile[i] = 0;
-      }
-      if (Math.random() < 0.5) {
-        snowCar.spray.push({
-          x: snowCar.x + (43 + Math.random() * 4) * sc,
-          y: top + (13 + Math.random() * 2) * sc,
-          vx: 22 + Math.random() * 55,
-          vy: -28 - Math.random() * 48,
-          age: 0, life: 0.35 + Math.random() * 0.35, r: 0.6 + Math.random() * 1.2
-        });
-      }
-      if (Math.random() < 0.14) {
-        snowCar.smoke.push({
-          x: snowCar.x + 3 * sc, y: top + 8 * sc,
-          vx: -8 - Math.random() * 10, vy: -6 - Math.random() * 8,
-          age: 0, life: 0.6 + Math.random() * 0.4, r: 1 + Math.random() * 1.2
-        });
-      }
-      let k = 0;
-      for (const d of snowCar.spray) {
-        d.age += dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
-        d.vy += 170 * dt;
-        if (d.age < d.life) snowCar.spray[k++] = d;
-      }
-      snowCar.spray.length = k;
-      k = 0;
-      for (const d of snowCar.smoke) {
-        d.age += dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
-        if (d.age < d.life) snowCar.smoke[k++] = d;
-      }
-      snowCar.smoke.length = k;
-      if (snowCar.x > snowW + 64 * sc) {
-        snowCar.x = -999;
-        snowCar.wait = 8 + Math.random() * 7;
-        snowCar.spray.length = 0;
-        snowCar.smoke.length = 0;
-      }
-    }
     snowDrawBank(ctx, light);
-    if (snowCar.x > -900) {
-      try { snowDrawCar(ctx, light, ts, accent); }
-      catch (err) { /* не роняем снегопад из-за одной детали машины */ }
-    }
     snowRAF = requestAnimationFrame(snowFrame);
   }
   function syncSnowFx() {
@@ -3764,10 +3516,6 @@
     if (!on) {
       if (snowRAF) { cancelAnimationFrame(snowRAF); snowRAF = 0; }
       snowFlakes = [];
-      snowCar.x = -999;
-      snowCar.wait = 5;
-      snowCar.spray.length = 0;
-      snowCar.smoke.length = 0;
       if (snowPile.length) snowPile.fill(0);
       snowClear();
       return;
