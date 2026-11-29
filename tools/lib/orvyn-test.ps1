@@ -3,10 +3,27 @@ $ErrorActionPreference = "Stop"
 
 if (-not ("OrvynQA.OrvynQaWin32" -as [type])) {
   Add-Type -Name OrvynQaWin32 -Namespace OrvynQA -MemberDefinition @"
+public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+[DllImport("user32.dll")]
+public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+[DllImport("user32.dll")]
+public static extern bool IsWindowVisible(IntPtr hWnd);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
 public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 [DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(IntPtr hWnd);
+public static IntPtr[] FindByTitle(string needle) {
+  var list = new System.Collections.Generic.List<IntPtr>();
+  EnumWindows(delegate(IntPtr h, IntPtr l) {
+    var sb = new System.Text.StringBuilder(512);
+    GetWindowText(h, sb, 512);
+    if (IsWindowVisible(h) && sb.ToString().IndexOf(needle, System.StringComparison.OrdinalIgnoreCase) >= 0) list.Add(h);
+    return true;
+  }, IntPtr.Zero);
+  return list.ToArray();
+}
 "@
 }
 
@@ -38,17 +55,13 @@ function Close-FailFastDialogs {
   # ctfmon.exe Fail Fast окна перекрывают capture. Закрываем только их:
   # WM_CLOSE, при необходимости Enter на самой диалоговой кнопке OK.
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-  $dialogs = @(Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowTitle -match 'Fail Fast|Исключение Fail Fast' })
-  foreach ($proc in $dialogs) {
-    $h = $proc.MainWindowHandle
+  foreach ($h in [OrvynQA.OrvynQaWin32]::FindByTitle("Fail Fast")) {
     try { [void][OrvynQA.OrvynQaWin32]::SendMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } catch {}
-    Start-Sleep -Milliseconds 200
-    $still = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
-    if ($still -and $still.MainWindowHandle -eq $h) {
+    Start-Sleep -Milliseconds 150
+    if ([OrvynQA.OrvynQaWin32]::FindByTitle("Fail Fast").Count -gt 0) {
       try {
         [void][OrvynQA.OrvynQaWin32]::SetForegroundWindow($h)
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds 80
         [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
       } catch {}
     }
