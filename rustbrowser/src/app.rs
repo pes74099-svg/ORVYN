@@ -7068,10 +7068,14 @@ pub fn run(profile_id: &str) {
                 Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app.layout(),
                 Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
                 Event::UserEvent(UserEvent::Quit) => {
-                    app.save_session();
-                    storage::end_run();
-                    crate::logging::info("штатный выход по команде");
-                    *control_flow = ControlFlow::Exit;
+                    // Кнопка выхода в UI приходит сюда, а не через CloseRequested.
+                    // Без снятия фокуса и задержки ctfmon.exe получает мёртвый
+                    // TSF-контекст и падает с Fail Fast (0xC0000409).
+                    if exit_at.is_none() {
+                        app.begin_shutdown();
+                        exit_at = Some(Instant::now() + Duration::from_millis(700));
+                        crate::logging::info("штатный выход по команде");
+                    }
                 }
                 Event::UserEvent(ev) => {
                     // После Loaded/SearchDone мог измениться loading — сразу применяем
@@ -7096,11 +7100,12 @@ pub fn run(profile_id: &str) {
             ));
             if panic_count >= 3 {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    app.save_session();
-                    storage::end_run();
+                    app.begin_shutdown();
                 }));
                 crate::logging::error("три паники подряд: штатный выход");
-                *control_flow = ControlFlow::Exit;
+                if exit_at.is_none() {
+                    exit_at = Some(Instant::now() + Duration::from_millis(700));
+                }
             }
         } else {
             panic_count = 0;
