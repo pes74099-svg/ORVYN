@@ -1266,37 +1266,108 @@
   }
   body.noanim *, body.noanim *::before, body.noanim *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 
-  /* ---------- стиль Firefox: та же скорость, но вид Proton ---------- */
-  body.style-firefox:not(.light) {
-    --bg: #1c1b22; --load-bg: #15141b; --surface: #2b2a33; --surface2: #3a3943; --surface3: #42414d;
-    --text: #fbfbfe; --muted: #bfbfc9;
+  /* ---------- стиль Firefox 161: фиолетовая полоса, парящая вкладка, Proton ---------- */
+  /* Палитра снята с окна Firefox 161 (тёмная тема, 1x): полоса #312a43,
+     тулбар #201b2b, омнибокс #272236, активная вкладка #171519. */
+  body.style-firefox:not(.light):not(.amoled) {
+    --bg: #201b2b; --load-bg: #201b2b;
+    --surface: #312a43; --surface2: #3a3350; --surface3: #4a4160;
+    --text: #fbfbfe; --muted: #c9c3d8;
     --ok: #54ffbd; --danger: #ff6666; --amber: #ffd567;
+    --ff-tab: #171519; --ff-omni: #272236; --ff-hover: #3a3350;
+    --ff-line: #4a4160; --ff-ring: #8b5cf6;
     color-scheme: dark;
   }
   body.style-firefox.light {
-    --bg: #f0f0f4; --load-bg: #f9f9fb; --surface: #f9f9fb; --surface2: #e6e6ec; --surface3: #dcdce4;
-    --text: #15141a; --muted: #5b5b66;
+    --bg: #f7f5fb; --load-bg: #f7f5fb;
+    --surface: #ece8f4; --surface2: #e2dcec; --surface3: #d5cde2;
+    --text: #15141a; --muted: #5b5668;
     --ok: #058b00; --danger: #d70022; --amber: #a47f00;
+    --ff-tab: #ffffff; --ff-omni: #ffffff; --ff-hover: #e2dcec;
+    --ff-line: #d5cde2; --ff-ring: #7c5cff;
     color-scheme: light;
   }
-  body.style-firefox #tabbar { background: var(--bg); border-bottom: 0; height: 42px; padding: 6px 6px 0 8px; }
-  body.style-firefox .tab { height: 34px; border-radius: 6px 6px 0 0; background: transparent; border: 0; box-shadow: none; }
-  body.style-firefox .tab:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--text); }
-  body.style-firefox .tab.active { background: var(--surface); color: var(--text); box-shadow: none; }
-  body.style-firefox .tab.active::after { display: none; }
-  body.style-firefox .tab .fav { background: transparent; color: var(--muted); border-radius: 4px; }
+  body.style-firefox.amoled {
+    --bg: #000000; --load-bg: #000000;
+    --surface: #0b0a10; --surface2: #15121c; --surface3: #242030;
+    --text: #fbfbfe; --muted: #a9a3b8;
+    --ff-tab: #000000; --ff-omni: #121018; --ff-hover: #1c1826;
+    --ff-line: #2a2538; --ff-ring: #8b5cf6;
+    color-scheme: dark;
+  }
+  body.style-firefox #tabbar {
+    background: var(--surface); border-bottom: 0;
+    height: 40px; padding: 4px 0 2px 8px; gap: 0;
+  }
+  body.style-firefox #tablist { gap: 2px; height: 34px; }
+  body.style-firefox .tab {
+    height: 34px; min-width: 76px; max-width: 240px;
+    padding: 0 8px 0 10px; border-radius: 10px;
+    background: transparent; border: 0; box-shadow: none;
+    color: var(--muted);
+  }
+  body.style-firefox .tab:hover { background: var(--ff-hover); color: var(--text); }
+  body.style-firefox .tab.active {
+    background: var(--ff-tab); color: var(--text);
+    box-shadow: 0 1px 3px color-mix(in srgb, #000 34%, transparent);
+  }
+  body.style-firefox .tab.active::after {
+    content: ""; display: block; position: absolute; inset: 0; border-radius: 10px; padding: 1px;
+    background: linear-gradient(90deg, var(--ff-ring), #f59e0b);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  body.style-firefox .tab .fav {
+    width: 16px; height: 16px; border-radius: 4px;
+    background: transparent; color: var(--muted);
+  }
   body.style-firefox .tab.active .fav { background: transparent; }
-  body.style-firefox #toolbar { background: var(--surface); height: 50px; padding: 0 8px; }
-  body.style-firefox .btn { width: 32px; height: 32px; border-radius: 6px; }
-  body.style-firefox .btn:hover { background: var(--surface2); }
-  body.style-firefox #omni { height: 32px; margin: 0 6px; border-radius: 6px;
-                             background: color-mix(in srgb, var(--surface3) 55%, var(--surface));
-                             border: 1px solid transparent; }
-  body.style-firefox #omni:focus-within { background: var(--bg); border-color: var(--accent);
-                                          box-shadow: 0 0 0 1px var(--accent); }
-  body.style-firefox #panel { border-radius: 8px; }
-  body.style-firefox #bookmarksbar { background: var(--surface); }
-  body.style-firefox .wbtn:hover { background: var(--surface2); }
+  body.style-firefox .tab .x { width: 16px; height: 16px; border-radius: 50%; }
+  body.style-firefox .tab .x:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+  body.style-firefox #addtab {
+    width: 28px; height: 28px; margin: 0 0 0 6px; align-self: center;
+    border-radius: 50%; color: var(--muted);
+  }
+  body.style-firefox #addtab:hover { background: var(--ff-hover); color: var(--text); }
+  body.style-firefox #toolbar {
+    background: var(--bg); height: 44px; padding: 0 8px; gap: 2px;
+    border-bottom: 0;
+  }
+  body.style-firefox .btn { width: 32px; height: 32px; border-radius: 6px; color: var(--muted); }
+  body.style-firefox .btn:hover { background: var(--ff-hover); color: var(--text); }
+  body.style-firefox #omni {
+    height: 30px; margin: 0 8px; padding: 0 8px 0 10px; border-radius: 6px;
+    background: var(--ff-omni); border: 1px solid transparent;
+  }
+  body.style-firefox #omni:hover { background: color-mix(in srgb, var(--ff-omni) 84%, var(--text)); }
+  body.style-firefox #omni:focus-within {
+    background: var(--ff-omni); border-color: var(--ff-ring);
+    box-shadow: 0 0 0 1px var(--ff-ring);
+  }
+  body.style-firefox #panel { border-radius: 8px; border-color: var(--ff-line); }
+  body.style-firefox #bookmarksbar {
+    background: var(--ff-omni); border-bottom: 1px solid var(--ff-line);
+  }
+  body.style-firefox #winctl { height: 40px; margin-top: -4px; }
+  body.style-firefox .wbtn { width: 46px; height: 40px; color: var(--muted); }
+  body.style-firefox .wbtn:hover { background: var(--ff-hover); color: var(--text); }
+  body.style-firefox .wbtn.close:hover { background: #c42b1c; color: #fff; }
+  /* В Firefox нет кнопок музыки, ИИ, домашней страницы и второго «щита»:
+     оставляем навигацию, загрузки, профиль, расширения и меню. */
+  body.style-firefox #enginebtn,
+  body.style-firefox #home,
+  body.style-firefox #musicbtn,
+  body.style-firefox #shield,
+  body.style-firefox #aibtn,
+  body.style-firefox #star { display: none; }
+  body.style-firefox .omni-star {
+    display: grid; place-items: center; width: 28px; height: 28px;
+    border-radius: 50%; color: var(--muted); flex: 0 0 auto;
+  }
+  body.style-firefox .omni-star:hover { background: var(--ff-hover); color: var(--text); }
+  body.style-firefox .omni-star.on { color: var(--accent); }
 
   /* ---------- стиль Apple: стекло, мягкие формы, спокойный синий ---------- */
   /* Пресет только меняет переменные и несколько поверхностей. Геометрия окна
@@ -1368,15 +1439,17 @@
      пресета и обоев (см. App::newtab_base). */
   body.style-chrome.light.wall-none { --load-bg: #f8f9fa; }
   body.style-chrome:not(.light).wall-none { --load-bg: #202124; }
-  body.style-firefox.light.wall-none { --load-bg: #f9f9fb; }
-  body.style-firefox:not(.light).wall-none { --load-bg: #15141b; }
+  body.style-firefox.light.wall-none { --load-bg: #f7f5fb; }
+  body.style-firefox:not(.light):not(.amoled).wall-none { --load-bg: #201b2b; }
+  body.style-firefox.amoled.wall-none { --load-bg: #000000; }
   body.style-apple.light.wall-none { --load-bg: #f5f5f7; }
   body.style-apple:not(.light).wall-none { --load-bg: #1c1c1e; }
   body.style-chrome:not(.light):not(.wall-none),
-  body.style-firefox:not(.light):not(.wall-none) { --load-bg: #070a10; }
+  body.style-firefox:not(.light):not(.amoled):not(.wall-none) { --load-bg: #201b2b; }
+  body.style-firefox.amoled:not(.wall-none) { --load-bg: #000000; }
   body.style-apple:not(.light):not(.wall-none) { --load-bg: #1c1c1e; }
-  body.style-chrome.light:not(.wall-none),
-  body.style-firefox.light:not(.wall-none) { --load-bg: #ffffff; }
+  body.style-chrome.light:not(.wall-none) { --load-bg: #ffffff; }
+  body.style-firefox.light:not(.wall-none) { --load-bg: #f7f5fb; }
   body.style-apple.light:not(.wall-none) { --load-bg: #f5f5f7; }
 
   /* ---------- пресеты через data-ui-preset ---------- */
@@ -1524,14 +1597,21 @@
   body[data-ui-preset="chrome"] .btn:hover { background: var(--chrome-hover); color: var(--chrome-text); transform: none; }
   body[data-ui-preset="chrome"] #back { width: 36px; }
   body[data-ui-preset="chrome"] #menu { width: 36px; }
-  body[data-ui-preset="chrome"] .btn svg { width: 16px; height: 16px; }
+  body[data-ui-preset="chrome"] .btn svg { width: 18px; height: 18px; }
+  /* Стрелки навигации в 24-viewBox занимают мало места: чуть крупнее,
+     чтобы по оптическому размеру совпадать со звездой и загрузками. */
+  body[data-ui-preset="chrome"] #back svg,
+  body[data-ui-preset="chrome"] #fwd svg,
+  body[data-ui-preset="chrome"] #reload svg,
+  body[data-ui-preset="chrome"] #home svg { width: 22px; height: 22px; }
+  body[data-ui-preset="chrome"] #menu svg { width: 19px; height: 19px; }
   /* Кнопка расширений в Chrome-пресете: значок пазла занимает меньше
      площади viewBox, поэтому рисуем его чуть крупнее остальных кнопок. */
-  body[data-ui-preset="chrome"] #extbtn svg { width: 18px; height: 18px; }
+  body[data-ui-preset="chrome"] #extbtn svg { width: 17px; height: 17px; }
   body[data-ui-preset="chrome"] #downloads .dlicon,
   body[data-ui-preset="chrome"] #downloads .dlring { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 28px; height: 28px; }
-  body[data-ui-preset="chrome"] .omni-star svg { width: 16px; height: 16px; }
+  body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
   body[data-ui-preset="chrome"] .profilebtn .avatar { width: 24px; height: 24px; font-size: 11px; }
   body[data-ui-preset="chrome"] .extbadge { min-width: 12px; height: 12px; line-height: 12px; font-size: 8px; }
 
@@ -1551,8 +1631,8 @@
   body[data-ui-preset="chrome"].light #omni input::placeholder { color: #5f6368; opacity: 1; }
   body[data-ui-preset="chrome"] #omni .lock svg { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 30px; height: 30px; margin-right: 0; }
-  body[data-ui-preset="chrome"] .omni-star svg { width: 17px; height: 17px; }
-  body[data-ui-preset="chrome"] #profilebtn .avatar { width: 26px; height: 26px; }
+  body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
+  body[data-ui-preset="chrome"] #profilebtn .avatar { width: 24px; height: 24px; }
 
   body[data-ui-preset="chrome"].suggesting #tabbar { background: var(--chrome-frame); }
   body[data-ui-preset="chrome"].suggesting #toolbar { background: var(--chrome-bar); }

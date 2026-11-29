@@ -1,19 +1,23 @@
 //! Установщик ORVYN.
 //!
-//! Кладёт браузер в %LOCALAPPDATA%\Programs\ORVYN, создаёт ярлыки и запись
-//! в «Установка и удаление программ». Права администратора не нужны.
+//! Кладёт браузер в выбранную папку (по умолчанию %LOCALAPPDATA%\Programs\ORVYN),
+//! создаёт ярлыки и запись в «Установка и удаление программ». Права администратора
+//! не нужны, если ставить в папку пользователя.
 //!
-//! Запуск:  OrvynSetup.exe            — установить и открыть
-//!          OrvynSetup.exe --uninstall — удалить
+//! Запуск:  OrvynSetup.exe                 — установить и открыть
+//!          OrvynSetup.exe --dir D:\ORVYN  — установить в указанную папку
+//!          OrvynSetup.exe --lang en       — английский интерфейс
+//!          OrvynSetup.exe --uninstall     — удалить
 
 #![windows_subsystem = "windows"]
 
 use std::env;
 use std::fs;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Не показывать консольные окна у дочерних процессов установщика.
@@ -37,9 +41,12 @@ const LOADER_NAME: &str = "WebView2Loader.dll";
 const APP_NAME: &str = "ORVYN";
 const VERSION: &str = "1.1";
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
+const UNINSTALL_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 
 /// Прошлые имена: чистим при установке, чтобы не осталось двух копий.
-const OLD_NAMES: [&str; 4] = ["ORBIT", "Endervasya", "RustBrowser", "ORVYN"];
+const LEGACY_NAMES: [&str; 3] = ["ORBIT", "Endervasya", "RustBrowser"];
+/// Файлы, которые должны остаться в папке установки после обновления.
+const KEEP_FILES: [&str; 3] = ["ORVYN.exe", LOADER_NAME, "Uninstall.exe"];
 
 const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ ORVYN
 Версия 1.1, редакция от 28 ноября 2026 года
@@ -165,9 +172,341 @@ const POLICY: &str = r#"ПОЛИТИКА ИСПОЛЬЗОВАНИЯ ORVYN
 Нажимая «Установить» с отмеченным пунктом, ты подтверждаешь, что прочитал и принимаешь пользовательское соглашение и эту политику.
 "#;
 
+const AGREEMENT_EN: &str = r#"ORVYN USER AGREEMENT
+Version 1.1, dated November 28, 2026
+
+Please read this agreement before installing and using ORVYN. By installing or using the browser, you confirm that you have read, understood and accept its terms. If you do not agree, do not install or use ORVYN.
+
+1. GENERAL
+1.1. ORVYN is a free browser for Windows built on the Microsoft WebView2 engine. ORVYN is not a product of Google, Microsoft, Cloudflare or any other company mentioned in this agreement.
+1.2. This agreement is between you (the User) and the ORVYN development team (the Developers). It does not create an agency, partnership, employment or representation relationship.
+1.3. ORVYN is a neutral technical tool. The Developers do not control the User's actions, do not review or endorse the sites, files and content the User opens, and are not a party to the relationship between the User and third parties.
+1.4. By using ORVYN, you confirm that you have the required legal capacity. If you are a minor, use the browser with the consent of a parent or legal guardian.
+
+2. LICENSE
+2.1. The Developers grant you a free, non-exclusive, non-transferable and revocable license to use ORVYN for personal and work purposes on devices you own.
+2.2. You may not sell, rent, resell ORVYN under another name, or present a modified build as the official one.
+2.3. You may not bypass technical restrictions of ORVYN unless expressly permitted by law.
+2.4. The license remains in effect while you comply with this agreement. In case of violation, the Developers may stop supporting and distributing your copy, but this does not deprive you of rights that cannot be limited by law.
+
+3. USE OF ORVYN
+3.1. ORVYN may be used to access websites, work with mail and documents, study, watch videos, communicate and perform other lawful tasks.
+3.2. You are responsible for your actions, the data you enter, the files you download and the consequences of using the browser.
+3.3. It is prohibited to use ORVYN to violate the law, the rights of others, distribute malicious files, phishing, fraud, spam, hacking, bypassing other systems' protection or other unlawful actions.
+3.4. It is prohibited to use ORVYN for attacks, mass automated actions that disrupt websites, or bypassing paid access and subscriptions.
+3.5. You may not impersonate the Developers, distribute modified versions under the ORVYN name, or mislead users about the origin of the browser.
+
+4. EXTERNAL SERVICES AND SITES
+4.1. ORVYN opens third-party sites. They operate under their own rules, may collect data, show ads and require consent. The Developers do not control their content and are not responsible for it.
+4.2. ORVYN AI uses the public free Pollinations API. Requests go online only when you open AI and send a message. The service has limits, interruptions and restrictions; answers may be inaccurate. Pollinations rules apply.
+4.3. Page translation opens Google Translate in a new tab. Google rules apply.
+4.4. WARP is the official Cloudflare client. ORVYN only displays status and controls the connection via warp-cli; ORVYN has no VPN servers of its own. Cloudflare rules apply.
+4.5. The browser runs on WebView2 and Windows. Microsoft terms apply.
+4.6. ORVYN is not a party to the relationship between you and external services. Claims against them are made under their rules.
+
+5. DATA AND PRIVACY
+5.1. Settings, history, bookmarks, sessions, userscripts and the WebView2 profile are stored locally in %APPDATA%\Orvyn.
+5.2. Passwords are stored in a local encrypted vault (Argon2id + AES-256-GCM). The master password is not transferred to the Developers and cannot be recovered. If you forget the master password, the vault cannot be opened.
+5.3. ORVYN does not create accounts, does not collect telemetry and does not send history to the Developers' servers.
+5.4. You make backups and are responsible for the safety of the profile. Deleting vault.json or the profile folder deletes data without the possibility of recovery.
+5.5. Do not send passwords, keys, documents and personal data to AI, translation and other external services unless you understand where they go.
+
+6. ADS, PROTECTION AND SCRIPTS
+6.1. ORVYN blocks ads and trackers but does not guarantee 100% blocking. Sites may change their markup, and protection may work worse.
+6.2. Built-in protection does not replace antivirus and common sense. Do not enter data on suspicious sites.
+6.3. WebView2 does not support Chrome extensions. Instead, ORVYN runs userscripts from the profile folder.
+6.4. Userscripts can modify pages and read their content. Install only those you trust. The Developers are not responsible for third-party scripts.
+
+7. UPDATES
+7.1. New versions of ORVYN are installed manually via the installer. The Developers are not obliged to release updates, support old versions or ensure the operation of third-party sites and services.
+7.2. Close the browser before installing a new version. The installer may close a running ORVYN, remove old ORVYN/ORBIT versions and migrate the profile.
+
+8. DISCLAIMER OF WARRANTIES
+8.1. ORVYN is provided "as is" and "as available". To the extent permitted by law, the Developers make no warranties of uninterrupted operation, absence of errors, compatibility with all sites, data safety or fitness for particular purposes.
+8.2. You use ORVYN voluntarily and at your own risk.
+
+9. LIMITATION OF LIABILITY
+9.1. To the extent permitted by law, the Developers are not liable for indirect, incidental, special and punitive damages, loss of data, profits or business reputation arising from the use or inability to use ORVYN.
+9.2. The Developers are not responsible for the actions of third parties, the content of sites, the operation of external services, downloaded files or unlawful use of the browser by the User.
+9.3. If the User violates the law or the rights of third parties using ORVYN, the User settles claims and compensates damages independently. If claims are made against the Developers because of such violation, the User reimburses documented losses and expenses.
+9.4. Nothing in this agreement limits liability that cannot be limited by law or deprives the User of mandatory rights provided by consumer protection law.
+
+10. TERMINATION
+10.1. You may stop using ORVYN at any time and delete it via "Settings → Apps" or the uninstall shortcut.
+10.2. The Developers may stop distributing and supporting ORVYN. This does not affect obligations and rights that have already arisen and cannot be limited.
+10.3. The clauses on warranty disclaimer, limitation of liability, damages and the boundaries of participation remain in force after termination of use.
+
+11. CHANGES TO THE AGREEMENT
+11.1. The agreement may be updated. The new version is shown at the next installation.
+11.2. By continuing to use ORVYN after the update, you accept the new version. If you do not accept it, do not install the update and stop using it.
+11.3. If any clause is found invalid, the remaining clauses continue to apply. The Developers' inaction is not a waiver of the right to require compliance with the agreement.
+
+12. APPLICABLE LAW AND DISPUTES
+12.1. Mandatory rules of law that cannot be changed by contract apply to the agreement.
+12.2. Disputes between the User and the Developers are resolved through negotiations, and if no agreement is reached, in a competent court under applicable law.
+12.3. Disputes between the User and third parties are resolved without the participation of the Developers.
+
+13. CONTACTS
+13.1. Project: ORVYN. Idea author: Ivan (Sobaka). The Developers are listed in the "About the browser" section.
+13.2. For agreement questions, use the contacts listed in the "About the browser" section or in the release description.
+
+By clicking "Install" with the checkbox ticked, you confirm that you have read and accept this agreement and the usage policy.
+"#;
+
+const POLICY_EN: &str = r#"ORVYN USAGE POLICY
+Version 1.1, dated November 28, 2026
+
+1. PURPOSE
+1.1. ORVYN is a tool for accessing websites and working on the internet. This policy describes what you may and may not do when using the browser.
+1.2. By using ORVYN, you agree to follow this policy and the laws of your country.
+1.3. ORVYN is a neutral technical tool. The Developers do not control which sites the user opens or what the user does there, and are not a party to the relationship between the user and third parties.
+
+2. PERMITTED USE
+2.1. Personal and work tasks, study, browsing websites, working with mail and documents.
+2.2. Configuring ad blocking, passwords, appearance and other features for yourself.
+2.3. Installing your own userscripts if they do not violate the law or the rights of others.
+
+3. PROHIBITED
+3.1. Violating the law and the rights of others, distributing malicious files and phishing.
+3.2. Using ORVYN for attacks, hacking, bypassing other systems' protection, mass spam and fraud.
+3.3. Presenting a modified ORVYN build as official or selling it under another name.
+3.4. Bypassing the restrictions of external services (AI, translation, WARP) and using them for prohibited actions.
+
+4. DATA AND SECRETS
+4.1. Do not send passwords, keys, documents and personal data to ORVYN AI and third-party services unless you understand where they go.
+4.2. Keep the vault master password and backups yourself. The Developers cannot recover them.
+
+5. AI, TRANSLATION AND WARP
+5.1. AI and translation are external free services. Their answers may be inaccurate, and their operation may be unstable.
+5.2. WARP is the official Cloudflare client. Use it under Cloudflare's rules.
+5.3. Ad blocking does not give the right to bypass paid access, subscriptions or website protection.
+
+6. RESPONSIBILITY
+6.1. You are responsible for your actions and downloaded files.
+6.2. The Developers do not review or endorse sites, files and user actions, do not moderate them and do not participate in disputes between the user and third parties.
+6.3. If the user violates the law or the rights of third parties, the user settles claims and compensates damages independently. The Developers are not a party to such relations.
+6.4. The Developers may stop supporting a version but are not obliged to ensure the operation of third-party sites and services.
+6.5. Violation of the policy is grounds for not helping with such installation and not guaranteeing its operation.
+6.6. Nothing in this policy limits liability that cannot be limited by law.
+
+7. CHANGES
+7.1. The policy may be updated. The new version is shown at the next installation.
+7.2. By continuing to use ORVYN after the update, you accept the new version.
+
+By clicking "Install" with the checkbox ticked, you confirm that you have read and accept the user agreement and this policy.
+"#;
+
 static AGREED: AtomicBool = AtomicBool::new(false);
 static CHECKED: AtomicBool = AtomicBool::new(false);
-static SHOW_ERROR: AtomicBool = AtomicBool::new(false);
+static ERROR: Mutex<Option<String>> = Mutex::new(None);
+static INSTALL_PATH: Mutex<String> = Mutex::new(String::new());
+static LANG: AtomicU8 = AtomicU8::new(0);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    Ru,
+    En,
+}
+
+struct Texts {
+    setup_suffix: &'static str,
+    title: &'static str,
+    version: &'static str,
+    browser_for_windows: &'static str,
+    agreement_label: &'static str,
+    path_label: &'static str,
+    accept: &'static str,
+    install: &'static str,
+    cancel: &'static str,
+    browse: &'static str,
+    browse_title: &'static str,
+    theme_dark: &'static str,
+    theme_light: &'static str,
+    error_check: &'static str,
+    error_empty: &'static str,
+    error_absolute: &'static str,
+    error_parent: &'static str,
+    error_unsafe: &'static str,
+    error_file: &'static str,
+    error_not_empty: &'static str,
+    error_create: &'static str,
+    error_write: &'static str,
+    agreement: &'static str,
+    policy: &'static str,
+    webview_missing: &'static str,
+    install_failed: &'static str,
+    install_path_failed: &'static str,
+    startup_failed: &'static str,
+    window_failed: &'static str,
+    uninstall_done: &'static str,
+    uninstall_no_dir: &'static str,
+    uninstall_not_found: &'static str,
+}
+
+const RU: Texts = Texts {
+    setup_suffix: "установка",
+    title: "Установка ORVYN",
+    version: "Версия",
+    browser_for_windows: "браузер для Windows",
+    agreement_label: "ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ И ПОЛИТИКА",
+    path_label: "ПАПКА УСТАНОВКИ",
+    accept: "Я принимаю пользовательское соглашение и политику использования",
+    install: "Установить",
+    cancel: "Отмена",
+    browse: "Обзор…",
+    browse_title: "Выберите папку для установки ORVYN",
+    theme_dark: "Тёмная",
+    theme_light: "Светлая",
+    error_check: "Отметьте галочку, чтобы продолжить.",
+    error_empty: "Укажите папку установки.",
+    error_absolute: "Нужен полный путь, например D:\\ORVYN.",
+    error_parent: "Путь не должен содержать «..».",
+    error_unsafe: "Выберите отдельную папку, а не корень диска.",
+    error_file: "По этому пути уже есть файл.",
+    error_not_empty: "Папка не пустая. Выберите отдельную папку для ORVYN.",
+    error_create: "Не удалось создать папку: ",
+    error_write: "Нет доступа на запись: ",
+    agreement: AGREEMENT,
+    policy: POLICY,
+    webview_missing: "На компьютере не найден Microsoft Edge WebView2 Runtime.\n\nORVYN работает поверх него, поэтому после установки его нужно поставить отдельно. Это бесплатно и ставится один раз:\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nУстановка ORVYN продолжится.",
+    install_failed: "Установка не удалась:\n\n",
+    install_path_failed: "Не удалось установить ORVYN:\n\n",
+    startup_failed: "Не удалось запустить установщик.",
+    window_failed: "Не удалось открыть окно соглашения.",
+    uninstall_done: "ORVYN удалён",
+    uninstall_no_dir: "Не удалось определить папку установки ORVYN. Удаление отменено.",
+    uninstall_not_found: "В папке {} не найдены файлы ORVYN.\nУдаление отменено, чтобы не стереть чужие файлы.",
+};
+
+const EN: Texts = Texts {
+    setup_suffix: "Setup",
+    title: "Install ORVYN",
+    version: "Version",
+    browser_for_windows: "browser for Windows",
+    agreement_label: "USER AGREEMENT AND POLICY",
+    path_label: "INSTALL FOLDER",
+    accept: "I accept the user agreement and usage policy",
+    install: "Install",
+    cancel: "Cancel",
+    browse: "Browse…",
+    browse_title: "Choose a folder for ORVYN",
+    theme_dark: "Dark",
+    theme_light: "Light",
+    error_check: "Tick the checkbox to continue.",
+    error_empty: "Choose an install folder.",
+    error_absolute: "Enter a full path, for example D:\\ORVYN.",
+    error_parent: "The path must not contain \"..\".",
+    error_unsafe: "Choose a dedicated folder, not a drive root.",
+    error_file: "A file already exists at this path.",
+    error_not_empty: "The folder is not empty. Choose a dedicated folder for ORVYN.",
+    error_create: "Could not create the folder: ",
+    error_write: "No write access: ",
+    agreement: AGREEMENT_EN,
+    policy: POLICY_EN,
+    webview_missing: "Microsoft Edge WebView2 Runtime was not found on this computer.\n\nORVYN runs on it, so it must be installed separately after setup. It is free and installed once:\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nORVYN setup will continue.",
+    install_failed: "Installation failed:\n\n",
+    install_path_failed: "Could not install ORVYN:\n\n",
+    startup_failed: "Could not start the installer.",
+    window_failed: "Could not open the agreement window.",
+    uninstall_done: "ORVYN has been removed",
+    uninstall_no_dir: "Could not find the ORVYN install folder. Uninstall cancelled.",
+    uninstall_not_found: "No ORVYN files found in {}.\nUninstall cancelled to avoid deleting other files.",
+};
+
+fn set_lang(lang: Lang) {
+    LANG.store(if lang == Lang::En { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+fn t() -> &'static Texts {
+    if LANG.load(Ordering::Relaxed) == 1 {
+        &EN
+    } else {
+        &RU
+    }
+}
+
+static DARK: AtomicBool = AtomicBool::new(true);
+static EDIT_BRUSH: AtomicIsize = AtomicIsize::new(0);
+
+fn is_dark() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
+fn set_dark(dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
+}
+
+#[derive(Clone, Copy)]
+struct Colors {
+    bg: u32,
+    card: u32,
+    border: u32,
+    text: u32,
+    subtitle: u32,
+    muted: u32,
+    secondary: u32,
+    secondary_pressed: u32,
+    secondary_text: u32,
+    edit_bg: u32,
+    edit_text: u32,
+    check_border: u32,
+    error: u32,
+}
+
+fn colors() -> Colors {
+    if is_dark() {
+        Colors {
+            bg: rgb(24, 24, 27),
+            card: rgb(32, 32, 36),
+            border: rgb(52, 52, 58),
+            text: rgb(245, 245, 247),
+            subtitle: rgb(170, 170, 176),
+            muted: rgb(154, 154, 160),
+            secondary: rgb(44, 44, 49),
+            secondary_pressed: rgb(36, 36, 41),
+            secondary_text: rgb(245, 245, 247),
+            edit_bg: rgb(38, 38, 43),
+            edit_text: rgb(235, 235, 240),
+            check_border: rgb(80, 80, 88),
+            error: rgb(255, 99, 99),
+        }
+    } else {
+        Colors {
+            bg: rgb(245, 245, 247),
+            card: rgb(255, 255, 255),
+            border: rgb(229, 229, 234),
+            text: rgb(29, 29, 31),
+            subtitle: rgb(110, 110, 115),
+            muted: rgb(142, 142, 147),
+            secondary: rgb(236, 236, 239),
+            secondary_pressed: rgb(219, 219, 224),
+            secondary_text: rgb(29, 29, 31),
+            edit_bg: rgb(255, 255, 255),
+            edit_text: rgb(60, 60, 67),
+            check_border: rgb(199, 199, 204),
+            error: rgb(215, 0, 21),
+        }
+    }
+}
+
+fn reset_edit_brush() {
+    let old = EDIT_BRUSH.swap(0, Ordering::Relaxed);
+    if old != 0 {
+        unsafe {
+            DeleteObject(old as *mut std::ffi::c_void);
+        }
+    }
+}
+
+unsafe fn edit_brush() -> Hbrush {
+    let existing = EDIT_BRUSH.load(Ordering::Relaxed);
+    if existing != 0 {
+        return existing as Hbrush;
+    }
+    let brush = CreateSolidBrush(colors().edit_bg);
+    EDIT_BRUSH.store(brush as isize, Ordering::Relaxed);
+    brush
+}
 
 /// COLORREF: 0x00BBGGRR.
 fn rgb(r: u8, g: u8, b: u8) -> u32 {
@@ -184,6 +523,14 @@ struct Layout {
     check_y: i32,
     check_h: i32,
     error_y: i32,
+    path_label_y: i32,
+    path_rect: Rect,
+    path_edit: Rect,
+    browse_rect: Rect,
+    lang_ru_rect: Rect,
+    lang_en_rect: Rect,
+    theme_dark_rect: Rect,
+    theme_light_rect: Rect,
     btn_y: i32,
     btn_h: i32,
     btn_w: i32,
@@ -202,14 +549,65 @@ fn layout_for(cw: i32, ch: i32, dpi: i32) -> Layout {
     let btn_y = ch - bottom - btn_h;
     let check_h = s(30);
     let check_y = btn_y - s(14) - check_h;
-    let error_y = check_y - s(22);
+    let path_h = s(34);
+    let path_y = check_y - s(12) - path_h;
+    let path_label_y = path_y - s(20);
+    let error_y = path_label_y - s(22);
     let card_top = s(96);
-    let card_bottom = error_y - s(14);
+    let card_bottom = error_y - s(12);
     let edit = Rect {
         left: margin + s(16),
         top: card_top + s(38),
         right: cw - margin - s(16),
         bottom: card_bottom - s(14),
+    };
+    let browse_w = s(94);
+    let path_rect = Rect {
+        left: margin,
+        top: path_y,
+        right: cw - margin - browse_w - s(8),
+        bottom: path_y + path_h,
+    };
+    let path_edit = Rect {
+        left: path_rect.left + s(8),
+        top: path_rect.top + s(5),
+        right: path_rect.right - s(8),
+        bottom: path_rect.bottom - s(5),
+    };
+    let browse_rect = Rect {
+        left: path_rect.right + s(8),
+        top: path_y,
+        right: cw - margin,
+        bottom: path_y + path_h,
+    };
+    let lang_w = s(44);
+    let lang_h = s(28);
+    let lang_gap = s(6);
+    let lang_en_rect = Rect {
+        left: cw - margin - lang_w,
+        top: margin,
+        right: cw - margin,
+        bottom: margin + lang_h,
+    };
+    let lang_ru_rect = Rect {
+        left: lang_en_rect.left - lang_gap - lang_w,
+        top: margin,
+        right: lang_en_rect.left - lang_gap,
+        bottom: margin + lang_h,
+    };
+    let theme_w = s(82);
+    let theme_gap = s(6);
+    let theme_light_rect = Rect {
+        left: lang_ru_rect.left - s(12) - theme_w,
+        top: margin,
+        right: lang_ru_rect.left - s(12),
+        bottom: margin + lang_h,
+    };
+    let theme_dark_rect = Rect {
+        left: theme_light_rect.left - theme_gap - theme_w,
+        top: margin,
+        right: theme_light_rect.left - theme_gap,
+        bottom: margin + lang_h,
     };
     Layout {
         margin,
@@ -219,6 +617,14 @@ fn layout_for(cw: i32, ch: i32, dpi: i32) -> Layout {
         check_y,
         check_h,
         error_y,
+        path_label_y,
+        path_rect,
+        path_edit,
+        browse_rect,
+        lang_ru_rect,
+        lang_en_rect,
+        theme_dark_rect,
+        theme_light_rect,
         btn_y,
         btn_h,
         btn_w,
@@ -231,6 +637,13 @@ fn layout_for(cw: i32, ch: i32, dpi: i32) -> Layout {
 const ID_INSTALL: i32 = 1;
 const ID_CANCEL: i32 = 2;
 const ID_CHECK: i32 = 101;
+const ID_PATH_EDIT: i32 = 102;
+const ID_BROWSE: i32 = 103;
+const ID_LANG_RU: i32 = 104;
+const ID_LANG_EN: i32 = 105;
+const ID_AGREEMENT: i32 = 106;
+const ID_THEME_DARK: i32 = 107;
+const ID_THEME_LIGHT: i32 = 108;
 
 type Hwnd = *mut std::ffi::c_void;
 type Hinstance = *mut std::ffi::c_void;
@@ -304,6 +717,18 @@ struct Rect {
     bottom: i32,
 }
 
+#[repr(C)]
+struct BrowseInfoW {
+    hwnd_owner: Hwnd,
+    pidl_root: *mut std::ffi::c_void,
+    psz_display_name: *mut u16,
+    lpsz_title: *const u16,
+    ul_flags: u32,
+    lpfn: Option<unsafe extern "system" fn(Hwnd, u32, isize, isize) -> i32>,
+    l_param: isize,
+    i_image: i32,
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, utype: u32) -> i32;
@@ -341,6 +766,9 @@ extern "system" {
     fn GetSystemMetrics(index: i32) -> i32;
     fn SetProcessDPIAware() -> i32;
     fn SetFocus(hwnd: Hwnd) -> Hwnd;
+    fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max: i32) -> i32;
+    fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;
+    fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> i32;
     fn GetDC(hwnd: Hwnd) -> Hdc;
     fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;
     fn BeginPaint(hwnd: Hwnd, paint: *mut PaintStruct) -> Hdc;
@@ -353,6 +781,37 @@ extern "system" {
 #[link(name = "uxtheme")]
 extern "system" {
     fn SetWindowTheme(hwnd: Hwnd, app: *const u16, id: *const u16) -> i32;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegGetValueW(
+        hkey: usize,
+        subkey: *const u16,
+        value: *const u16,
+        flags: u32,
+        ty: *mut u32,
+        data: *mut std::ffi::c_void,
+        size: *mut u32,
+    ) -> i32;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHBrowseForFolderW(info: *const BrowseInfoW) -> *mut std::ffi::c_void;
+    fn SHGetPathFromIDListW(pidl: *const std::ffi::c_void, path: *mut u16) -> i32;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(reserved: *mut std::ffi::c_void, co_init: u32) -> i32;
+    fn CoUninitialize();
+    fn CoTaskMemFree(ptr: *mut std::ffi::c_void);
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const i32, size: u32) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -397,6 +856,7 @@ const WM_PAINT: u32 = 0x000F;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_DRAWITEM: u32 = 0x002B;
 const WM_CTLCOLOREDIT: u32 = 0x0133;
+const WM_CTLCOLORSTATIC: u32 = 0x0138;
 const EM_SETMARGINS: u32 = 0x00D3;
 
 const WS_CHILD: u32 = 0x4000_0000;
@@ -409,8 +869,18 @@ const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const ES_MULTILINE: u32 = 0x0004;
 const ES_AUTOVSCROLL: u32 = 0x0040;
 const ES_READONLY: u32 = 0x0800;
+const ES_AUTOHSCROLL: u32 = 0x0080;
 const BS_OWNERDRAW: u32 = 0x000B;
 const SW_SHOW: i32 = 5;
+
+const BIF_RETURNONLYFSDIRS: u32 = 0x0001;
+const BIF_EDITBOX: u32 = 0x0010;
+const BIF_NEWDIALOGSTYLE: u32 = 0x0040;
+const BFFM_INITIALIZED: u32 = 1;
+const BFFM_SETSELECTIONW: u32 = 0x0467;
+const COINIT_APARTMENTTHREADED: u32 = 0x2;
+const HKEY_CURRENT_USER: usize = 0x8000_0001;
+const RRF_RT_REG_SZ: u32 = 0x0000_0002;
 
 const DT_LEFT: u32 = 0x0000;
 const DT_CENTER: u32 = 0x0001;
@@ -421,7 +891,7 @@ const DT_END_ELLIPSIS: u32 = 0x8000;
 const ODS_SELECTED: u32 = 0x0001;
 const ODS_FOCUS: u32 = 0x0010;
 const TRANSPARENT: i32 = 1;
-const WHITE_BRUSH: i32 = 0;
+const HOLLOW_BRUSH: i32 = 5;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -437,6 +907,205 @@ fn message_box(parent: Hwnd, text: &str, caption: &str) {
 
 fn msg(text: &str) {
     message_box(std::ptr::null_mut(), text, APP_NAME);
+}
+
+fn set_error(text: &str) {
+    if let Ok(mut e) = ERROR.lock() {
+        *e = Some(text.to_string());
+    }
+}
+
+fn clear_error() {
+    if let Ok(mut e) = ERROR.lock() {
+        *e = None;
+    }
+}
+
+unsafe fn control_text(hwnd: Hwnd) -> String {
+    let len = GetWindowTextLengthW(hwnd);
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; len as usize + 1];
+    let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+unsafe fn set_control_text(hwnd: Hwnd, text: &str) {
+    let w = wide(text);
+    SetWindowTextW(hwnd, w.as_ptr());
+}
+
+/// Подставляет %ПЕРЕМЕННЫЕ% в путь, чтобы можно было вставить
+/// %LOCALAPPDATA%\Programs\ORVYN или %USERPROFILE%\ORVYN.
+fn expand_env_vars(input: &str) -> String {
+    let mut out = String::new();
+    let mut rest = input;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end) = after.find('%') {
+            let name = &after[..end];
+            if !name.is_empty() {
+                if let Ok(value) = env::var(name) {
+                    out.push_str(&value);
+                    rest = &after[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            rest = after;
+        } else {
+            out.push('%');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Не даём установить/удалить корень диска или папку с данными профиля.
+fn is_safe_install_dir(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    // Нужна хотя бы одна папка внутри диска: C:\ORVYN не разрешаем.
+    if path.parent().is_none() || path.parent().and_then(|p| p.parent()).is_none() {
+        return false;
+    }
+    if let Ok(appdata) = env::var("APPDATA") {
+        let user_data = PathBuf::from(appdata).join("Orvyn");
+        if path.starts_with(&user_data) || user_data.starts_with(path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Проверяет путь до установки: создаёт папку и пробует записать файл.
+fn validate_install_path(raw: &str) -> Result<PathBuf, String> {
+    let mut text = raw.trim().to_string();
+    if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
+        text = text[1..text.len() - 1].to_string();
+    }
+    let text = expand_env_vars(text.trim());
+    if text.is_empty() {
+        return Err(t().error_empty.to_string());
+    }
+    let path = PathBuf::from(&text);
+    if !path.is_absolute() {
+        return Err(t().error_absolute.to_string());
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(t().error_parent.to_string());
+    }
+    if !is_safe_install_dir(&path) {
+        return Err(t().error_unsafe.to_string());
+    }
+    if path.exists() {
+        if !path.is_dir() {
+            return Err(t().error_file.to_string());
+        }
+        let has_orvyn = path.join("ORVYN.exe").is_file()
+            || path.join("Uninstall.exe").is_file()
+            || path.join(LOADER_NAME).is_file();
+        let empty = fs::read_dir(&path)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if !empty && !has_orvyn {
+            return Err(t().error_not_empty.to_string());
+        }
+    }
+    fs::create_dir_all(&path).map_err(|e| format!("{}{e}", t().error_create))?;
+    let probe = path.join(format!(".orvyn-write-test-{}", std::process::id()));
+    if let Err(e) = fs::write(&probe, b"ok") {
+        return Err(format!("{}{e}", t().error_write));
+    }
+    let _ = fs::remove_file(&probe);
+    Ok(path)
+}
+
+/// Читает строковое значение из HKCU без разбора локализованного вывода reg.exe.
+fn reg_string(subkey: &str, value: &str) -> Option<String> {
+    unsafe {
+        let sk = wide(subkey);
+        let v = wide(value);
+        let mut buf = [0u16; 1024];
+        let mut size = (buf.len() * std::mem::size_of::<u16>()) as u32;
+        let mut ty = 0u32;
+        let rc = RegGetValueW(
+            HKEY_CURRENT_USER,
+            sk.as_ptr(),
+            v.as_ptr(),
+            RRF_RT_REG_SZ,
+            &mut ty,
+            buf.as_mut_ptr() as *mut std::ffi::c_void,
+            &mut size,
+        );
+        if rc != 0 || size < 2 {
+            return None;
+        }
+        let len = (size as usize / 2).saturating_sub(1).min(buf.len());
+        let text = String::from_utf16_lossy(&buf[..len]);
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+}
+
+unsafe extern "system" fn browse_cb(hwnd: Hwnd, msg: u32, _lparam: isize, data: isize) -> i32 {
+    if msg == BFFM_INITIALIZED {
+        SendMessageW(hwnd, BFFM_SETSELECTIONW, 1, data);
+    }
+    0
+}
+
+fn browse_for_folder(owner: Hwnd, initial: &Path) -> Option<PathBuf> {
+    unsafe {
+        let hr = CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED);
+        let owned = hr >= 0;
+        let title = wide(t().browse_title);
+        let initial_text = initial.display().to_string();
+        let initial_w = wide(&initial_text);
+        let info = BrowseInfoW {
+            hwnd_owner: owner,
+            pidl_root: std::ptr::null_mut(),
+            psz_display_name: std::ptr::null_mut(),
+            lpsz_title: title.as_ptr(),
+            ul_flags: BIF_RETURNONLYFSDIRS | BIF_EDITBOX | BIF_NEWDIALOGSTYLE,
+            lpfn: Some(browse_cb),
+            l_param: initial_w.as_ptr() as isize,
+            i_image: 0,
+        };
+        let pidl = SHBrowseForFolderW(&info);
+        if pidl.is_null() {
+            if owned {
+                CoUninitialize();
+            }
+            return None;
+        }
+        let mut buf = [0u16; 260];
+        let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr());
+        CoTaskMemFree(pidl);
+        if owned {
+            CoUninitialize();
+        }
+        if ok == 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let text = String::from_utf16_lossy(&buf[..len]);
+        if text.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(text))
+        }
+    }
 }
 
 fn screen_dpi() -> i32 {
@@ -514,7 +1183,7 @@ unsafe fn round_fill(dc: Hdc, rc: Rect, fill: u32, border: u32, radius: i32) {
 }
 
 unsafe fn round_outline(dc: Hdc, rc: Rect, color: u32, width: i32, radius: i32) {
-    let brush = GetStockObject(5); // HOLLOW_BRUSH
+    let brush = GetStockObject(HOLLOW_BRUSH);
     let pen = CreatePen(0, width.max(1), color);
     let old_brush = SelectObject(dc, brush as *mut std::ffi::c_void);
     let old_pen = SelectObject(dc, pen as *mut std::ffi::c_void);
@@ -530,8 +1199,9 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
     let dpi = screen_dpi();
     let s = |v: i32| v * dpi / 96;
     let l = layout_for(rc.right, rc.bottom, dpi);
+    let c = colors();
 
-    fill_rect(dc, rc, rgb(245, 245, 247));
+    fill_rect(dc, rc, c.bg);
 
     // Знак приложения: синий скруглённый квадрат с буквой O.
     let badge = Rect {
@@ -548,15 +1218,15 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
     let title = Rect {
         left: l.margin + s(62),
         top: l.margin + s(1),
-        right: rc.right - l.margin,
+        right: l.theme_dark_rect.left - s(12),
         bottom: l.margin + s(36),
     };
     let f = make_font(s(25), 600, "Segoe UI Variable Display");
     draw_text(
         dc,
-        "Установка ORVYN",
+        t().title,
         title,
-        rgb(29, 29, 31),
+        c.text,
         f,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
@@ -571,9 +1241,9 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
     let f = make_font(s(13), 400, "Segoe UI Variable Text");
     draw_text(
         dc,
-        &format!("Версия {VERSION} · браузер для Windows"),
+        &format!("{} {VERSION} · {}", t().version, t().browser_for_windows),
         sub,
-        rgb(110, 110, 115),
+        c.subtitle,
         f,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
@@ -586,7 +1256,7 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
         right: rc.right - l.margin,
         bottom: l.card_bottom,
     };
-    round_fill(dc, card, rgb(255, 255, 255), rgb(229, 229, 234), s(16));
+    round_fill(dc, card, c.card, c.border, s(16));
     let label = Rect {
         left: card.left + s(18),
         top: card.top + s(12),
@@ -596,16 +1266,17 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
     let f = make_font(s(10), 600, "Segoe UI Variable Text");
     draw_text(
         dc,
-        "ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ И ПОЛИТИКА",
+        t().agreement_label,
         label,
-        rgb(142, 142, 147),
+        c.muted,
         f,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
     DeleteObject(f as *mut std::ffi::c_void);
 
     // Ошибка показывается прямо в окне, без модального MessageBox.
-    if SHOW_ERROR.load(Ordering::SeqCst) {
+    let error_text = ERROR.lock().ok().and_then(|g| g.clone());
+    if let Some(text) = error_text {
         let err = Rect {
             left: l.margin,
             top: l.error_y,
@@ -615,21 +1286,43 @@ unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
         let f = make_font(s(12), 500, "Segoe UI Variable Text");
         draw_text(
             dc,
-            "Отметьте галочку, чтобы продолжить.",
+            &text,
             err,
-            rgb(215, 0, 21),
+            c.error,
             f,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
         DeleteObject(f as *mut std::ffi::c_void);
     }
+
+    // Папка установки: подпись и белое поле, внутри которого лежит EDIT.
+    let label_rc = Rect {
+        left: l.margin,
+        top: l.path_label_y,
+        right: rc.right - l.margin,
+        bottom: l.path_label_y + s(16),
+    };
+    let f = make_font(s(10), 600, "Segoe UI Variable Text");
+    draw_text(
+        dc,
+        t().path_label,
+        label_rc,
+        c.muted,
+        f,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+    round_fill(dc, l.path_rect, c.edit_bg, c.border, s(8));
 }
 
-unsafe fn draw_button(dis: &DrawItemStruct, primary: bool, dpi: i32) {
+unsafe fn draw_button(dis: &DrawItemStruct, primary: bool, dpi: i32, label: &str) {
     let s = |v: i32| v * dpi / 96;
     let rc = dis.rc_item;
     let pressed = dis.item_state & ODS_SELECTED != 0;
     let focus = dis.item_state & ODS_FOCUS != 0;
+    let c = colors();
+    // Углы RoundRect не закрашиваются, а в DC остаётся светлый фон кнопки.
+    fill_rect(dis.hdc, rc, c.bg);
     let (fill, fg) = if primary {
         (
             if pressed { rgb(0, 95, 204) } else { rgb(10, 124, 255) },
@@ -637,8 +1330,8 @@ unsafe fn draw_button(dis: &DrawItemStruct, primary: bool, dpi: i32) {
         )
     } else {
         (
-            if pressed { rgb(219, 219, 224) } else { rgb(236, 236, 239) },
-            rgb(29, 29, 31),
+            if pressed { c.secondary_pressed } else { c.secondary },
+            c.secondary_text,
         )
     };
     round_fill(dis.hdc, rc, fill, fill, s(11));
@@ -661,8 +1354,51 @@ unsafe fn draw_button(dis: &DrawItemStruct, primary: bool, dpi: i32) {
     let f = make_font(s(14), 600, "Segoe UI Variable Text");
     draw_text(
         dis.hdc,
-        if primary { "Установить" } else { "Отмена" },
+        label,
         rc,
+        fg,
+        f,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+}
+
+unsafe fn draw_lang_button(dis: &DrawItemStruct, lang: Lang, dpi: i32) {
+    let s = |v: i32| v * dpi / 96;
+    let active = match lang {
+        Lang::Ru => LANG.load(Ordering::Relaxed) == 0,
+        Lang::En => LANG.load(Ordering::Relaxed) == 1,
+    };
+    let c = colors();
+    let fill = if active { rgb(10, 124, 255) } else { c.secondary };
+    let fg = if active { rgb(255, 255, 255) } else { c.secondary_text };
+    fill_rect(dis.hdc, dis.rc_item, c.bg);
+    round_fill(dis.hdc, dis.rc_item, fill, fill, s(8));
+    let f = make_font(s(11), 700, "Segoe UI Variable Text");
+    draw_text(
+        dis.hdc,
+        if lang == Lang::Ru { "RU" } else { "EN" },
+        dis.rc_item,
+        fg,
+        f,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+}
+
+unsafe fn draw_theme_button(dis: &DrawItemStruct, dark: bool, dpi: i32) {
+    let s = |v: i32| v * dpi / 96;
+    let active = is_dark() == dark;
+    let c = colors();
+    let fill = if active { rgb(10, 124, 255) } else { c.secondary };
+    let fg = if active { rgb(255, 255, 255) } else { c.secondary_text };
+    fill_rect(dis.hdc, dis.rc_item, c.bg);
+    round_fill(dis.hdc, dis.rc_item, fill, fill, s(8));
+    let f = make_font(s(11), 600, "Segoe UI Variable Text");
+    draw_text(
+        dis.hdc,
+        if dark { t().theme_dark } else { t().theme_light },
+        dis.rc_item,
         fg,
         f,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
@@ -674,7 +1410,8 @@ unsafe fn draw_check(dis: &DrawItemStruct, dpi: i32) {
     let s = |v: i32| v * dpi / 96;
     let rc = dis.rc_item;
     // BS_OWNERDRAW не стирает фон сам — иначе под строкой остаётся белая полоса.
-    fill_rect(dis.hdc, rc, rgb(245, 245, 247));
+    let c = colors();
+    fill_rect(dis.hdc, rc, c.bg);
     let checked = CHECKED.load(Ordering::SeqCst);
     let focus = dis.item_state & ODS_FOCUS != 0;
     let box_size = s(22);
@@ -689,8 +1426,8 @@ unsafe fn draw_check(dis: &DrawItemStruct, dpi: i32) {
     round_fill(
         dis.hdc,
         box_rc,
-        if checked { rgb(10, 124, 255) } else { rgb(255, 255, 255) },
-        if checked { rgb(10, 124, 255) } else { rgb(199, 199, 204) },
+        if checked { rgb(10, 124, 255) } else { c.card },
+        if checked { rgb(10, 124, 255) } else { c.check_border },
         s(6),
     );
     if checked {
@@ -720,9 +1457,9 @@ unsafe fn draw_check(dis: &DrawItemStruct, dpi: i32) {
     let f = make_font(s(13), 400, "Segoe UI Variable Text");
     draw_text(
         dis.hdc,
-        "Я принимаю пользовательское соглашение и политику использования",
+        t().accept,
         label,
-        rgb(29, 29, 31),
+        c.text,
         f,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
@@ -750,23 +1487,128 @@ unsafe fn create_agreement_controls(hwnd: Hwnd) {
         l.edit.right - l.edit.left,
         l.edit.bottom - l.edit.top,
         hwnd,
-        std::ptr::null_mut(),
+        ID_AGREEMENT as isize as Hmenu,
         instance,
         std::ptr::null_mut(),
     );
     set_font(edit, edit_font);
     let pad = s(10) as isize;
     SendMessageW(edit, EM_SETMARGINS, 3, (pad << 16) | pad);
-    SetWindowTheme(edit, wide("Explorer").as_ptr(), std::ptr::null());
-    let docs = format!("{AGREEMENT}\n\n{}\n\n{POLICY}", "-".repeat(72));
+    SetWindowTheme(edit, wide(if is_dark() { "DarkMode_Explorer" } else { "Explorer" }).as_ptr(), std::ptr::null());
+    let docs = format!(
+        "{}\n\n{}\n\n{}",
+        t().agreement,
+        "-".repeat(72),
+        t().policy
+    );
     let agreement = wide(&docs.replace('\n', "\r\n"));
     SendMessageW(edit, WM_SETTEXT, 0, agreement.as_ptr() as isize);
+
+    // Путь установки: EDIT без рамки внутри нарисованного скруглённого поля.
+    let path_font = make_font(s(13), 400, "Segoe UI Variable Text");
+    let path_edit = CreateWindowExW(
+        0,
+        wide("EDIT").as_ptr(),
+        std::ptr::null(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+        l.path_edit.left,
+        l.path_edit.top,
+        l.path_edit.right - l.path_edit.left,
+        l.path_edit.bottom - l.path_edit.top,
+        hwnd,
+        ID_PATH_EDIT as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
+    set_font(path_edit, path_font);
+    SendMessageW(path_edit, EM_SETMARGINS, 3, (s(4) as isize) << 16 | s(4) as isize);
+    SetWindowTheme(path_edit, wide(if is_dark() { "DarkMode_Explorer" } else { "Explorer" }).as_ptr(), std::ptr::null());
+    let initial = INSTALL_PATH
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    set_control_text(path_edit, &initial);
+
+    let browse = CreateWindowExW(
+        0,
+        wide("BUTTON").as_ptr(),
+        wide(t().browse).as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.browse_rect.left,
+        l.browse_rect.top,
+        l.browse_rect.right - l.browse_rect.left,
+        l.browse_rect.bottom - l.browse_rect.top,
+        hwnd,
+        ID_BROWSE as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
+
+    let lang_ru = CreateWindowExW(
+        0,
+        wide("BUTTON").as_ptr(),
+        wide("RU").as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.lang_ru_rect.left,
+        l.lang_ru_rect.top,
+        l.lang_ru_rect.right - l.lang_ru_rect.left,
+        l.lang_ru_rect.bottom - l.lang_ru_rect.top,
+        hwnd,
+        ID_LANG_RU as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
+
+    let lang_en = CreateWindowExW(
+        0,
+        wide("BUTTON").as_ptr(),
+        wide("EN").as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.lang_en_rect.left,
+        l.lang_en_rect.top,
+        l.lang_en_rect.right - l.lang_en_rect.left,
+        l.lang_en_rect.bottom - l.lang_en_rect.top,
+        hwnd,
+        ID_LANG_EN as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
+
+    let theme_dark = CreateWindowExW(
+        0,
+        wide("BUTTON").as_ptr(),
+        wide(t().theme_dark).as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.theme_dark_rect.left,
+        l.theme_dark_rect.top,
+        l.theme_dark_rect.right - l.theme_dark_rect.left,
+        l.theme_dark_rect.bottom - l.theme_dark_rect.top,
+        hwnd,
+        ID_THEME_DARK as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
+
+    let theme_light = CreateWindowExW(
+        0,
+        wide("BUTTON").as_ptr(),
+        wide(t().theme_light).as_ptr(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.theme_light_rect.left,
+        l.theme_light_rect.top,
+        l.theme_light_rect.right - l.theme_light_rect.left,
+        l.theme_light_rect.bottom - l.theme_light_rect.top,
+        hwnd,
+        ID_THEME_LIGHT as isize as Hmenu,
+        instance,
+        std::ptr::null_mut(),
+    );
 
     // Галочка и кнопки рисуются вручную: BS_OWNERDRAW даёт скругления и свои цвета.
     let check = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
-        wide("Я принимаю пользовательское соглашение и политику использования").as_ptr(),
+        wide(t().accept).as_ptr(),
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
         l.margin,
         l.check_y,
@@ -781,7 +1623,7 @@ unsafe fn create_agreement_controls(hwnd: Hwnd) {
     let install = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
-        wide("Установить").as_ptr(),
+        wide(t().install).as_ptr(),
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
         rc.right - l.margin - l.btn_w,
         l.btn_y,
@@ -796,7 +1638,7 @@ unsafe fn create_agreement_controls(hwnd: Hwnd) {
     let cancel = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
-        wide("Отмена").as_ptr(),
+        wide(t().cancel).as_ptr(),
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
         rc.right - l.margin - l.btn_w - l.gap - l.cancel_w,
         l.btn_y,
@@ -808,8 +1650,100 @@ unsafe fn create_agreement_controls(hwnd: Hwnd) {
         std::ptr::null_mut(),
     );
 
-    let _ = (check, install, cancel);
+    let _ = (
+        check,
+        install,
+        cancel,
+        path_edit,
+        browse,
+        lang_ru,
+        lang_en,
+        theme_dark,
+        theme_light,
+    );
     SetFocus(check);
+    apply_theme(hwnd);
+}
+
+unsafe fn apply_theme(hwnd: Hwnd) {
+    reset_edit_brush();
+    let theme = wide(if is_dark() {
+        "DarkMode_Explorer"
+    } else {
+        "Explorer"
+    });
+    for id in [ID_AGREEMENT, ID_PATH_EDIT] {
+        let control = GetDlgItem(hwnd, id);
+        if !control.is_null() {
+            SetWindowTheme(control, theme.as_ptr(), std::ptr::null());
+        }
+    }
+    set_dark_titlebar(hwnd);
+    InvalidateRect(hwnd, std::ptr::null(), 0);
+    for id in [
+        ID_CHECK,
+        ID_INSTALL,
+        ID_CANCEL,
+        ID_BROWSE,
+        ID_LANG_RU,
+        ID_LANG_EN,
+        ID_THEME_DARK,
+        ID_THEME_LIGHT,
+    ] {
+        InvalidateRect(GetDlgItem(hwnd, id), std::ptr::null(), 1);
+    }
+}
+
+fn set_dark_titlebar(hwnd: Hwnd) {
+    let value: i32 = if is_dark() { 1 } else { 0 };
+    unsafe {
+        if DwmSetWindowAttribute(hwnd, 20, &value, 4) != 0 {
+            let _ = DwmSetWindowAttribute(hwnd, 19, &value, 4);
+        }
+    }
+}
+
+unsafe fn apply_language(hwnd: Hwnd) {
+    let title = wide(&format!("ORVYN {VERSION} — {}", t().setup_suffix));
+    SetWindowTextW(hwnd, title.as_ptr());
+
+    let edit = GetDlgItem(hwnd, ID_AGREEMENT);
+    if !edit.is_null() {
+        let docs = format!(
+            "{}\n\n{}\n\n{}",
+            t().agreement,
+            "-".repeat(72),
+            t().policy
+        );
+        let text = wide(&docs.replace('\n', "\r\n"));
+        SendMessageW(edit, WM_SETTEXT, 0, text.as_ptr() as isize);
+    }
+    let check = GetDlgItem(hwnd, ID_CHECK);
+    if !check.is_null() {
+        set_control_text(check, t().accept);
+    }
+    let dark = GetDlgItem(hwnd, ID_THEME_DARK);
+    if !dark.is_null() {
+        set_control_text(dark, t().theme_dark);
+    }
+    let light = GetDlgItem(hwnd, ID_THEME_LIGHT);
+    if !light.is_null() {
+        set_control_text(light, t().theme_light);
+    }
+    clear_error();
+    InvalidateRect(hwnd, std::ptr::null(), 0);
+    for id in [
+        ID_CHECK,
+        ID_INSTALL,
+        ID_CANCEL,
+        ID_BROWSE,
+        ID_LANG_RU,
+        ID_LANG_EN,
+        ID_THEME_DARK,
+        ID_THEME_LIGHT,
+    ] {
+        InvalidateRect(GetDlgItem(hwnd, id), std::ptr::null(), 1);
+    }
 }
 
 unsafe extern "system" fn agreement_proc(
@@ -831,19 +1765,25 @@ unsafe extern "system" fn agreement_proc(
             EndPaint(hwnd, &ps);
             0
         }
-        WM_CTLCOLOREDIT => {
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
             let dc = wparam as Hdc;
-            SetTextColor(dc, rgb(60, 60, 67));
-            SetBkColor(dc, rgb(255, 255, 255));
-            GetStockObject(WHITE_BRUSH) as isize
+            let c = colors();
+            SetTextColor(dc, c.edit_text);
+            SetBkColor(dc, c.edit_bg);
+            edit_brush() as isize
         }
         WM_DRAWITEM => {
             let dis = &*(lparam as *const DrawItemStruct);
             let dpi = screen_dpi();
             match dis.ctl_id {
                 id if id == ID_CHECK as u32 => draw_check(dis, dpi),
-                id if id == ID_INSTALL as u32 => draw_button(dis, true, dpi),
-                id if id == ID_CANCEL as u32 => draw_button(dis, false, dpi),
+                id if id == ID_INSTALL as u32 => draw_button(dis, true, dpi, t().install),
+                id if id == ID_CANCEL as u32 => draw_button(dis, false, dpi, t().cancel),
+                id if id == ID_BROWSE as u32 => draw_button(dis, false, dpi, t().browse),
+                id if id == ID_LANG_RU as u32 => draw_lang_button(dis, Lang::Ru, dpi),
+                id if id == ID_LANG_EN as u32 => draw_lang_button(dis, Lang::En, dpi),
+                id if id == ID_THEME_DARK as u32 => draw_theme_button(dis, true, dpi),
+                id if id == ID_THEME_LIGHT as u32 => draw_theme_button(dis, false, dpi),
                 _ => {}
             }
             1
@@ -851,14 +1791,51 @@ unsafe extern "system" fn agreement_proc(
         WM_COMMAND => {
             match (wparam & 0xffff) as i32 {
                 ID_INSTALL => {
-                    if CHECKED.load(Ordering::SeqCst) {
-                        AGREED.store(true, Ordering::SeqCst);
-                        DestroyWindow(hwnd);
-                    } else {
-                        SHOW_ERROR.store(true, Ordering::SeqCst);
+                    if !CHECKED.load(Ordering::SeqCst) {
+                        set_error(t().error_check);
                         InvalidateRect(hwnd, std::ptr::null(), 0);
                         SetFocus(GetDlgItem(hwnd, ID_CHECK));
+                        return 0;
                     }
+                    let text = control_text(GetDlgItem(hwnd, ID_PATH_EDIT));
+                    match validate_install_path(&text) {
+                        Ok(path) => {
+                            if let Ok(mut current) = INSTALL_PATH.lock() {
+                                *current = path.display().to_string();
+                            }
+                            AGREED.store(true, Ordering::SeqCst);
+                            DestroyWindow(hwnd);
+                        }
+                        Err(e) => {
+                            set_error(&e);
+                            InvalidateRect(hwnd, std::ptr::null(), 0);
+                            SetFocus(GetDlgItem(hwnd, ID_PATH_EDIT));
+                        }
+                    }
+                }
+                ID_BROWSE => {
+                    let text = control_text(GetDlgItem(hwnd, ID_PATH_EDIT));
+                    if let Some(path) = browse_for_folder(hwnd, Path::new(&text)) {
+                        set_control_text(GetDlgItem(hwnd, ID_PATH_EDIT), &path.display().to_string());
+                        clear_error();
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                    }
+                }
+                ID_LANG_RU => {
+                    set_lang(Lang::Ru);
+                    apply_language(hwnd);
+                }
+                ID_LANG_EN => {
+                    set_lang(Lang::En);
+                    apply_language(hwnd);
+                }
+                ID_THEME_DARK => {
+                    set_dark(true);
+                    apply_theme(hwnd);
+                }
+                ID_THEME_LIGHT => {
+                    set_dark(false);
+                    apply_theme(hwnd);
                 }
                 ID_CANCEL => {
                     DestroyWindow(hwnd);
@@ -867,7 +1844,7 @@ unsafe extern "system" fn agreement_proc(
                     // BS_OWNERDRAW не переключает состояние сам — храним его явно.
                     let next = !CHECKED.load(Ordering::SeqCst);
                     CHECKED.store(next, Ordering::SeqCst);
-                    SHOW_ERROR.store(false, Ordering::SeqCst);
+                    clear_error();
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
                 _ => {}
@@ -892,7 +1869,7 @@ fn show_agreement() -> bool {
         SetProcessDPIAware();
         AGREED.store(false, Ordering::SeqCst);
         CHECKED.store(false, Ordering::SeqCst);
-        SHOW_ERROR.store(false, Ordering::SeqCst);
+        clear_error();
         let dpi = screen_dpi();
         let s = |v: i32| v * dpi / 96;
         let screen_w = GetSystemMetrics(0);
@@ -910,7 +1887,7 @@ fn show_agreement() -> bool {
 
         let instance = GetModuleHandleW(std::ptr::null());
         if instance.is_null() {
-            msg("Не удалось запустить установщик.");
+            msg(t().startup_failed);
             return false;
         }
         let class_name = wide("OrvynSetupAgreement");
@@ -937,7 +1914,7 @@ fn show_agreement() -> bool {
         // Класс регистрируется один раз; ошибка «уже зарегистрирован» не мешает.
         let _ = RegisterClassW(&class);
 
-        let title = wide(&format!("ORVYN {VERSION} — установка"));
+        let title = wide(&format!("ORVYN {VERSION} — {}", t().setup_suffix));
         let hwnd = CreateWindowExW(
             0,
             class_name.as_ptr(),
@@ -953,13 +1930,14 @@ fn show_agreement() -> bool {
             std::ptr::null_mut(),
         );
         if hwnd.is_null() {
-            msg("Не удалось открыть окно соглашения.");
+            msg(t().window_failed);
             return false;
         }
         // Современный вид заголовка и контролов на Windows 10/11.
         SetWindowTheme(hwnd, wide("Explorer").as_ptr(), std::ptr::null());
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
+        set_dark_titlebar(hwnd);
         SetFocus(GetDlgItem(hwnd, ID_CHECK));
 
         let mut message = std::mem::zeroed::<Msg>();
@@ -973,9 +1951,115 @@ fn show_agreement() -> bool {
     }
 }
 
-fn install_dir() -> PathBuf {
+fn default_install_dir() -> PathBuf {
+    if let Some(saved) = reg_string(UNINSTALL_SUBKEY, "InstallLocation") {
+        let path = PathBuf::from(expand_env_vars(saved.trim()));
+        if is_safe_install_dir(&path) {
+            return path;
+        }
+    }
     let base = env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\".to_string());
     PathBuf::from(base).join("Programs").join(APP_NAME)
+}
+
+/// Папка для удаления: сначала папка самого Uninstall.exe, потом реестр.
+///
+/// Так переносимая копия удаляет себя, даже если в реестре остался старый путь.
+fn uninstall_dir() -> PathBuf {
+    if let Ok(exe) = env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            if parent.join("ORVYN.exe").is_file() || parent.join("Uninstall.exe").is_file() {
+                return parent.to_path_buf();
+            }
+        }
+    }
+    if let Some(saved) = reg_string(UNINSTALL_SUBKEY, "InstallLocation") {
+        let path = PathBuf::from(expand_env_vars(saved.trim()));
+        if is_safe_install_dir(&path) {
+            return path;
+        }
+    }
+    default_install_dir()
+}
+
+fn parse_dir_arg(args: &[String]) -> Option<PathBuf> {
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--dir" && i + 1 < args.len() {
+            return Some(PathBuf::from(&args[i + 1]));
+        }
+        if let Some(rest) = args[i].strip_prefix("--dir=") {
+            return Some(PathBuf::from(rest));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_lang_arg(args: &[String]) -> Option<Lang> {
+    let mut i = 1;
+    while i < args.len() {
+        if args[i] == "--lang" && i + 1 < args.len() {
+            return match args[i + 1].to_ascii_lowercase().as_str() {
+                "en" | "english" => Some(Lang::En),
+                "ru" | "russian" => Some(Lang::Ru),
+                _ => None,
+            };
+        }
+        if let Some(rest) = args[i].strip_prefix("--lang=") {
+            return match rest.to_ascii_lowercase().as_str() {
+                "en" | "english" => Some(Lang::En),
+                "ru" | "russian" => Some(Lang::Ru),
+                _ => None,
+            };
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Тема интерфейса установщика и браузера: true — тёмная, false — светлая.
+fn parse_theme_arg(args: &[String]) -> Option<bool> {
+    let mut i = 1;
+    while i < args.len() {
+        let value = if args[i] == "--theme" && i + 1 < args.len() {
+            Some(args[i + 1].to_ascii_lowercase())
+        } else {
+            args[i]
+                .strip_prefix("--theme=")
+                .map(|rest| rest.to_ascii_lowercase())
+        };
+        if let Some(value) = value {
+            return match value.as_str() {
+                "dark" => Some(true),
+                "light" => Some(false),
+                _ => None,
+            };
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Записывает выбранную тему в профиль браузера, только если профиль новый.
+/// Существующие настройки не перезаписываются: выбор пользователя важнее.
+fn apply_initial_theme() {
+    let Ok(appdata) = env::var("APPDATA") else { return };
+    let dir = PathBuf::from(appdata).join("Orvyn");
+    if dir.join("store.json").exists() || dir.join("store.backup.json").exists() {
+        return;
+    }
+    let theme = if is_dark() { "dark" } else { "light" };
+    let json = format!("{{\"version\":3,\"settings\":{{\"theme\":\"{theme}\"}}}}");
+    let path = dir.join("store.json");
+    let tmp = dir.join("store.json.new");
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    if fs::write(&tmp, json.as_bytes()).is_ok() && fs::rename(&tmp, &path).is_ok() {
+        return;
+    }
+    let _ = fs::remove_file(&tmp);
 }
 
 fn start_menu() -> Option<PathBuf> {
@@ -997,36 +2081,148 @@ fn main() {
         uninstall();
         return;
     }
-    if !args.iter().any(|a| a == "--yes") && !show_agreement() {
+
+    let yes = args.iter().any(|a| a == "--yes");
+    let no_launch = args.iter().any(|a| a == "--no-launch");
+    if let Some(lang) = parse_lang_arg(&args) {
+        set_lang(lang);
+    }
+    if let Some(dark) = parse_theme_arg(&args) {
+        set_dark(dark);
+    }
+    let initial = parse_dir_arg(&args).unwrap_or_else(default_install_dir);
+    if let Ok(mut path) = INSTALL_PATH.lock() {
+        *path = initial.display().to_string();
+    }
+
+    if !yes && !show_agreement() {
         return;
     }
+
+    let chosen = INSTALL_PATH
+        .lock()
+        .map(|p| p.clone())
+        .unwrap_or_else(|_| initial.display().to_string());
+    let target = match validate_install_path(&chosen) {
+        Ok(path) => path,
+        Err(e) => {
+            msg(&format!("{}{e}", t().install_path_failed));
+            return;
+        }
+    };
+
     if !webview_runtime_present() {
-        msg(
-            "На компьютере не найден Microsoft Edge WebView2 Runtime.\n\n\
-             ORVYN работает поверх него, поэтому после установки его нужно поставить отдельно. \
-             Это бесплатно и ставится один раз:\n\n\
-             https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n\
-             Установка ORVYN продолжится.",
-        );
+        msg(t().webview_missing);
     }
-    match install() {
+    match install(&target) {
         Ok(exe) => {
             migrate_profile();
-            let _ = Command::new(&exe).spawn();
+            if !no_launch {
+                let _ = Command::new(&exe).spawn();
+            }
         }
-        Err(e) => msg(&format!("Установка не удалась:\n\n{e}")),
+        Err(e) => msg(&format!("{}{e}", t().install_failed)),
     }
 }
 
-/// Закрывает старый браузер и убирает установку под прошлым именем.
-fn cleanup_old() {
-    for old in OLD_NAMES {
-        // Старый процесс может держать файлы — закрываем его перед заменой.
-        let _ = Command::new("taskkill")
-            .args(["/IM", &format!("{old}.exe"), "/F"])
-            .silent()
-            .status();
+fn kill_image(name: &str) {
+    let _ = Command::new("taskkill")
+        .args(["/IM", name, "/T", "/F"])
+        .silent()
+        .status();
+}
 
+fn kill_browser() {
+    kill_image("ORVYN.exe");
+    // Windows отпускает файл не мгновенно; запись ниже всё равно повторяет попытки.
+    std::thread::sleep(Duration::from_millis(400));
+}
+
+/// Удаляет папку сразу, а если файл занят — планирует удаление после выхода.
+fn remove_dir_soon(dir: &Path) {
+    let _ = fs::remove_dir_all(dir);
+    if dir.exists() {
+        schedule_remove_dir(dir);
+    }
+}
+
+/// PowerShell переживает кириллицу и пробелы в пути лучше, чем cmd + rmdir.
+fn schedule_remove_dir(dir: &Path) {
+    let path = dir.display().to_string();
+    let quoted = ps_quote(&path);
+    // Uninstall.exe занят собственным процессом: после выхода папка может
+    // освободиться не сразу, поэтому пробуем несколько раз.
+    let script = format!(
+        "Start-Sleep -Seconds 2; for ($i = 0; $i -lt 40; $i++) {{ \
+         Remove-Item -LiteralPath {quoted} -Recurse -Force -ErrorAction SilentlyContinue; \
+         if (-not (Test-Path -LiteralPath {quoted})) {{ break }}; \
+         Start-Sleep -Milliseconds 500 }}",
+        quoted = quoted
+    );
+    let ok = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
+        .silent()
+        .spawn()
+        .is_ok();
+    if !ok {
+        let script = format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", path);
+        let _ = Command::new("cmd").args(["/c", &script]).silent().spawn();
+    }
+}
+
+/// Удаляет всё содержимое папки, кроме запущенного Uninstall.exe.
+fn remove_dir_contents_except_uninstaller(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_uninstaller = path.parent() == Some(dir)
+            && path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("Uninstall.exe"));
+        if is_uninstaller {
+            continue;
+        }
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(&path);
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+fn remove_shortcuts() {
+    for name in [APP_NAME] {
+        if let Some(sm) = start_menu() {
+            let _ = fs::remove_file(sm.join(format!("{name}.lnk")));
+        }
+        if let Some(dt) = desktop() {
+            let _ = fs::remove_file(dt.join(format!("{name}.lnk")));
+        }
+    }
+}
+
+fn paths_overlap(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+fn current_exe_inside(dir: &Path) -> bool {
+    env::current_exe()
+        .ok()
+        .map(|exe| exe.starts_with(dir))
+        .unwrap_or(false)
+}
+
+/// Закрывает старые браузеры и убирает установки под прошлыми именами.
+fn cleanup_legacy(target: &Path) {
+    for old in LEGACY_NAMES {
+        kill_image(&format!("{old}.exe"));
         if let Some(sm) = start_menu() {
             let _ = fs::remove_file(sm.join(format!("{old}.lnk")));
         }
@@ -1043,16 +2239,17 @@ fn cleanup_old() {
             .status();
         if let Ok(base) = env::var("LOCALAPPDATA") {
             let dir = PathBuf::from(base).join("Programs").join(old);
-            if dir.exists() {
-                // Файлы могут быть заняты прошлым процессом — не считаем это ошибкой.
-                let _ = fs::remove_dir_all(&dir);
-                if dir.exists() {
-                    let _ = Command::new("cmd")
-                        .args(["/c", &format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display())])
-                        .silent()
-                        .spawn();
-                }
+            if dir.exists() && !paths_overlap(&dir, target) && !current_exe_inside(&dir) {
+                remove_dir_soon(&dir);
             }
+        }
+    }
+
+    // Старая установка по умолчанию: при переезде в другую папку её нужно убрать.
+    if let Ok(base) = env::var("LOCALAPPDATA") {
+        let old_default = PathBuf::from(base).join("Programs").join(APP_NAME);
+        if old_default.exists() && !paths_overlap(&old_default, target) && !current_exe_inside(&old_default) {
+            remove_dir_soon(&old_default);
         }
     }
 }
@@ -1086,6 +2283,107 @@ fn write_retry(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// Сначала пишет рядом, потом подменяет файл: при сбое старая версия остаётся целой.
+fn write_atomic_retry(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("ORVYN");
+    let tmp = path.with_file_name(format!("{name}.new"));
+    let _ = fs::remove_file(&tmp);
+    write_retry(&tmp, bytes)?;
+
+    let mut last = None;
+    for _ in 0..40 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+
+    // Антивирус может не отдать rename — пробуем прямую запись, но не теряем старый файл зря.
+    let direct = write_retry(path, bytes);
+    let _ = fs::remove_file(&tmp);
+    match direct {
+        Ok(()) => Ok(()),
+        Err(e) => Err(match last {
+            Some(rename) => format!("не могу заменить {}: {e} (rename: {rename})", path.display()),
+            None => e,
+        }),
+    }
+}
+
+fn verify_payload(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let size = fs::metadata(path)
+        .map_err(|e| format!("не могу проверить {}: {e}", path.display()))?
+        .len();
+    if size != bytes.len() as u64 {
+        return Err(format!(
+            "файл {} записан не полностью ({} из {} байт)",
+            path.display(),
+            size,
+            bytes.len()
+        ));
+    }
+    Ok(())
+}
+
+/// Копия установщика рядом с браузером: она умеет --uninstall и не зависит от Downloads.
+fn install_uninstaller(dir: &Path) -> Result<PathBuf, String> {
+    let src = env::current_exe().map_err(|e| format!("не могу найти установщик: {e}"))?;
+    let dst = dir.join("Uninstall.exe");
+    if same_file(&src, &dst) {
+        return Ok(dst);
+    }
+    let _ = fs::remove_file(&dst);
+    if fs::hard_link(&src, &dst).is_err() {
+        fs::copy(&src, &dst).map_err(|e| format!("не могу создать Uninstall.exe: {e}"))?;
+    }
+    if !dst.is_file() {
+        return Err("не удалось создать Uninstall.exe".to_string());
+    }
+    Ok(dst)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Убирает из папки установки только известный мусор прошлых сборок.
+fn cleanup_install_dir(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if KEEP_FILES.iter().any(|k| k.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        let obsolete = name == "browser.exe"
+            || name.ends_with(".pdb")
+            || name.ends_with(".old")
+            || name.ends_with(".bak")
+            || name.ends_with(".tmp")
+            || name.ends_with(".new")
+            || name.ends_with(".dmp")
+            || name.ends_with(".log");
+        if obsolete {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 /// Есть ли на машине Microsoft Edge WebView2 Runtime.
 ///
 /// ORVYN не тащит его с собой: Microsoft ставит Runtime вместе с Windows и Edge,
@@ -1104,30 +2402,27 @@ fn webview_runtime_present() -> bool {
     })
 }
 
-fn install() -> Result<PathBuf, String> {
-    cleanup_old();
-    // Обновление поверх запущенного ORVYN: закрываем его перед заменой файла.
-    let _ = Command::new("taskkill")
-        .args(["/IM", "ORVYN.exe", "/F"])
-        .silent()
-        .status();
+fn install(target: &Path) -> Result<PathBuf, String> {
+    if !is_safe_install_dir(target) {
+        return Err("недопустимая папка установки".to_string());
+    }
+    fs::create_dir_all(target).map_err(|e| format!("не могу создать {}: {e}", target.display()))?;
 
-    let dir = install_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("не могу создать {}: {e}", dir.display()))?;
+    kill_browser();
+    cleanup_legacy(target);
 
-    let exe = dir.join(format!("{APP_NAME}.exe"));
-    // Старый процесс закрывается не мгновенно: Windows может ещё держать файл.
-    write_retry(&exe, PAYLOAD)?;
+    let exe = target.join(format!("{APP_NAME}.exe"));
+    write_atomic_retry(&exe, PAYLOAD)?;
+    verify_payload(&exe, PAYLOAD)?;
 
     // Загрузчик WebView2 кладём рядом: без него Windows не запустит exe на чистой машине.
-    let loader = dir.join(LOADER_NAME);
-    write_retry(&loader, LOADER_PAYLOAD)?;
-    if !exe.is_file() || !loader.is_file() {
-        return Err(format!(
-            "после установки не хватает файлов в {}: проверь, не блокирует ли запись антивирус",
-            dir.display()
-        ));
-    }
+    let loader = target.join(LOADER_NAME);
+    write_atomic_retry(&loader, LOADER_PAYLOAD)?;
+    verify_payload(&loader, LOADER_PAYLOAD)?;
+
+    let uninstaller = install_uninstaller(target)?;
+    cleanup_install_dir(target);
+    apply_initial_theme();
 
     if let Some(sm) = start_menu() {
         let _ = fs::create_dir_all(&sm);
@@ -1137,11 +2432,16 @@ fn install() -> Result<PathBuf, String> {
         shortcut(&dt.join(format!("{APP_NAME}.lnk")), &exe);
     }
 
-    let dir_s = dir.display().to_string();
+    let dir_s = target.display().to_string();
     let exe_s = exe.display().to_string();
-    let uninstall_cmd = format!("\"{exe_s}\" --uninstall");
-    let size_kb = ((PAYLOAD.len() + LOADER_PAYLOAD.len()) / 1024).to_string();
+    let uninstall_s = uninstaller.display().to_string();
+    let uninstall_cmd = format!("\"{uninstall_s}\" --uninstall");
+    let size_kb = (fs::metadata(&exe).map(|m| m.len()).unwrap_or(0)
+        + fs::metadata(&loader).map(|m| m.len()).unwrap_or(0)
+        + fs::metadata(&uninstaller).map(|m| m.len()).unwrap_or(0))
+        / 1024;
 
+    let size_s = size_kb.to_string();
     let values: [(&str, &str, &str); 9] = [
         ("DisplayName", "REG_SZ", APP_NAME),
         ("DisplayVersion", "REG_SZ", VERSION),
@@ -1149,7 +2449,7 @@ fn install() -> Result<PathBuf, String> {
         ("InstallLocation", "REG_SZ", &dir_s),
         ("DisplayIcon", "REG_SZ", &exe_s),
         ("UninstallString", "REG_SZ", &uninstall_cmd),
-        ("EstimatedSize", "REG_DWORD", &size_kb),
+        ("EstimatedSize", "REG_DWORD", &size_s),
         ("NoModify", "REG_DWORD", "1"),
         ("NoRepair", "REG_DWORD", "1"),
     ];
@@ -1164,38 +2464,88 @@ fn install() -> Result<PathBuf, String> {
 }
 
 fn uninstall() {
-    let _ = Command::new("taskkill")
-        .args(["/IM", "ORVYN.exe", "/F"])
-        .silent()
-        .status();
-    let dir = install_dir();
-    if let Some(sm) = start_menu() {
-        let _ = fs::remove_file(sm.join(format!("{APP_NAME}.lnk")));
+    let args: Vec<String> = env::args().collect();
+    let silent = args.iter().any(|a| a == "--yes");
+    let dir = parse_dir_arg(&args).unwrap_or_else(uninstall_dir);
+
+    if !is_safe_install_dir(&dir) {
+        msg(t().uninstall_no_dir);
+        return;
     }
-    if let Some(dt) = desktop() {
-        let _ = fs::remove_file(dt.join(format!("{APP_NAME}.lnk")));
+
+    let has_files = dir.join("ORVYN.exe").is_file()
+        || dir.join("Uninstall.exe").is_file()
+        || dir.join(LOADER_NAME).is_file();
+    if dir.exists() && !has_files {
+        msg(&t().uninstall_not_found.replace("{}", &dir.display().to_string()));
+        return;
     }
+
+    // Windows не даёт удалить запущенный Uninstall.exe. Переносим его
+    // в TEMP (или рядом с папкой, если TEMP на другом диске), чтобы
+    // освободить папку установки.
+    let moved = env::current_exe().ok().and_then(|current| {
+        let inside = current
+            .canonicalize()
+            .ok()
+            .zip(dir.canonicalize().ok())
+            .is_some_and(|(exe, folder)| exe.starts_with(folder));
+        if !inside {
+            return None;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let name = format!("orvyn-uninstall-{}-{stamp}.exe", std::process::id());
+        for target in [env::temp_dir().join(&name), dir.with_file_name(&name)] {
+            if fs::rename(&current, &target).is_ok() {
+                return Some(target);
+            }
+        }
+        None
+    });
+
+    // Собственный рабочий каталог тоже может держать папку.
+    let _ = env::set_current_dir(env::temp_dir());
+    kill_browser();
+    remove_shortcuts();
     let _ = Command::new("reg")
         .args(["delete", UNINSTALL_KEY, "/f"])
         .silent()
         .status();
 
-    let script = format!(
-        "ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"",
-        dir.display()
-    );
-    let _ = Command::new("cmd").args(["/c", &script]).silent().spawn();
-    msg(&format!("{APP_NAME} удалён"));
+    // Даём процессам браузера время выйти и отпустить файлы.
+    for _ in 0..20 {
+        if !dir.exists() || fs::remove_dir_all(&dir).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    remove_dir_contents_except_uninstaller(&dir);
+    if !silent {
+        msg(t().uninstall_done);
+    }
+    if dir.exists() {
+        schedule_remove_dir(&dir);
+    }
+    if let Some(moved) = moved {
+        schedule_remove_dir(&moved);
+    }
+}
+
+fn ps_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
 }
 
 fn shortcut(lnk: &Path, target: &Path) {
     let work = target.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let script = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='ORVYN — лёгкий браузер';$s.Save()",
-        lnk.display(),
-        target.display(),
-        work,
-        target.display()
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut({});$s.TargetPath={};$s.WorkingDirectory={};$s.IconLocation={};$s.Description='ORVYN — лёгкий браузер';$s.Save()",
+        ps_quote(&lnk.display().to_string()),
+        ps_quote(&target.display().to_string()),
+        ps_quote(&work),
+        ps_quote(&format!("{},0", target.display()))
     );
     let _ = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])

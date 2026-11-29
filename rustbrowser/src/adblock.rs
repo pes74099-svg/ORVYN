@@ -725,7 +725,9 @@ fn inject_script_ex(
   // ссылке/рекламе под ней — отсюда «перекинуло на about:blank».
   var swallowNextClick = false;
   document.addEventListener("pointerdown", function(e) {{
-    if (window.__orvynOverlay) {{
+    // ПКМ не проглатываем: у него нет click-события, и флаг «съел бы»
+    // следующий обычный клик. Оверлей всё равно закроется через rb:"pointer".
+    if (window.__orvynOverlay && e.button === 0) {{
       swallowNextClick = true;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1149,30 +1151,45 @@ fn inject_script_ex(
   }}
 
   // --- жесты правой кнопкой мыши ---
-  var gx = 0, gy = 0, gdown = false, gmoved = false;
+  var gx = 0, gy = 0, gdown = false, gmoved = false, gmenu = false;
   document.addEventListener("mousedown", function(e) {{
     if (window.__orvynGestures === false || e.button !== 2) return;
-    gx = e.clientX; gy = e.clientY; gdown = true; gmoved = false;
+    gx = e.clientX; gy = e.clientY; gdown = true; gmoved = false; gmenu = false;
   }}, true);
   document.addEventListener("mousemove", function(e) {{
-    if (window.__orvynGestures === false || !gdown) return;
+    if (!gdown) return;
+    // Кнопку могли отпустить вне окна: тогда mouseup не придёт и жест
+    // сработал бы на следующем обычном ПКМ. Состояние сбрасываем по маске.
+    if ((e.buttons & 2) === 0) {{ gdown = false; gmoved = false; return; }}
+    if (window.__orvynGestures === false) return;
     if (Math.abs(e.clientX - gx) > 28 || Math.abs(e.clientY - gy) > 28) gmoved = true;
   }}, true);
   document.addEventListener("contextmenu", function(e) {{
+    // ПКМ не порождает click: если флаг остался от левого клика,
+    // снимаем его здесь, иначе следующий клик по странице пропадёт.
+    if (swallowNextClick) {{ swallowNextClick = false; window.__orvynOverlay = false; }}
+    // Меню после выполненного жеста не показываем: иначе оно всплывает
+    // поверх страницы сразу после навигации назад/вперёд.
+    if (gmenu) {{ gmenu = false; e.preventDefault(); e.stopImmediatePropagation(); return; }}
     if (window.__orvynGestures === false) return;
     if (gmoved) {{ e.preventDefault(); e.stopImmediatePropagation(); }}
   }}, true);
   document.addEventListener("mouseup", function(e) {{
-    if (window.__orvynGestures === false || e.button !== 2 || !gdown) return;
+    if (e.button !== 2 || !gdown) return;
     gdown = false;
-    if (!gmoved) {{ gmoved = false; return; }}
+    if (window.__orvynGestures === false || !gmoved) {{ gmoved = false; return; }}
     var dx = e.clientX - gx, dy = e.clientY - gy;
     var action = "";
     if (Math.abs(dx) > Math.abs(dy)) action = dx < 0 ? "back" : "forward";
     else action = dy < 0 ? "top" : "bottom";
     gmoved = false;
+    gmenu = true;
+    // contextmenu приходит сразу после mouseup; страховка на случай,
+    // если браузер его не пришлёт.
+    setTimeout(function() {{ gmenu = false; }}, 500);
     try {{ window.ipc.postMessage(JSON.stringify({{ rb: "gesture", action: action }})); }} catch (err) {{}}
   }}, true);
+  window.addEventListener("blur", function() {{ gdown = false; gmoved = false; }}, true);
 
   // --- полноэкранный элемент (видео YouTube и т.п.): убираем хром-бар,
   // чтобы не было чёрных рамок, как в других браузерах ---

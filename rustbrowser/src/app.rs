@@ -67,9 +67,9 @@ const TOOLBAR_H: f64 = 54.0;
 // Chrome 158: таб-стрип 40 + тулбар 46 (замерено по окну 1x).
 const TABBAR_CHROME_H: f64 = 40.0;
 const TOOLBAR_CHROME_H: f64 = 46.0;
-// Firefox: 42 + 50.
-const TABBAR_FIREFOX_H: f64 = 42.0;
-const TOOLBAR_FIREFOX_H: f64 = 50.0;
+// Firefox 161: таб-стрип 40 + тулбар 44 (замерено по окну 1x).
+const TABBAR_FIREFOX_H: f64 = 40.0;
+const TOOLBAR_FIREFOX_H: f64 = 44.0;
 // Apple: компактная полоса вкладок и тулбар с воздухом.
 const TABBAR_APPLE_H: f64 = 40.0;
 const TOOLBAR_APPLE_H: f64 = 48.0;
@@ -266,7 +266,7 @@ fn browser_args(s: &storage::Settings) -> String {
          --disable-crash-reporter --disable-domain-reliability --no-first-run \
          --no-default-browser-check --noerrdialogs --no-pings --metrics-recording-only \
          --disk-cache-size=67108864 --media-cache-size=33554432 \
-         --js-flags=--max-old-space-size=128 --autoplay-policy=no-user-gesture-required \
+         --autoplay-policy=no-user-gesture-required \
          --enable-features=DnsOverHttps,NetworkService,Http3Client,PreferIPv6OverIPv4 \
          --dns-prefetch-enable --enable-features=NetworkService,NetworkServiceInProcess \
          --renderer-process-limit=4 --process-per-site",
@@ -1132,8 +1132,9 @@ fn newtab_base_for(s: &storage::Settings) -> ((u8, u8, u8, u8), &'static str) {
     let (hex, rgb) = match (style, theme) {
         ("chrome", "light") if wall_none => ("#f8f9fa", (0xf8, 0xf9, 0xfa)),
         ("chrome", _) if wall_none => ("#202124", (0x20, 0x21, 0x24)),
-        ("firefox", "light") if wall_none => ("#f9f9fb", (0xf9, 0xf9, 0xfb)),
-        ("firefox", _) if wall_none => ("#15141b", (0x15, 0x14, 0x1b)),
+        ("firefox", "amoled") if wall_none => ("#000000", (0x00, 0x00, 0x00)),
+        ("firefox", "light") if wall_none => ("#f7f5fb", (0xf7, 0xf5, 0xfb)),
+        ("firefox", _) if wall_none => ("#201b2b", (0x20, 0x1b, 0x2b)),
         (_, "amoled") => ("#000000", (0x00, 0x00, 0x00)),
         ("apple", "light") if wall_none => ("#f5f5f7", (0xf5, 0xf5, 0xf7)),
         ("apple", _) if wall_none => ("#1c1c1e", (0x1c, 0x1c, 0x1e)),
