@@ -406,15 +406,23 @@ impl App {
             }
             UserEvent::BadSite { id, url, reason } => {
                 let light = self.store.settings.light();
-                self.bad_override = Some(id);
+                let mut shown = false;
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     t.url = url.clone();
                     t.title = "Опасный сайт".to_string();
                     t.kind = TabKind::Web;
                     t.loading = false;
                     if let Some(wv) = t.webview.as_ref() {
-                        let _ = wv.load_html(&security::warning_page(&url, reason.as_deref(), light));
+                        shown = wv
+                            .load_html(&security::warning_page(&url, reason.as_deref(), light))
+                            .is_ok();
                     }
+                }
+                // Разрешение выдаём только после того, как страница
+                // предупреждения действительно загружена. Иначе при сбое
+                // load_html флаг остался бы у прежней страницы.
+                if shown {
+                    self.bad_override = Some(id);
                 }
                 self.panel = None;
                 self.layout();
