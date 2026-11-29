@@ -54,7 +54,10 @@ function Wait-Window($p, [int]$timeoutMs = 30000) {
     $p.Refresh()
     if ($p.HasExited) { throw "process exited: $($p.ExitCode)" }
     if ($p.MainWindowHandle -ne [IntPtr]::Zero) { return $sw.ElapsedMilliseconds }
-    Start-Sleep -Milliseconds 50
+    # Chrome's window can belong to a child process, not the launcher PID.
+    $win = Get-Tree $p.Id | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+    if ($win) { return $sw.ElapsedMilliseconds }
+    Start-Sleep -Milliseconds 200
   }
   return -1
 }
@@ -179,8 +182,9 @@ function Test-Firefox {
       Memory10TabsMB=$ten.MemoryMB; Handles10Tabs=$ten.Handles
     }
   } finally {
-    Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $firefox } | ForEach-Object { taskkill /PID $_.Id /T /F 2>$null | Out-Null }
-    Start-Sleep -Milliseconds 800
+    # Only this isolated profile's process tree; never the user's Firefox.
+    if (-not $p.HasExited) { taskkill /PID $p.Id /T /F 2>$null | Out-Null }
+    Start-Sleep -Milliseconds 1200
     Remove-Item $profile -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
