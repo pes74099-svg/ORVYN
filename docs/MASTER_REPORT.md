@@ -52,7 +52,7 @@
 
 Подтверждено, что уже есть: panic hook с backtrace, `ProcessFailed` с перезагрузкой renderer, отложенное уничтожение WebView для защиты от ctfmon Fail Fast.
 
-Проверка: `cargo check` — успешно; `check-ui-js` — OK. GUI-проверки и поиск 0xC0000409 в журнале/WER отложены: за 7 дней в Application log записей `0xC0000409` нет, а рабочая игра RDR2 не позволяет перехватывать фокус.
+Проверка: `cargo check` — успешно; `cargo test` — 84 passed, 0 failed, 1 ignored; `check-ui-js` — OK. GUI-проверки и поиск 0xC0000409 в журнале/WER отложены: за 7 дней в Application log записей `0xC0000409` нет, а рабочая игра RDR2 не позволяет перехватывать фокус.
 
 ## GitHub
 
