@@ -4,6 +4,7 @@ target/
 
 # Готовый бинарник установщика (собирается из rustbrowser)
 rustbrowser-setup/browser.exe
+qa/
 
 # Локальные релизы и резервные копии профиля
 releases/
