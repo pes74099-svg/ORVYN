@@ -1,83 +1,110 @@
-# ORVYN extended flash-test: detect foreign-color frames (black/white/other)
-# on ORVYN window client area via PrintWindow (GDI).
-# Limitation: WebView2 content is DWM-composited and does not appear via PrintWindow
-# (WebView2 area is always black). Test covers chrome bar, panels and empty areas.
+# ORVYN flash-test v2: whole-window capture (WebView2 included) + foreign-color frames.
+# Detects full black/white flashes and black/white flashes in the top chrome strip.
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/flash-test.ps1 -Seconds 5
+#   ... -ExpectedHex "#202124" -OutDir D:\build\qa\flash
 param(
-  [int]$Seconds = 3,
+  [int]$Seconds = 5,
   [int]$MaxFps = 0,
-  [string]$TitlePart = "ORVYN",
-  [string]$ExpectedHex = "#202124"
+  [string]$ProcessName = "ORVYN",
+  [string]$ExpectedHex = "",
+  [string]$OutDir = "",
+  [int]$Width = 1280,
+  [int]$Height = 800
 )
-
+$ErrorActionPreference = "Stop"
+$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy")
+$runningGames = Get-Process -Name $games -ErrorAction SilentlyContinue
+if ($runningGames) { Write-Warning "game process running; flash-test paused to avoid disturbing it"; exit 2 }
+Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-public class Cap {
-  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hDC, uint nFlags);
-  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rc);
-  public struct RECT { public int Left, Top, Right, Bottom; }
-  public static System.Drawing.Bitmap Capture(IntPtr hWnd) {
-    GetClientRect(hWnd, out var rc);
-    int w = rc.Right - rc.Left, h = rc.Bottom - rc.Top;
-    if (w <= 0 || h <= 0) return null;
-    var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-    using (var g = Graphics.FromImage(bmp)) { var hdc = g.GetHdc(); try { PrintWindow(hWnd, hdc, 2); } finally { g.ReleaseHdc(hdc); } }
+public class FlashCap {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool alt);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT value, int size);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+
+  public static RECT Bounds(IntPtr h) {
+    RECT r;
+    if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) == 0 && r.Right > r.Left && r.Bottom > r.Top) return r;
+    GetWindowRect(h, out r); return r;
+  }
+  public static void Prepare(IntPtr h, int w, int hgt) {
+    ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, 0, 0, w, hgt, 0x0002 | 0x0004);
+    SwitchToThisWindow(h, true); SetForegroundWindow(h); System.Threading.Thread.Sleep(180);
+  }
+  public static Bitmap Grab(IntPtr h) {
+    RECT r = Bounds(h); int w = Math.Max(1, r.Right-r.Left), hgt = Math.Max(1, r.Bottom-r.Top);
+    var bmp = new Bitmap(w, hgt, PixelFormat.Format32bppArgb);
+    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(w, hgt), CopyPixelOperation.SourceCopy);
     return bmp;
   }
-}
-"@
-
-function Get-OrvynHwnd {
-  $p = Get-Process -Name "ORVYN" -ErrorAction SilentlyContinue
-  if (-not $p) { return $null }
-  if ($p.MainWindowHandle -eq [IntPtr]::Zero) { return $null }
-  return $p.MainWindowHandle
-}
-
-$hwnd = Get-OrvynHwnd
-if (-not $hwnd) { Write-Warning "ORVYN not found"; exit 1 }
-
-$er=[convert]::ToByte($ExpectedHex.Substring(1,2),16)
-$eg=[convert]::ToByte($ExpectedHex.Substring(3,2),16)
-$eb=[convert]::ToByte($ExpectedHex.Substring(5,2),16)
-$minInt = if ($MaxFps -gt 0) { 1000.0/$MaxFps } else { 0 }
-$end=[DateTime]::Now.AddSeconds($Seconds)
-$frame=0;$foreign=0;$black=0;$white=0;$base=0;$firstFullMs=$null
-$t0=[Diagnostics.Stopwatch]::StartNew()
-while ([DateTime]::Now -lt $end) {
-  $t1=[Diagnostics.Stopwatch]::GetTimestamp()
-  $bmp=[Cap]::Capture($hwnd)
-  if ($bmp) {
-    $frame++
-    $w=$bmp.Width;$h=$bmp.Height
-    $nonBase=$false;$isBlack=$true;$isWhite=$true;$hasBase=$false
-    $sx=[math]::Max(1,[int]($w/8));$sy=[math]::Max(1,[int]($h/8))
-    for($y=0;$y -lt $h;$y+=$sy) { for($x=0;$x -lt $w;$x+=$sx) {
-      $c=$bmp.GetPixel($x,$y)
-      if($c.R -ne 0 -or $c.G -ne 0 -or $c.B -ne 0){$isBlack=$false}
-      if($c.R -ne 255 -or $c.G -ne 255 -or $c.B -ne 255){$isWhite=$false}
-      if($c.R -ge $er-18 -and $c.R -le $er+18 -and $c.G -ge $eg-18 -and $c.G -le $eg+18 -and $c.B -ge $eb-18 -and $c.B -le $eb+18){$hasBase=$true}else{$nonBase=$true}
-    }}
-    $bmp.Dispose()
-    if($nonBase){$foreign++}
-    if($isBlack){$black++}
-    if($isWhite){$white++}
-    if($hasBase -and -not $nonBase){$base++}
-    if($firstFullMs -eq $null -and $hasBase -and -not $nonBase){$firstFullMs=$t0.Elapsed.TotalMilliseconds}
+  // returns: black%, white%, topBlack%, topWhite%, expectedBase% (top strip)
+  public static double[] Analyze(Bitmap bmp, int er, int eg, int eb, bool hasExpected) {
+    int w = bmp.Width, h = bmp.Height, step = 4, topH = Math.Min(h, 120);
+    var data = bmp.LockBits(new Rectangle(0,0,w,h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+    byte[] buf = new byte[Math.Abs(data.Stride) * h]; Marshal.Copy(data.Scan0, buf, 0, buf.Length); bmp.UnlockBits(data);
+    long all=0, black=0, white=0, top=0, tblack=0, twhite=0, basec=0;
+    for (int y=0; y<h; y+=step) {
+      int row = y * Math.Abs(data.Stride);
+      for (int x=0; x<w; x+=step) {
+        int i = row + x*4; byte b=buf[i], g=buf[i+1], r=buf[i+2];
+        bool bl = r<8 && g<8 && b<8, wh = r>247 && g>247 && b>247;
+        all++; if (bl) black++; if (wh) white++;
+        if (y < topH) {
+          top++; if (bl) tblack++; if (wh) twhite++;
+          if (hasExpected && Math.Abs(r-er)<=20 && Math.Abs(g-eg)<=20 && Math.Abs(b-eb)<=20) basec++;
+        }
+      }
+    }
+    return new double[] { 100.0*black/all, 100.0*white/all, 100.0*tblack/top, 100.0*twhite/top, top>0 ? 100.0*basec/top : 0 };
   }
-  if($minInt -gt 0){
+}
+"@ -ReferencedAssemblies System.Drawing
+
+$p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+if (-not $p) { Write-Warning "ORVYN not found"; exit 1 }
+$hwnd = $p.MainWindowHandle
+[FlashCap]::Prepare($hwnd, $Width, $Height)
+if ($OutDir) { New-Item -ItemType Directory -Force $OutDir | Out-Null }
+
+$hasExpected = $ExpectedHex -match '^#[0-9a-fA-F]{6}$'
+$er=0;$eg=0;$eb=0
+if ($hasExpected) { $er=[convert]::ToByte($ExpectedHex.Substring(1,2),16); $eg=[convert]::ToByte($ExpectedHex.Substring(3,2),16); $eb=[convert]::ToByte($ExpectedHex.Substring(5,2),16) }
+$minInt = if ($MaxFps -gt 0) { 1000.0/$MaxFps } else { 0 }
+$end=(Get-Date).AddSeconds($Seconds); $frame=0; $foreign=0; $fullBlack=0; $fullWhite=0; $topFlash=0; $lowBase=0
+$t0=[Diagnostics.Stopwatch]::StartNew(); $saved=0
+while ((Get-Date) -lt $end) {
+  $t1=[Diagnostics.Stopwatch]::GetTimestamp()
+  $bmp=[FlashCap]::Grab($hwnd)
+  $frame++
+  $a=[FlashCap]::Analyze($bmp, $er, $eg, $eb, $hasExpected)
+  $bad=$false
+  if ($a[0] -gt 92) { $fullBlack++; $bad=$true }
+  if ($a[1] -gt 92) { $fullWhite++; $bad=$true }
+  if ($a[2] -gt 65 -or $a[3] -gt 65) { $topFlash++; $bad=$true }
+  if ($hasExpected -and $a[4] -lt 18) { $lowBase++; $bad=$true }
+  if ($bad) {
+    $foreign++
+    if ($OutDir -and $saved -lt 12) { $bmp.Save((Join-Path $OutDir ("foreign-{0:D3}.png" -f $saved)), [Drawing.Imaging.ImageFormat]::Png); $saved++ }
+  }
+  $bmp.Dispose()
+  if ($minInt -gt 0) {
     $el=([Diagnostics.Stopwatch]::GetTimestamp()-$t1)*1000/[Diagnostics.Stopwatch]::Frequency
-    $r=$minInt-$el
-    if($r -gt 0){Start-Sleep -Milliseconds $r}
+    $r=$minInt-$el; if ($r -gt 0) { Start-Sleep -Milliseconds $r }
   }
 }
 $t0.Stop()
 Write-Output "Captures: $frame"
-Write-Output "Foreign-color frames: $foreign"
-Write-Output "Black frames: $black  White frames: $white  Base-only: $base"
-if($firstFullMs){Write-Output "Time to first full frame (ms): $firstFullMs"}
 Write-Output "Effective FPS: $([math]::Round($frame/$t0.Elapsed.TotalSeconds,1))"
-if($foreign -eq 0){Write-Output "RESULT: OK - no foreign-color frames"}else{Write-Output "RESULT: FAIL - $foreign foreign-color frame(s)"}
+Write-Output "Foreign frames: $foreign  (full-black: $fullBlack, full-white: $fullWhite, top-flash: $topFlash, low-base: $lowBase)"
+if ($hasExpected) { Write-Output "Expected top color: $ExpectedHex" }
+if ($foreign -eq 0) { Write-Output "RESULT: OK - no foreign-color frames" } else { Write-Output "RESULT: FAIL - $foreign foreign-color frame(s)" }
 exit $foreign
