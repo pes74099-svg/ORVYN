@@ -18,10 +18,10 @@ use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tao::dpi::{LogicalPosition, LogicalSize};
@@ -6953,11 +6953,46 @@ pub fn run(profile_id: &str) {
     app.auto_warp_if_due();
     app.startup_ms = started.elapsed().as_millis() as u64;
 
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    // Watchdog только пишет в журнал: сам цикл не перезапускаем и окна не
+    // трогаем. Проверка раз в 5 с, поэтому в покое почти не расходует ЦП.
+    let heartbeat = Arc::new(AtomicU64::new(now_ms()));
+    let watchdog_stop = Arc::new(AtomicBool::new(false));
+    {
+        let hb = heartbeat.clone();
+        let stop = watchdog_stop.clone();
+        let _ = std::thread::Builder::new()
+            .name("orvyn-watchdog".to_string())
+            .spawn(move || {
+                let mut last_alert = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_secs(5));
+                    let now = now_ms();
+                    let last = hb.load(Ordering::Relaxed);
+                    let silent = now.saturating_sub(last);
+                    if silent > 15_000 && now.saturating_sub(last_alert) > 30_000 {
+                        last_alert = now;
+                        crate::logging::warn(&format!(
+                            "watchdog: цикл событий не отвечал {} с",
+                            silent / 1000
+                        ));
+                    }
+                }
+            });
+    }
+
     // Паника внутри цикла событий раньше уходила через tao/wry в Windows
     // и завершала процесс fail fast (0xc0000409). Теперь ловим её, пишем в лог
     // и продолжаем работу; после третьей подряд — сохраняем сессию и выходим штатно.
     let mut panic_count = 0u32;
     event_loop.run(move |event, _target, control_flow| {
+        heartbeat.store(now_ms(), Ordering::Relaxed);
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(1000));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             match event {
@@ -7013,7 +7048,10 @@ pub fn run(profile_id: &str) {
                         app.layout();
                     }
                 }
-                Event::LoopDestroyed => storage::end_run(),
+                Event::LoopDestroyed => {
+                    watchdog_stop.store(true, Ordering::Relaxed);
+                    storage::end_run();
+                }
                 _ => {}
             }
         }));
