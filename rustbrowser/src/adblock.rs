@@ -707,6 +707,22 @@ fn inject_script_ex(
   if (window.__rbInjected) return;
   window.__rbInjected = true;
   var PW_SECRET = "{pw_secret}";
+  // Захватываем мост до кода страницы: страница не должна подменить
+  // JSON.stringify/postMessage и подсмотреть секрет или подделать действие.
+  var orvynStringify = JSON.stringify;
+  var orvynIpc = (function() {{
+    try {{
+      var fn = window.ipc && window.ipc.postMessage;
+      return fn ? fn.bind(window.ipc) : null;
+    }} catch (e) {{ return null; }}
+  }})();
+  function orvynPost(obj) {{
+    try {{
+      var text = orvynStringify(obj);
+      if (orvynIpc) orvynIpc(text);
+      else window.ipc.postMessage(text);
+    }} catch (e) {{}}
+  }}
 
   var HOSTS = {hosts};
   var SELECTORS = {selectors}.join(",");
@@ -1239,17 +1255,19 @@ fn inject_script_ex(
 
   // --- горячие клавиши ---
   document.addEventListener("keydown", function(e) {{
+    // Синтетический keydown из кода страницы не должен управлять браузером.
+    if (!e.isTrusted) return;
     var k = e.key ? e.key.toLowerCase() : "";
     // Escape закрывает панель/подсказки ORVYN, но не отбирает клавишу у страницы.
     if (k === "escape") {{
       if (e.shiftKey) {{
         e.preventDefault();
         e.stopPropagation();
-        try {{ window.ipc.postMessage(JSON.stringify({{ rb: "key", combo: "shift+escape" }})); }} catch (err) {{}}
+        orvynPost({{ rb: "key", combo: "shift+escape", secret: PW_SECRET }});
         return;
       }}
       if (window.__orvynOverlay) {{
-        try {{ window.ipc.postMessage(JSON.stringify({{ rb: "escape" }})); }} catch (err) {{}}
+        orvynPost({{ rb: "escape", secret: PW_SECRET }});
       }}
       return;
     }}
@@ -1266,7 +1284,7 @@ fn inject_script_ex(
     if (known.indexOf(combo) >= 0) {{
       e.preventDefault();
       e.stopPropagation();
-      try {{ window.ipc.postMessage(JSON.stringify({{ rb: "key", combo: combo }})); }} catch (err) {{}}
+      orvynPost({{ rb: "key", combo: combo, secret: PW_SECRET }});
     }}
   }}, true);
 
@@ -1526,5 +1544,16 @@ mod tests {
         assert!(r.ad_fields.iter().any(|f| f == "adPlacements"));
         assert!(r.ad_fields.iter().any(|f| f == "playerAds"));
         assert!(r.ad_renderers.iter().any(|f| f == "adSlotRenderer"));
+    }
+
+    #[test]
+    fn hotkeys_need_bridge_secret_and_trusted_events() {
+        let js = inject_script(&settings(), &[]);
+        assert!(js.contains("if (!e.isTrusted) return;"));
+        assert!(js.contains("orvynStringify = JSON.stringify"));
+        assert!(js.contains("orvynPost({ rb: \"key\""));
+        assert!(js.contains("secret: PW_SECRET"));
+        // Прямой window.ipc.postMessage из обработчика не используется.
+        assert!(!js.contains("window.ipc.postMessage(JSON.stringify({ rb: \"key\""));
     }
 }

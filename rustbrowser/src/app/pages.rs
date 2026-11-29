@@ -40,6 +40,15 @@ impl App {
         {
             return;
         }
+        // Горячие клавиши и Escape приходят от внедрённого скрипта с секретом
+        // моста. Страница не знает секрет и не может напрямую попросить
+        // браузер закрыть вкладку, открыть DevTools или заполнить пароль.
+        if matches!(kind, "key" | "escape")
+            && v["secret"].as_str() != Some(crate::adblock::bridge_secret())
+        {
+            crate::logging::warn("page IPC: key/escape без секрета моста отклонены");
+            return;
+        }
         match kind {
             "gm" => {
                 self.on_gm_message(id, &v);
