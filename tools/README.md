@@ -54,3 +54,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\orbit\tools\package-relea
 - `check-ui-js.js` — проверить синтаксис JS внутри `ui.html` без запуска браузера.
 - `diag-panel.js` — показать цели CDP, найти интерфейс и открыть настройки.
 - `pages-text.js` — вывести адрес, заголовок и начало текста каждой вкладки. Помогает понять, что реально загрузилось.
+
+## QA мастер-плана (Phase 0)
+
+- `quality-diff.ps1 -Mode all` — 40 эталонных снимков всего окна, сравнение с базой, порог 0.5%. Изолированный профиль `qa-master`, CDP 9333.
+- `flash-test.ps1 -Seconds 5` — вспышки чёрного/белого во всём окне и в верхней полосе, effective FPS.
+- `perf-suite.ps1` — запуск, память по дереву процессов, ЦП в покое, дескрипторы, FPS, 10 вкладок; Chrome и Firefox на временных профилях.
+- `chaos.ps1 -Minutes 120` — случайные клики/клавиши/IPC, проверка отклика, лог `D:\build\qa\chaos.jsonl`.
+- `leak-check.ps1 -Cycles 100` — 100 циклов new/navigate/close, рост памяти и дескрипторов.
+- `capture-window.ps1` — снимок окна ORVYN; отказывается снимать чужое/полноэкранное окно и не работает при запущенной игре.
+- `lib/cdp.js`, `lib/orvyn-test.ps1` — общие помощники для новых скриптов.
