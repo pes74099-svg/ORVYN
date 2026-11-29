@@ -5256,6 +5256,23 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// Перед выходом снимаем фокус и откладываем уничтожение всех WebView:
+    /// ctfmon.exe/TSF должен успеть отпустить text store, иначе Windows
+    /// показывает Fail Fast (0xC0000409).
+    fn begin_shutdown(&mut self) {
+        self.save_session();
+        let webviews: Vec<WebView> = self
+            .tabs
+            .iter_mut()
+            .filter_map(|t| t.webview.take())
+            .collect();
+        for wv in webviews {
+            self.retire_webview(wv);
+        }
+        let _ = self.chrome.focus_parent();
+        let _ = self.chrome.evaluate_script(DEFOCUS_JS);
+    }
+
     /// Снимает фокус и откладывает уничтожение WebView: ctfmon.exe/TSF
     /// должен успеть отпустить text store, иначе возможен Fail Fast.
     fn retire_webview(&mut self, wv: WebView) {
@@ -7000,19 +7017,27 @@ pub fn run(profile_id: &str) {
     // и завершала процесс fail fast (0xc0000409). Теперь ловим её, пишем в лог
     // и продолжаем работу; после третьей подряд — сохраняем сессию и выходим штатно.
     let mut panic_count = 0u32;
+    let mut exit_at: Option<Instant> = None;
     event_loop.run(move |event, _target, control_flow| {
         heartbeat.store(now_ms(), Ordering::Relaxed);
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(1000));
+        if let Some(at) = exit_at {
+            if Instant::now() >= at {
+                storage::end_run();
+                crate::logging::info("штатный выход по закрытию окна");
+                *control_flow = ControlFlow::Exit;
+                return;
+            }
+            *control_flow = ControlFlow::WaitUntil(at);
+        }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             match event {
                 Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                     if app.should_warn_close() {
                         app.show_close_warning();
-                    } else {
-                        app.save_session();
-                        storage::end_run();
-                        crate::logging::info("штатный выход по закрытию окна");
-                        *control_flow = ControlFlow::Exit;
+                    } else if exit_at.is_none() {
+                        app.begin_shutdown();
+                        exit_at = Some(Instant::now() + Duration::from_millis(700));
                     }
                 }
                 Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
