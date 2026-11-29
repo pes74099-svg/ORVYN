@@ -7822,9 +7822,14 @@
       usHidePrompt();
     } else if (act === "prompt-install") {
       if (usPrompt && usPrompt.token) {
+        const token = usPrompt.token;
         el.disabled = true;
         el.textContent = "Устанавливаю…";
-        ipc({ cmd: "userscriptsCatalog", act: "install", token: usPrompt.token });
+        // Сразу убираем диалог: иначе перерисовка панели возвращает кнопку
+        // «Установить» и повторные клики запускают скачивание снова и снова.
+        usPrompt = null;
+        usHidePrompt();
+        ipc({ cmd: "userscriptsCatalog", act: "install", token });
       }
     }
   }, true);
