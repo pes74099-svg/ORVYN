@@ -5,27 +5,41 @@
 
 use super::*;
 
+/// Страница может засыпать IPC предупреждениями: пишем в журнал не чаще
+/// одного раза в 2 секунды, чтобы не раздувать лог и не грузить диск.
+fn warn_ipc(message: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now.saturating_sub(LAST.load(Ordering::Relaxed)) >= 2000 {
+        LAST.store(now, Ordering::Relaxed);
+        crate::logging::warn(message);
+    }
+}
+
 impl App {
     pub(super) fn on_page(&mut self, id: usize, raw: &str) {
         let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
         let kind = v["rb"].as_str().unwrap_or("");
-        // Привилегированные сообщения принимаем только от внутренних страниц
-        // orvyn://. Иначе любая веб-страница могла бы переписать быстрые сайты,
-        // открыть панель паролей или запустить поиск от имени браузера.
-        let tab_url = self
+        // Привилегированные сообщения принимаем только от внутренних страниц.
+        // tab.url не подходит: about:blank не обновляет его, и обычная вкладка
+        // выглядит как orvyn://newtab. Флаг выставляется в момент загрузки.
+        let internal = self
             .tabs
             .iter()
             .find(|t| t.id == id)
-            .map(|t| t.url.as_str())
-            .unwrap_or("");
-        let internal = tab_url.starts_with("orvyn://");
+            .map(|t| t.internal_page)
+            .unwrap_or(false);
         if !internal
             && matches!(
                 kind,
                 "shortcuts" | "shortcutsReset" | "panel" | "search" | "ready"
             )
         {
-            crate::logging::warn("page IPC: привилегированное сообщение от веб-страницы отклонено");
+            warn_ipc("page IPC: привилегированное сообщение от веб-страницы отклонено");
             return;
         }
         // Действия, которые может инициировать только пользователь активной
@@ -50,13 +64,13 @@ impl App {
             "key" | "escape" | "pointer" | "gesture" | "fullscreen"
         ) && !secret_ok
         {
-            crate::logging::warn("page IPC: действие без секрета моста отклонено");
+            warn_ipc("page IPC: действие без секрета моста отклонено");
             return;
         }
         // newtab.html — внутренняя страница, ей секрет не нужен; веб-странице
         // для ссылки target=_blank он обязателен.
         if kind == "newtab" && !internal && !secret_ok {
-            crate::logging::warn("page IPC: newtab без секрета моста отклонён");
+            warn_ipc("page IPC: newtab без секрета моста отклонён");
             return;
         }
         match kind {
@@ -123,8 +137,11 @@ impl App {
                 }
                 if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
                     if let Some(h) = security::host_of(&tab.url) {
-                        let n = self.blocked_site.entry(h).or_insert(0);
-                        *n = n.saturating_add(1);
+                        if let Some(n) = self.blocked_site.get_mut(&h) {
+                            *n = n.saturating_add(1);
+                        } else if self.blocked_site.len() < 4096 {
+                            self.blocked_site.insert(h, 1);
+                        }
                     }
                 }
                 if self.last_blocked.elapsed().as_millis() > 250 {
@@ -295,7 +312,7 @@ impl App {
                 // Разрешение опасного сайта принимаем только от той вкладки,
                 // которой Rust сам показал страницу предупреждения.
                 if self.bad_override != Some(id) {
-                    crate::logging::warn("page IPC: allowbad без страницы предупреждения отклонён");
+                    warn_ipc("page IPC: allowbad без страницы предупреждения отклонён");
                     return;
                 }
                 self.bad_override = None;
