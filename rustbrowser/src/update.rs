@@ -99,5 +99,8 @@ mod tests {
         assert!(!is_newer("1.0.0", "0.9.9"));
         assert!(is_newer("1.0.0", "1.0.1-beta"));
         assert!(!is_newer("1.0.1", "1.0.1-beta"));
+        // Наш pre-release не должен выглядеть обновлением для 1.1.0.
+        assert!(!is_newer("1.1.0", "v1.1.0-build.20261129"));
+        assert!(!is_newer("1.1.0", "1.1.0+build.20261129"));
     }
 }
