@@ -59,6 +59,9 @@ async function cmd(payload) {
 
 async function shot(name) {
   const file = path.join(OUT, name + ".png");
+  // ctfmon Fail Fast может всплыть в любой момент и перекрыть окно ORVYN.
+  execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+    path.join(__dirname, "close-failfast.ps1")], { stdio: "ignore" });
   execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
     path.join(__dirname, "capture-window.ps1"), "-Out", path.resolve(file)], { stdio: ["ignore", "ignore", "inherit"] });
   process.stdout.write(".");
@@ -74,7 +77,8 @@ async function shot(name) {
   const presets = ["firefox", "apple"];
 
   await cmd({ cmd: "themePreset", id: "chrome" });
-  await sleep(500);
+  // Даем newtab-анимации (сезонный бейдж) стабилизироваться до первого кадра.
+  await sleep(2000);
 
   for (const theme of themes) {
     await cmd({ cmd: "set", key: "theme", value: theme });

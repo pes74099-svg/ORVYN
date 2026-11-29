@@ -10,6 +10,7 @@ param(
   [double]$MaxDiffPercent = 0.5
 )
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\lib\orvyn-test.ps1"
 # Safety: GUI capture steals foreground for a moment; never do it while a game is running.
 $games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy")
 $runningGames = Get-Process -Name $games -ErrorAction SilentlyContinue
@@ -33,7 +34,7 @@ function Start-TestOrvyn {
   # Remove only previous QA instances (same isolated profile).
   Get-CimInstance Win32_Process -Filter "Name='orvyn.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match "--profile\s+qa-master" } |
-    ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null }
+    ForEach-Object { Close-OrvynGracefully (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) }
   New-Item -ItemType Directory -Force $appdata, $localappdata | Out-Null
   # Deterministic screenshots: no crash marker / recovery banner from a previous QA kill.
   Remove-Item (Join-Path $appdata "Orvyn") -Recurse -Force -ErrorAction SilentlyContinue
@@ -62,12 +63,17 @@ function Start-TestOrvyn {
 }
 
 function Stop-TestOrvyn($p) {
-  if ($p -and -not $p.HasExited) { taskkill /PID $p.Id /T /F 2>$null | Out-Null }
+  Close-OrvynGracefully $p
   Start-Sleep -Milliseconds 800
+  Close-FailFastDialogs
 }
 
 function Invoke-Capture([string]$out) {
+  Close-FailFastDialogs
   $p = Start-TestOrvyn
+  Start-Sleep -Seconds 1
+  # ctfmon Fail Fast может всплыть уже после старта WebView2 и перекрыть снимок.
+  Close-FailFastDialogs
   try {
     $env:ORVYN_CDP_PORT = "$Port"
     node (Join-Path $root "tools\quality-capture.js") $out

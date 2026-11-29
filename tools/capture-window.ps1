@@ -9,6 +9,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\lib\orvyn-test.ps1"
+Close-FailFastDialogs
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
@@ -90,6 +92,7 @@ if ($fg -ne $hwnd -and ($fgName -notin $allowed -or [OrvynCapture]::IsFullscreen
   throw "refusing to capture: foreground is '$fgName' (not ORVYN); GUI QA must not disturb other apps"
 }
 
+Close-FailFastDialogs
 [OrvynCapture]::Capture($hwnd, $Out, $Width, $Height)
 $fg2 = [OrvynCapture]::GetForegroundWindow()
 if ($fg2 -ne $hwnd) { Remove-Item $Out -Force -ErrorAction SilentlyContinue; throw "ORVYN did not become foreground; refused to save a foreign window" }

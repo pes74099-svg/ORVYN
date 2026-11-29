@@ -1,6 +1,48 @@
 # Shared isolated ORVYN test-instance helpers.
 $ErrorActionPreference = "Stop"
 
+if (-not ("OrvynQA.OrvynQaWin32" -as [type])) {
+  Add-Type -Name OrvynQaWin32 -Namespace OrvynQA -MemberDefinition @"
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll")]
+public static extern bool SetForegroundWindow(IntPtr hWnd);
+"@
+}
+
+function Close-OrvynGracefully($p) {
+  if (-not $p -or $p.HasExited) { return }
+  try {
+    $p.Refresh()
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+      [void][OrvynQA.OrvynQaWin32]::SendMessage($p.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      $p.WaitForExit(5000) | Out-Null
+    }
+  } catch {}
+  if (-not $p.HasExited) { taskkill /PID $p.Id /T /F 2>$null | Out-Null }
+}
+
+function Close-FailFastDialogs {
+  # ctfmon.exe Fail Fast окна перекрывают capture. Закрываем только их:
+  # WM_CLOSE, при необходимости Enter на самой диалоговой кнопке OK.
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $dialogs = @(Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowTitle -match 'Fail Fast|Исключение Fail Fast' })
+  foreach ($proc in $dialogs) {
+    $h = $proc.MainWindowHandle
+    try { [void][OrvynQA.OrvynQaWin32]::SendMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } catch {}
+    Start-Sleep -Milliseconds 200
+    $still = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
+    if ($still -and $still.MainWindowHandle -eq $h) {
+      try {
+        [void][OrvynQA.OrvynQaWin32]::SetForegroundWindow($h)
+        Start-Sleep -Milliseconds 100
+        [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      } catch {}
+    }
+  }
+}
+
 function Start-OrvynTest {
   param([string]$Exe, [string]$Profile, [int]$Port, [string]$AppData, [string]$LocalAppData)
   if (-not (Test-Path $Exe)) { throw "missing $Exe" }
@@ -8,7 +50,7 @@ function Start-OrvynTest {
   if (-not (Test-Path $loader)) { Copy-Item "C:\orbit\rustbrowser-setup\WebView2Loader.dll" $loader -Force }
   Get-CimInstance Win32_Process -Filter "Name='orvyn.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match "--profile\s+$([regex]::Escape($Profile))" } |
-    ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null }
+    ForEach-Object { Close-OrvynGracefully (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) }
   New-Item -ItemType Directory -Force $AppData, $LocalAppData | Out-Null
   # Clean isolated profile: a stale recovery banner or panel state from a
   # previous killed run would make the first click toggle instead of open.
@@ -22,8 +64,9 @@ function Start-OrvynTest {
 }
 
 function Stop-OrvynTest($p) {
-  if ($p -and -not $p.HasExited) { taskkill /PID $p.Id /T /F 2>$null | Out-Null }
+  Close-OrvynGracefully $p
   Start-Sleep -Milliseconds 700
+  Close-FailFastDialogs
 }
 
 function Wait-OrvynCdp([int]$Port, [int]$TimeoutMs = 45000) {
