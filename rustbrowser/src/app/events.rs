@@ -610,7 +610,9 @@ impl App {
                                 d.state = "progress".to_string();
                             }
                         }
-                        if done && (state == "completed" || state == "canceled") {
+                        // «interrupted» тоже терминальное состояние: без этого
+                        // COM-операция навсегда оставалась бы в карте OPS.
+                        if done {
                             downloads::forget(id);
                         }
                         if persisted {
