@@ -41,6 +41,7 @@ fn main() {
     }
     let mut profile_id = storage::DEFAULT_PROFILE_ID.to_string();
     let mut guest = false;
+    let mut invalid_profile = false;
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--profile" && i + 1 < args.len() {
@@ -59,6 +60,12 @@ fn main() {
         guest = true;
         profile_id = storage::GUEST_PROFILE_ID.to_string();
     }
+    // ID профиля становится именем папки. Разрешаем только slug, иначе
+    // `--profile ..\..\путь` увёл бы store/сессию/БД за пределы профилей.
+    if !guest && !storage::valid_profile_slug(&profile_id) {
+        invalid_profile = true;
+        profile_id = storage::DEFAULT_PROFILE_ID.to_string();
+    }
     let primary = instance::acquire_with_profile(&profile_id);
     if primary && guest {
         // Временная папка гостя должна существовать до logging::init и App::new:
@@ -68,6 +75,11 @@ fn main() {
         storage::cleanup_stale_guest_dirs();
     }
     logging::init(primary);
+    if invalid_profile {
+        logging::warn(
+            "--profile: недопустимый id (разрешены буквы, цифры, _ и -), открыт профиль по умолчанию",
+        );
+    }
     if !primary {
         if !instance::focus_existing_with_profile(&profile_id) {
             instance::notify_running_with_profile(&profile_id);

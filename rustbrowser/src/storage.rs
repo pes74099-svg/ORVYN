@@ -1837,10 +1837,19 @@ pub fn profile_dir(profile_id: &str) -> PathBuf {
         return std::env::temp_dir().join("orvyn-guest-unknown");
     }
     if profile_id == DEFAULT_PROFILE_ID {
-        base_dir()
-    } else {
-        base_dir().join("profiles").join(profile_id)
+        return base_dir();
     }
+    // Последняя линия защиты от `..` и разделителей: main отбрасывает такие
+    // id, но profile_dir вызывается и из внутренних путей (сессия, БД, сейф).
+    // Без проверки `--profile ..\..\чужой_путь` уводил данные за пределы
+    // %APPDATA%\Orvyn\profiles.
+    if !valid_profile_slug(profile_id) {
+        crate::logging::warn(&format!(
+            "недопустимый id профиля {profile_id:?}: данные остаются в profiles/_invalid"
+        ));
+        return base_dir().join("profiles").join("_invalid");
+    }
+    base_dir().join("profiles").join(profile_id)
 }
 
 /// Путь к store.json профиля.
@@ -2956,5 +2965,36 @@ mod tests {
         assert!(loaded.history.is_empty());
         assert!(loaded.bookmarks.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profile_slug_rejects_path_traversal() {
+        assert!(valid_profile_slug("default"));
+        assert!(valid_profile_slug("work_1"));
+        assert!(valid_profile_slug("test-profile"));
+        for bad in [
+            "",
+            "..",
+            "../evil",
+            "..\\evil",
+            "a/b",
+            "a\\b",
+            "a b",
+            "профиль",
+            "a.b",
+        ] {
+            assert!(!valid_profile_slug(bad), "принят недопустимый id {bad:?}");
+        }
+        assert!(!valid_profile_slug(&"a".repeat(61)));
+    }
+
+    #[test]
+    fn invalid_profile_dir_stays_inside_profiles() {
+        let root = base_dir().join("profiles");
+        for bad in ["..", "../evil", "..\\..\\evil", "a/b", "a\\b"] {
+            let dir = profile_dir(bad);
+            assert_eq!(dir, root.join("_invalid"), "id {bad:?} ушёл из profiles");
+            assert!(!dir.to_string_lossy().contains(".."));
+        }
     }
 }

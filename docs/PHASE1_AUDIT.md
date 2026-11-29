@@ -19,11 +19,12 @@
 | 12 | 0xC0000409 | — | в Application log за 14 дней нет записей ORVYN/WebView2/ctfmon; WER-архив пуст; в коде уже есть `pending_destroy` против ctfmon и `ProcessFailed` | `app.rs` |
 | 13 | Панели: повторный клик, Escape, клик вне, клип по rect | — | код выглядит корректно (`panel` toggle, Escape, mousedown outside, `panelRect`); 20 циклов не прогнаны | `chrome.rs`, `ui.html` |
 | 14 | Восстановление сессии | — | панель появляется после `taskkill` (ожидаемо); ложные срабатывания при чистом выходе не проверены | `app.rs`, `storage.rs` |
+| 15 | `--profile` принимал `..\..\путь`, а `profile_dir` склеивал id с путём без проверки | средний: store/сессия/БД/сейф могли уйти за пределы `%APPDATA%\Orvyn\profiles` | исправлено: `main` отбрасывает недопустимый id, `profile_dir` страхует и уводит в `profiles/_invalid`; добавлены тесты | `main.rs`, `storage.rs` |
 
 ## Проверки
 
 - `cargo check` — успешно.
-- `cargo test` — 84 passed, 0 failed, 1 ignored.
+- `cargo test` — 84 passed, 0 failed, 1 ignored (до правки профилей; новые тесты профилей ещё не прогнаны — ждут закрытия игры).
 - `node tools/check-ui-js.js` — OK.
 - `cargo build --release` — старая сборка 15:19; после правок Phase 1 нужна пересборка (запустится после выхода RDR2).
 - Хаос 2 ч, 20 панелей, пентест IPC, WER/0xC0000409 — не прогнаны (GUI/игра).
