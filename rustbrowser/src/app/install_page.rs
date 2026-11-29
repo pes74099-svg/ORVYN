@@ -43,6 +43,7 @@ impl App {
             t.title = "Установка скрипта".to_string();
             t.loading = true;
             t.kind = TabKind::Web;
+            t.internal_page = true;
             if let Some(wv) = t.webview.as_ref() {
                 let _ = wv.load_html(&userscripts_install::loading_page(&token, &url, light));
             }
@@ -141,6 +142,7 @@ impl App {
             t.loading = false;
             t.title = title;
             t.url = "orvyn://userscript".to_string();
+            t.internal_page = true;
             if let Some(wv) = t.webview.as_ref() {
                 let _ = wv.load_html(&html);
             }
@@ -165,7 +167,11 @@ impl App {
             .tabs
             .iter()
             .find(|t| t.id == id)
-            .map(|t| t.url.starts_with("orvyn://userscript") || t.url == p.url)
+            .map(|t| {
+                t.internal_page
+                    || t.url.starts_with("orvyn://userscript")
+                    || t.url == p.url
+            })
             .unwrap_or(false);
         if !internal {
             return;
@@ -188,6 +194,7 @@ impl App {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     t.loading = true;
                     t.title = "Установка скрипта".to_string();
+                    t.internal_page = true;
                     if let Some(wv) = t.webview.as_ref() {
                         let _ = wv.load_html(&userscripts_install::loading_page(
                             token, &url, light,
@@ -221,6 +228,7 @@ impl App {
                             t.loading = false;
                             t.title = "Скрипт установлен".to_string();
                             t.url = "orvyn://userscript-installed".to_string();
+                            t.internal_page = true;
                             if let Some(wv) = t.webview.as_ref() {
                                 let _ = wv.load_html(&html);
                             }
@@ -236,6 +244,7 @@ impl App {
                         };
                         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                             t.loading = false;
+                            t.internal_page = true;
                             if let Some(wv) = t.webview.as_ref() {
                                 let _ = wv.load_html(&html);
                             }

@@ -547,6 +547,10 @@ struct Tab {
     loading: bool,
     zoom: f64,
     kind: TabKind,
+    /// Признак внутренней страницы ORVYN, выставленный в момент загрузки.
+    /// `url` ненадёжен: `about:blank` в Loaded игнорируется и у вкладки
+    /// остаётся `orvyn://newtab`, хотя внутри — обычная веб-страница.
+    internal_page: bool,
     proxied: bool,
     pinned: bool,
     incognito: bool,
@@ -2044,6 +2048,7 @@ impl App {
         let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
         let auto_music = raw_url.as_deref().map(music::is_music_url).unwrap_or(false);
         let initial_url = raw_url.clone().unwrap_or_else(|| "orvyn://newtab".to_string());
+        let internal_page = target.is_none() || initial_url.starts_with("orvyn://");
         if !activate && self.store.settings.lazy_tabs && !auto_music && !incognito {
             let pos = if pinned {
                 self.tabs
@@ -2065,6 +2070,7 @@ impl App {
                     loading: false,
                     zoom: 1.0,
                     kind: TabKind::Web,
+                    internal_page: target.is_none(),
                     proxied: false,
                     pinned,
                     incognito: false,
@@ -2176,6 +2182,7 @@ impl App {
             loading: true,
             zoom: 1.0,
             kind: TabKind::Web,
+            internal_page,
             proxied,
             pinned,
             incognito,
@@ -3621,6 +3628,7 @@ impl App {
                         loading: false,
                         zoom: 1.0,
                         kind: TabKind::Web,
+                        internal_page: s.url.is_empty() || s.url.starts_with("orvyn://"),
                         proxied: false,
                         pinned: s.pinned,
                         incognito: false,
@@ -4671,6 +4679,7 @@ impl App {
             }
             let id = self.next_id;
             self.next_id += 1;
+            let internal_page = s.url.starts_with("orvyn://");
             let pos = if s.pinned {
                 self.tabs
                     .iter()
@@ -4691,6 +4700,7 @@ impl App {
                     loading: false,
                     zoom: 1.0,
                     kind: TabKind::Web,
+                    internal_page,
                     proxied: false,
                     pinned: s.pinned,
                     incognito: false,
@@ -4842,6 +4852,7 @@ impl App {
                 if let Some(t) = self.tabs.get_mut(self.active) {
                     t.kind = TabKind::Web;
                     t.loading = true;
+                    t.internal_page = newtab.is_some() || url.starts_with("orvyn://");
                     if let Some(wv) = t.webview.as_ref() {
                         if let Some(html) = newtab {
                             t.url = url;
@@ -4886,6 +4897,7 @@ impl App {
                 t.url = url.clone();
                 t.title = format!("Поиск: {q}");
                 t.loading = true;
+                t.internal_page = false;
                 if let Some(wv) = t.webview.as_ref() {
                     let _ = wv.load_url(&url);
                 }
@@ -4902,6 +4914,7 @@ impl App {
             t.url = url.clone();
             t.title = format!("Поиск: {q}");
             t.loading = true;
+            t.internal_page = true;
             if let Some(wv) = t.webview.as_ref() {
                 let _ = wv.load_html(&search::loading_page(q));
             }

@@ -29,6 +29,16 @@ impl App {
                     if url.starts_with("http") {
                         t.kind = TabKind::Web;
                     }
+                    // about:blank не меняет url вкладки, поэтому internal_page
+                    // выставляем здесь явно, а не по tab.url.
+                    if url.starts_with("orvyn://") {
+                        t.internal_page = true;
+                    } else if url.starts_with("http://")
+                        || url.starts_with("https://")
+                        || url.starts_with("file://")
+                    {
+                        t.internal_page = false;
+                    }
                     t.loading = !done;
                     if !done {
                         t.heap_mb = 0.0;
@@ -412,6 +422,7 @@ impl App {
                     t.title = "Опасный сайт".to_string();
                     t.kind = TabKind::Web;
                     t.loading = false;
+                    t.internal_page = true;
                     if let Some(wv) = t.webview.as_ref() {
                         shown = wv
                             .load_html(&security::warning_page(&url, reason.as_deref(), light))
@@ -476,6 +487,7 @@ impl App {
                     if t.kind != TabKind::Search(q) {
                         return;
                     }
+                    t.internal_page = true;
                     if let Some(wv) = t.webview.as_ref() {
                         let _ = wv.load_html(&html);
                     }
