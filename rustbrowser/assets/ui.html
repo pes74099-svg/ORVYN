@@ -154,9 +154,13 @@
   .profilebtn { display: grid; place-items: center; }
   .extbtn { display: none; position: relative; }
   body.style-chrome .extbtn { display: grid; place-items: center; }
-  .extbadge { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px;
-    border-radius: 999px; background: var(--accent); color: var(--accent-fg, #051018);
-    font-size: 8.5px; font-weight: 800; line-height: 13px; text-align: center; display: none; pointer-events: none; }
+  /* Бейдж должен выходить за край круглой кнопки — как в Chrome. Обычные
+     кнопки имеют contain:paint, который срезает его по границе circles. */
+  .extbtn { contain: none; }
+  .extbadge { position: absolute; top: -2px; right: -2px; min-width: 15px; height: 15px; padding: 0 3px;
+    border-radius: 999px; background: var(--accent); color: var(--accent-fg, #fff);
+    font-size: 9px; font-weight: 700; line-height: 15px; text-align: center; display: none;
+    pointer-events: none; z-index: 2; box-shadow: 0 0 0 2px var(--chrome-bar, var(--surface)); }
   .extbadge.on { display: block; }
   .profilebtn .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
                         color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 3px color-mix(in srgb, #000 25%, transparent); }
@@ -585,13 +589,16 @@
      на краях. Нативные thin-скроллбары в WebView2 сглаживаются хуже. */
   #panel::-webkit-scrollbar,
   .setmain::-webkit-scrollbar,
-  .setnav::-webkit-scrollbar { width: 10px; height: 10px; }
+  .setnav::-webkit-scrollbar,
+  .usscroll::-webkit-scrollbar { width: 10px; height: 10px; }
   #panel::-webkit-scrollbar-track,
   .setmain::-webkit-scrollbar-track,
-  .setnav::-webkit-scrollbar-track { background: transparent; }
+  .setnav::-webkit-scrollbar-track,
+  .usscroll::-webkit-scrollbar-track { background: transparent; }
   #panel::-webkit-scrollbar-thumb,
   .setmain::-webkit-scrollbar-thumb,
-  .setnav::-webkit-scrollbar-thumb {
+  .setnav::-webkit-scrollbar-thumb,
+  .usscroll::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--text) 17%, transparent);
     border-radius: 999px;
     border: 3px solid transparent;
@@ -600,7 +607,8 @@
   }
   #panel::-webkit-scrollbar-thumb:hover,
   .setmain::-webkit-scrollbar-thumb:hover,
-  .setnav::-webkit-scrollbar-thumb:hover {
+  .setnav::-webkit-scrollbar-thumb:hover,
+  .usscroll::-webkit-scrollbar-thumb:hover {
     background: color-mix(in srgb, var(--text) 30%, transparent);
     border: 3px solid transparent;
     background-clip: padding-box;
@@ -725,6 +733,10 @@
   .item .body { flex: 1 1 auto; min-width: 0; }
   .item .l1 { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item .l2 { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Крестики удаления профилей видны всегда: hover в WebView2 часто не
+     срабатывает, из-за чего удалить профиль было невозможно. */
+  .profrow .del { opacity: .8; }
+  .profrow .del.armed { opacity: 1; color: var(--danger); background: color-mix(in srgb, var(--danger) 22%, transparent); }
   .item .del { opacity: 0; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
                color: var(--muted); flex: 0 0 auto; }
   .item:hover .del { opacity: .8; }
@@ -853,7 +865,12 @@
   .pstat.ok { color: var(--ok); }
   .pstat.bad { color: var(--danger); }
   /* ---------- каталог userscripts в панели расширений ---------- */
-  #panel.extwide { width: min(464px, calc(100vw - 20px)); }
+  /* Каталог userscripts: шире обычной панели и с собственной прокруткой
+     списка, чтобы шапка, вкладки и поиск не уезжали при листании. */
+  #panel.extwide { width: min(820px, calc(100vw - 24px)); display: flex; flex-direction: column; overflow: hidden; }
+  #panel.extwide > * { flex: 0 0 auto; }
+  #panel.extwide #usbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #panel.extwide .usscroll { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
   .ushero { display: flex; gap: 10px; align-items: flex-start; padding: 2px 10px 10px; }
   .ushero .usic { width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto;
     display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 12%, var(--surface2));
@@ -1607,13 +1624,19 @@
   body[data-ui-preset="chrome"] #menu svg { width: 19px; height: 19px; }
   /* Кнопка расширений в Chrome-пресете: значок пазла занимает меньше
      площади viewBox, поэтому рисуем его чуть крупнее остальных кнопок. */
-  body[data-ui-preset="chrome"] #extbtn svg { width: 17px; height: 17px; }
+  /* Иконки в стиле Firefox: чуть крупнее, без размытия и без обрезки. */
+  body[data-ui-preset="chrome"] .btn svg,
+  body[data-ui-preset="chrome"] #extbtn svg {
+    width: 20px; height: 20px; shape-rendering: geometricPrecision;
+    -webkit-font-smoothing: antialiased;
+  }
+  body[data-ui-preset="chrome"] #profilebtn .avatar svg { width: 20px; height: 20px; }
   body[data-ui-preset="chrome"] #downloads .dlicon,
   body[data-ui-preset="chrome"] #downloads .dlring { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 28px; height: 28px; }
   body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
   body[data-ui-preset="chrome"] .profilebtn .avatar { width: 24px; height: 24px; font-size: 11px; }
-  body[data-ui-preset="chrome"] .extbadge { min-width: 12px; height: 12px; line-height: 12px; font-size: 8px; }
+  body[data-ui-preset="chrome"] .extbadge { min-width: 15px; height: 15px; line-height: 15px; font-size: 9px; top: -2px; right: -2px; }
 
   body[data-ui-preset="chrome"] #omni {
     height: 34px; margin: 0 9px; padding: 0 4px 0 10px; border-radius: 9999px;
@@ -2064,12 +2087,12 @@
     forward: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M5 5H19L12 12L19 19H5"/></svg>',
     reload: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M23 4v3a10 10 0 0 1-3.36 7.32l-1.58 1.58A8 8 0 1 0 15.2 7.8l1.58-1.58A10 10 0 0 1 23 4"/></svg>',
     home: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
-    menu: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>',
+    menu: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
     bookmarks: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
-    downloads: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+    downloads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 17.5v2A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>',
     profile: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/></svg>',
     settings: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
-    extensions: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><rect x="6" y="6" width="12" height="12" rx="2" ry="2"/><rect x="10" y="16" width="4" height="6" rx="1" ry="1"/></svg>',
+    extensions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4V3a2 2 0 1 1 4 0v1h3a2 2 0 0 1 2 2v3h1a2 2 0 1 1 0 4h-1v3a2 2 0 0 1-2 2h-3v-1a2 2 0 1 0-4 0v1H7a2 2 0 0 1-2-2v-3H4a2 2 0 1 1 0-4h1V6a2 2 0 0 1 2-2h3z"/></svg>',
     media: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
     close: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     search: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
@@ -4493,8 +4516,8 @@
     h += '<div class="usmeta" id="usmeta">' + usMetaHTML() + '</div>';
     h += '<div class="uschips">' + tags.map(([id, name]) =>
       '<button class="uschip' + (q.toLowerCase() === id ? " on" : "") + '" data-usc="tag" data-tag="' + id + '">' + name + '</button>').join("") + '</div>';
-    h += '<div class="uslist" id="uslist">' + usListHTML() + '</div>';
-    h += '<div class="usmore" id="usmore">' + usMoreHTML() + '</div>';
+    h += '<div class="usscroll"><div class="uslist" id="uslist">' + usListHTML() + '</div>' +
+      '<div class="usmore" id="usmore">' + usMoreHTML() + '</div></div>';
     return h;
   }
   function bindUsControls() {
@@ -4519,7 +4542,10 @@
   function renderUsBody() {
     const body = $("usbody");
     if (!body) return;
+    const keepScroll = (body.querySelector(".usscroll") || {}).scrollTop || 0;
     body.innerHTML = usBodyHTML();
+    const scroller = body.querySelector(".usscroll");
+    if (scroller) scroller.scrollTop = keepScroll;
     bindUsControls();
     document.querySelectorAll("[data-ustab]").forEach((b) => {
       b.classList.toggle("on", b.getAttribute("data-ustab") === usTab);
@@ -6543,21 +6569,40 @@
         openProfileDlg("edit", id, pr ? pr.name : id, pr ? pr.color : storageProfileColor(id));
       };
     });
+    const showStatus = (msg) => {
+      let box = p.querySelector(".pstat");
+      if (!box) { box = document.createElement("div"); p.prepend(box); }
+      box.className = "pstat bad";
+      box.textContent = msg;
+    };
     p.querySelectorAll("[data-del]").forEach((el) => {
       el.onclick = (e) => {
         e.stopPropagation();
         const id = el.getAttribute("data-del");
-        if (id === "default") { alert("Профиль по умолчанию удалить нельзя."); return; }
-        if (id === st.profileId) { alert("Нельзя удалить текущий профиль. Откройте другой профиль и удалите этот из его меню."); return; }
+        if (id === "default") { showStatus("Профиль по умолчанию удалить нельзя."); return; }
+        if (id === st.profileId) { showStatus("Нельзя удалить текущий профиль. Откройте другой профиль и удалите этот из его меню."); return; }
         const pr = st.profiles.find((x) => x.id === id);
         if (pr && pr.running) {
-          alert("Профиль открыт в другом окне. Закройте его и повторите.");
+          showStatus("Профиль открыт в другом окне. Закройте его и повторите.");
           return;
         }
-        const nm = pr ? pr.name : id;
-        if (confirm("Удалить профиль «" + nm + "\" безвозвратно?\n\nИстория, закладки, куки, настройки и сессия этого профиля будут потеряны.")) {
-          ipc({ cmd: "deleteProfile", id });
+        // В WebView2 нативные alert/confirm часто не показываются — поэтому
+        // подтверждение делаем сами: первый клик вооружает кнопку, второй удаляет.
+        if (!el.classList.contains("armed")) {
+          document.querySelectorAll("[data-del].armed").forEach((x) => {
+            x.classList.remove("armed"); x.textContent = "✕"; x.title = "Удалить";
+          });
+          el.classList.add("armed");
+          el.textContent = "?";
+          el.title = "Нажми ещё раз, чтобы удалить профиль «" + (pr ? pr.name : id) + "»";
+          clearTimeout(el._armTimer);
+          el._armTimer = setTimeout(() => {
+            el.classList.remove("armed"); el.textContent = "✕"; el.title = "Удалить";
+          }, 4000);
+          return;
         }
+        clearTimeout(el._armTimer);
+        ipc({ cmd: "deleteProfile", id });
       };
     });
     p.querySelectorAll("[data-tabdup]").forEach((el) => {
