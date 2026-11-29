@@ -63,4 +63,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\orbit\tools\package-relea
 - `chaos.ps1 -Minutes 120` — случайные клики/клавиши/IPC, проверка отклика, лог `D:\build\qa\chaos.jsonl`.
 - `leak-check.ps1 -Cycles 100` — 100 циклов new/navigate/close, рост памяти и дескрипторов.
 - `capture-window.ps1` — снимок окна ORVYN; отказывается снимать чужое/полноэкранное окно и не работает при запущенной игре.
+- `panel-test.ps1` — 20 циклов открытия/закрытия каждой панели, повторный клик, Escape, клик вне; изолированный профиль `qa-panels`.
 - `lib/cdp.js`, `lib/orvyn-test.ps1` — общие помощники для новых скриптов.
