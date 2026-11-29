@@ -842,7 +842,7 @@
     color: #e8eaed; font-size: 13px; gap: 6px; padding: 16px 0 0; justify-content: flex-start; transform: none;
     transition: background .15s var(--ease-out), color .15s var(--ease-out);
   }
-  body.style-chrome .tile:hover { background: rgba(255,255,255,.06); border: 0; transform: none; box-shadow: none; color: #e8eaed; }
+  body.style-chrome .tile:hover { background: rgba(255,255,255,.08); border: 0; transform: none; box-shadow: none; color: #e8eaed; }
   body.style-chrome.light .tile { color: #202124; }
   body.style-chrome.light .tile:hover { background: #f1f3f4; color: #202124; }
   body.style-chrome .tile .tile-link { gap: 6px; justify-content: flex-start; padding-top: 0; }
@@ -2014,7 +2014,8 @@
         '<button class="tile-menu" type="button" data-menu="' + i + '" title="Действия" aria-label="Действия">' + dots + '</button>' +
       '</div>'
     ).join("");
-    if (chrome) {
+    // В Chrome плитка «Добавить ярлык» исчезает при 10 ярлыках.
+    if (chrome && items.length < MAX) {
       h += '<div class="tile add" id="tileAdd">' +
         '<button class="tile-link" type="button" id="tileAddBtn" title="Добавить ярлык">' +
           '<span class="logo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>' +
