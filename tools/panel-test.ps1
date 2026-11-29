@@ -6,7 +6,7 @@ param(
   [int]$Cycles = 20
 )
 $ErrorActionPreference = "Stop"
-$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy")
+$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy","HalfSwordUE5-Win64-Shipping")
 if (Get-Process -Name $games -ErrorAction SilentlyContinue) { throw "game running; panel test paused" }
 . "$PSScriptRoot\lib\orvyn-test.ps1"
 $qa = "D:\build\qa"

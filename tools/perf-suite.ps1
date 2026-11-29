@@ -7,6 +7,8 @@ param(
   [int]$IdleSeconds = 5
 )
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\lib\orvyn-test.ps1"
+Assert-NoGame "perf-suite"
 $root = "C:\orbit"
 $qa = "D:\build\qa"
 $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"

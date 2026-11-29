@@ -13,7 +13,7 @@ param(
   [int]$Height = 800
 )
 $ErrorActionPreference = "Stop"
-$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy")
+$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy","HalfSwordUE5-Win64-Shipping")
 $runningGames = Get-Process -Name $games -ErrorAction SilentlyContinue
 if ($runningGames) { Write-Warning "game process running; flash-test paused to avoid disturbing it"; exit 2 }
 Add-Type -AssemblyName System.Drawing

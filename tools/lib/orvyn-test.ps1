@@ -10,6 +10,18 @@ public static extern bool SetForegroundWindow(IntPtr hWnd);
 "@
 }
 
+function Assert-NoGame([string]$what = "GUI test") {
+  $games = @(
+    "RDR2", "GTA5", "Cyberpunk2077", "witcher3", "eldenring", "Starfield",
+    "bg3", "HogwartsLegacy", "HalfSwordUE5-Win64-Shipping"
+  )
+  $running = @(Get-Process -Name $games -ErrorAction SilentlyContinue)
+  if ($running.Count -gt 0) {
+    $names = ($running | Select-Object -ExpandProperty ProcessName -Unique) -join ", "
+    throw "game running ($names): $what paused so the game is not disturbed"
+  }
+}
+
 function Close-OrvynGracefully($p) {
   if (-not $p -or $p.HasExited) { return }
   try {

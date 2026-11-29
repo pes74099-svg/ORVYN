@@ -8,6 +8,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\orvyn-test.ps1"
+Assert-NoGame "chaos"
 $qa = "D:\build\qa"
 $log = Join-Path $qa "chaos.jsonl"
 $p = Start-OrvynTest -Exe $Exe -Profile "qa-chaos" -Port $Port -AppData (Join-Path $qa "chaos-appdata") -LocalAppData (Join-Path $qa "chaos-localappdata")

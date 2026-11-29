@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\orvyn-test.ps1"
 # Safety: GUI capture steals foreground for a moment; never do it while a game is running.
-$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy")
+$games = @("RDR2","GTA5","Cyberpunk2077","witcher3","eldenring","Starfield","bg3","HogwartsLegacy","HalfSwordUE5-Win64-Shipping")
 $runningGames = Get-Process -Name $games -ErrorAction SilentlyContinue
 if ($runningGames) {
   throw "game process running ($(($runningGames | Select-Object -ExpandProperty ProcessName -Unique) -join ', ')); GUI QA paused so the game is not disturbed"

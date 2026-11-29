@@ -8,6 +8,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\orvyn-test.ps1"
+Assert-NoGame "leak-check"
 $qa = "D:\build\qa"
 $p = Start-OrvynTest -Exe $Exe -Profile "qa-leak" -Port $Port -AppData (Join-Path $qa "leak-appdata") -LocalAppData (Join-Path $qa "leak-localappdata")
 try {
