@@ -46,7 +46,7 @@
 - Дополнительно закрыто: `--profile ..\..\путь` больше не уводит данные из `%APPDATA%\Orvyn\profiles`; URL на странице предупреждения экранируется внутри `<script>`; `blocked_domains` ограничен 4096 записями; `key`/`escape`/`pointer`/`gesture`/`fullscreen`/`newtab` требуют секрет моста и `isTrusted`.
 - Подтверждено наличие: panic hook с backtrace, `ProcessFailed` с перезагрузкой renderer, отложенное уничтожение WebView (`pending_destroy`) как защита от ctfmon Fail Fast.
 - `cargo check` после правок — успешно (только старые dead-code warnings).
-- `cargo test` — 84 passed, 0 failed, 1 ignored до последних правок; новые тесты профилей, warning-страницы и моста hotkey ещё не прогнаны (ждут закрытия игры).
+- `cargo test` — 88 passed, 0 failed, 1 ignored (29.11, все правки Phase 1 включены).
 - Не проверено из-за игры: панели (20 циклов), recovery-панель, 0xC0000409 по журналу (за 7 дней записей нет), WER-архив, CSP, 2-часовой chaos.
 
 ## Блокеры
