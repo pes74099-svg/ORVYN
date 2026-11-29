@@ -40,13 +40,23 @@ impl App {
         {
             return;
         }
-        // Горячие клавиши и Escape приходят от внедрённого скрипта с секретом
-        // моста. Страница не знает секрет и не может напрямую попросить
-        // браузер закрыть вкладку, открыть DevTools или заполнить пароль.
-        if matches!(kind, "key" | "escape")
-            && v["secret"].as_str() != Some(crate::adblock::bridge_secret())
+        // Действия пользователя (клавиши, Escape, жест, fullscreen, ссылка
+        // target=_blank) приходят от внедрённого скрипта с секретом моста.
+        // Страница не знает секрет и не может напрямую попросить браузер
+        // закрыть вкладку, открыть DevTools, заполнить пароль или открыть окно.
+        let secret_ok = v["secret"].as_str() == Some(crate::adblock::bridge_secret());
+        if matches!(
+            kind,
+            "key" | "escape" | "pointer" | "gesture" | "fullscreen"
+        ) && !secret_ok
         {
-            crate::logging::warn("page IPC: key/escape без секрета моста отклонены");
+            crate::logging::warn("page IPC: действие без секрета моста отклонено");
+            return;
+        }
+        // newtab.html — внутренняя страница, ей секрет не нужен; веб-странице
+        // для ссылки target=_blank он обязателен.
+        if kind == "newtab" && !internal && !secret_ok {
+            crate::logging::warn("page IPC: newtab без секрета моста отклонён");
             return;
         }
         match kind {

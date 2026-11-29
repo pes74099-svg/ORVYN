@@ -741,6 +741,7 @@ fn inject_script_ex(
   // ссылке/рекламе под ней — отсюда «перекинуло на about:blank».
   var swallowNextClick = false;
   document.addEventListener("pointerdown", function(e) {{
+    if (!e.isTrusted) return;
     // ПКМ не проглатываем: у него нет click-события, и флаг «съел бы»
     // следующий обычный клик. Оверлей всё равно закроется через rb:"pointer".
     if (window.__orvynOverlay && e.button === 0) {{
@@ -750,7 +751,7 @@ fn inject_script_ex(
     }}
     // Любой клик по странице забирает фокус у хром-слоя: Rust снимет
     // синюю обводку с омнибокса, чтобы она не висела поверх сайта.
-    try {{ window.ipc.postMessage(JSON.stringify({{ rb: "pointer" }})); }} catch (err) {{}}
+    orvynPost({{ rb: "pointer", secret: PW_SECRET }});
   }}, true);
   document.addEventListener("mousedown", function(e) {{
     if (!swallowNextClick) return;
@@ -1191,6 +1192,7 @@ fn inject_script_ex(
     if (gmoved) {{ e.preventDefault(); e.stopImmediatePropagation(); }}
   }}, true);
   document.addEventListener("mouseup", function(e) {{
+    if (!e.isTrusted) return;
     if (e.button !== 2 || !gdown) return;
     gdown = false;
     if (window.__orvynGestures === false || !gmoved) {{ gmoved = false; return; }}
@@ -1203,7 +1205,7 @@ fn inject_script_ex(
     // contextmenu приходит сразу после mouseup; страховка на случай,
     // если браузер его не пришлёт.
     setTimeout(function() {{ gmenu = false; }}, 500);
-    try {{ window.ipc.postMessage(JSON.stringify({{ rb: "gesture", action: action }})); }} catch (err) {{}}
+    orvynPost({{ rb: "gesture", action: action, secret: PW_SECRET }});
   }}, true);
   window.addEventListener("blur", function() {{ gdown = false; gmoved = false; }}, true);
 
@@ -1211,10 +1213,11 @@ fn inject_script_ex(
   // чтобы не было чёрных рамок, как в других браузерах ---
   try {{
     document.addEventListener("fullscreenchange", function(e) {{
+      if (!e.isTrusted) return;
       var on = !!document.fullscreenElement;
       if (window.__orvynVideoFullscreen !== on) {{
         window.__orvynVideoFullscreen = on;
-        try {{ window.ipc.postMessage(JSON.stringify({{ rb: "fullscreen", on: on }})); }} catch (err) {{}}
+        orvynPost({{ rb: "fullscreen", on: on, secret: PW_SECRET }});
       }}
     }}, true);
   }} catch (e) {{}}
@@ -1290,12 +1293,13 @@ fn inject_script_ex(
 
   // --- ссылки с target=_blank открываем как вкладки ---
   document.addEventListener("click", function(e) {{
+    if (!e.isTrusted) return;
     var a = e.target && e.target.closest ? e.target.closest("a") : null;
     if (!a) return;
     var href = a.getAttribute("href");
     if (a.target === "_blank" && href && href.indexOf("javascript:") !== 0) {{
       e.preventDefault();
-      try {{ window.ipc.postMessage(JSON.stringify({{ rb: "newtab", url: a.href }})); }} catch (err) {{}}
+      orvynPost({{ rb: "newtab", url: a.href, secret: PW_SECRET }});
     }}
   }}, true);
 }})();
@@ -1552,8 +1556,12 @@ mod tests {
         assert!(js.contains("if (!e.isTrusted) return;"));
         assert!(js.contains("orvynStringify = JSON.stringify"));
         assert!(js.contains("orvynPost({ rb: \"key\""));
+        assert!(js.contains("orvynPost({ rb: \"pointer\""));
+        assert!(js.contains("orvynPost({ rb: \"gesture\""));
+        assert!(js.contains("orvynPost({ rb: \"fullscreen\""));
         assert!(js.contains("secret: PW_SECRET"));
-        // Прямой window.ipc.postMessage из обработчика не используется.
+        // Прямой window.ipc.postMessage из обработчиков действий не используется.
         assert!(!js.contains("window.ipc.postMessage(JSON.stringify({ rb: \"key\""));
+        assert!(!js.contains("window.ipc.postMessage(JSON.stringify({ rb: \"pointer\""));
     }
 }
