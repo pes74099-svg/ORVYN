@@ -57,6 +57,13 @@ public class OrvynCapture {
     return r;
   }
 
+  public static void Prepare(IntPtr h, int width, int height) {
+    ShowWindow(h, 9);
+    SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0002 | 0x0004);
+    SwitchToThisWindow(h, true);
+    SetForegroundWindow(h);
+    System.Threading.Thread.Sleep(180);
+  }
   public static void Capture(IntPtr h, string path, int width, int height) {
     ShowWindow(h, 9); // SW_RESTORE
     SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0002 | 0x0004); // NOMOVE | NOZORDER
@@ -93,6 +100,12 @@ if ($fg -ne $hwnd -and ($fgName -notin $allowed -or [OrvynCapture]::IsFullscreen
 }
 
 Close-FailFastDialogs
+# Foreground lock may refuse the first switch (e.g. from the agent window).
+for ($i = 0; $i -lt 5; $i++) {
+  [OrvynCapture]::Prepare($hwnd, $Width, $Height)
+  if ([OrvynCapture]::GetForegroundWindow() -eq $hwnd) { break }
+  Start-Sleep -Milliseconds 250
+}
 [OrvynCapture]::Capture($hwnd, $Out, $Width, $Height)
 $fg2 = [OrvynCapture]::GetForegroundWindow()
 if ($fg2 -ne $hwnd) { Remove-Item $Out -Force -ErrorAction SilentlyContinue; throw "ORVYN did not become foreground; refused to save a foreign window" }
