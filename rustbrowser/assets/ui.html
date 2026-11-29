@@ -1622,7 +1622,7 @@
   body[data-ui-preset="chrome"] #fwd svg,
   body[data-ui-preset="chrome"] #reload svg,
   body[data-ui-preset="chrome"] #home svg { width: 22px; height: 22px; }
-  body[data-ui-preset="chrome"] #menu svg { width: 19px; height: 19px; }
+  body[data-ui-preset="chrome"] #menu svg { width: 20px; height: 20px; }
   /* Кнопка расширений в Chrome-пресете: значок пазла занимает меньше
      площади viewBox, поэтому рисуем его чуть крупнее остальных кнопок. */
   /* Иконки в стиле Firefox: чуть крупнее, без размытия и без обрезки. */
@@ -1632,7 +1632,7 @@
     -webkit-font-smoothing: antialiased;
   }
   body[data-ui-preset="chrome"] #profilebtn .avatar svg { width: 20px; height: 20px; }
-  body[data-ui-preset="chrome"] #downloads .dlicon,
+  body[data-ui-preset="chrome"] #downloads .dlicon { width: 20px; height: 20px; }
   body[data-ui-preset="chrome"] #downloads .dlring { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 28px; height: 28px; }
   body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
@@ -1893,10 +1893,10 @@
       <span class="extbadge" id="extbadge"></span>
     </button>
     <button class="btn profilebtn" id="profilebtn" title="Профиль" data-profile-id="default" data-profile-color="#4285f4">
-      <span class="avatar">П</span>
+      <span class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span>
     </button>
     <button class="btn" id="menu" title="Меню и настройки">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
     </button>
   </div>
 
@@ -6987,8 +6987,11 @@
       const av = pb.querySelector(".avatar");
       if (av) {
         if (av.style.background !== pcolor) av.style.background = pcolor;
-        const initial = s.profileInitial || ((s.profileName || s.profileId || "?").trim().charAt(0) || "?").toUpperCase();
-        if (av.textContent !== initial) av.textContent = initial;
+        // Как в Firefox: на кнопке профиля значок человека, а не буква имени.
+        if (av.dataset.ffAvatar !== "1") {
+          av.dataset.ffAvatar = "1";
+          av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>';
+        }
         const title = (s.guest ? "Гостевой режим" : (s.profileName || "Профиль")) + " — профили (Ctrl+Shift+M)";
         if (pb.title !== title) pb.title = title;
       }
