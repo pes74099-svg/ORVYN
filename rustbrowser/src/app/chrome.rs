@@ -44,6 +44,21 @@ impl App {
                     self.duplicate_tab(id as usize);
                 }
             }
+            "reloadTab" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.reload_tab(id as usize);
+                }
+            }
+            "closeOtherTabs" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.close_other_tabs(id as usize);
+                }
+            }
+            "closeTabsRight" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.close_tabs_right(id as usize);
+                }
+            }
             "quit" => {
                 let _ = self.proxy.send_event(UserEvent::Quit);
             }
@@ -77,6 +92,54 @@ impl App {
                     self.reopen_closed();
                 }
             }
+            "restoreSession" => {
+                // Снимок после сбоя хранится отдельно: кнопка должна реально
+                // открыть вкладки, а не просто закрыть плашку.
+                let (saved, active) = if !self.recovery_session.is_empty() {
+                    (std::mem::take(&mut self.recovery_session), self.recovery_active)
+                } else {
+                    (self.store.session.clone(), self.store.session_active)
+                };
+                let n = saved.len();
+                self.panel = None;
+                if n == 0 {
+                    self.status = "Сессия пуста.".to_string();
+                    self.layout();
+                    self.refresh();
+                    return;
+                }
+                // Пустая вкладка-заглушка не должна оставаться рядом с сессией:
+                // иначе активная вкладка смещается на единицу.
+                if self.tabs.len() == 1 {
+                    let only = &self.tabs[0];
+                    let placeholder = !only.pinned
+                        && !only.incognito
+                        && (only.url.is_empty()
+                            || only.url == "orvyn://newtab"
+                            || only.url == "about:blank");
+                    if placeholder {
+                        // Заглушку убираем через тот же безопасный путь, что и
+                        // обычное закрытие: у newtab в фокусе поиск, и резкое
+                        // уничтожение WebView может уронить ctfmon.exe.
+                        let mut only = self.tabs.remove(0);
+                        if let Some(wv) = only.webview.take() {
+                            self.retire_webview(wv);
+                        }
+                        drop(only);
+                        self.active = 0;
+                    }
+                }
+                let ok = self.load_session_tabs(saved, active);
+                self.recovery_active = 0;
+                if ok {
+                    self.status = format!("Восстановлено вкладок: {n}.");
+                } else {
+                    self.new_tab(None, true);
+                    self.status = "Не удалось восстановить сессию: снимок пуст.".to_string();
+                }
+                self.layout();
+                self.refresh();
+            }
             "navigate" => {
                 let text = v["text"].as_str().unwrap_or("").to_string();
                 self.navigate(&text);
@@ -94,6 +157,138 @@ impl App {
                 self.refresh();
             }
             "reload" => self.reload_active(),
+            "tabMenu" => {
+                self.tab_menu = v["id"].as_u64().map(|x| x as usize);
+                let open = self.tab_menu.is_some();
+                if open {
+                    self.sample_stats();
+                }
+                self.layout();
+                self.refresh();
+            }
+            "tabMenuClose" => {
+                if self.tab_menu.take().is_some() {
+                    self.layout();
+                    self.refresh();
+                }
+            }
+            "discardTab" => {
+                let id = v["id"].as_u64().unwrap_or(0) as usize;
+                let idx = self.tabs.iter().position(|t| t.id == id);
+                if let Some(i) = idx {
+                    if self.discard_tab_ms(i) {
+                        self.status = "Вкладка выгружена для экономии памяти.".to_string();
+                        self.save_session();
+                    } else {
+                        self.status = format!("Нельзя выгрузить: {}.", self.ms_block_reason(i));
+                    }
+                }
+                self.tab_menu = None;
+                self.layout();
+                self.refresh();
+            }
+            "discardOthers" => {
+                let keep = v["id"].as_u64().unwrap_or(0) as usize;
+                let mut n = 0usize;
+                for i in 0..self.tabs.len() {
+                    if self.tabs[i].id != keep && self.can_discard(i) && self.discard_tab_ms(i) {
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.save_session();
+                }
+                self.status = format!("Выгружено вкладок: {n}.");
+                self.tab_menu = None;
+                self.layout();
+                self.refresh();
+            }
+            "msExceptionTab" => {
+                let id = v["id"].as_u64().unwrap_or(0) as usize;
+                if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                    let host = security::host_of(&t.url).unwrap_or_default();
+                    if let Some(h) = storage::clean_site(&host) {
+                        let list = &mut self.store.settings.ms_exceptions;
+                        if !list.contains(&h) {
+                            list.push(h.clone());
+                            list.sort();
+                            list.dedup();
+                        }
+                        storage::save(&self.store);
+                        self.status = format!("{h} всегда активен: вкладка не будет выгружаться.");
+                    }
+                }
+                self.tab_menu = None;
+                self.layout();
+                self.refresh();
+            }
+            "killTabProcess" => {
+                let id = v["id"].as_u64().unwrap_or(0) as usize;
+                let pid = self.tabs.iter().find(|t| t.id == id).map(|t| t.pid).unwrap_or(0);
+                // PID вкладки — это HWND хоста, а не рендерера. Завершать его
+                // нельзя: так можно убить сам ORVYN, а после переиспользования
+                // PID — чужой процесс (например, ctfmon.exe -> Fail Fast).
+                if pid > 0 && process_image_name(pid) == "msedgewebview2.exe" {
+                    match unsafe {
+                        windows::Win32::System::Threading::OpenProcess(
+                            windows::Win32::System::Threading::PROCESS_TERMINATE,
+                            false,
+                            pid,
+                        )
+                    } {
+                        Ok(h) => {
+                            let ok = unsafe {
+                                windows::Win32::System::Threading::TerminateProcess(h, 1)
+                            }
+                            .is_ok();
+                            let _ = unsafe { windows::Win32::Foundation::CloseHandle(h) };
+                            self.status = if ok {
+                                format!("Процесс вкладки (pid {pid}) завершён.")
+                            } else {
+                                "Не удалось завершить процесс.".to_string()
+                            };
+                        }
+                        Err(e) => self.status = format!("Не удалось открыть процесс: {e}"),
+                    }
+                } else if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                    // Безопасный путь: не трогаем чужие PID, просто перезагружаем.
+                    if let Some(wv) = t.webview.as_ref() {
+                        let _ = wv.reload();
+                        self.status = "Вкладка перезагружена.".to_string();
+                    } else {
+                        self.status = "Вкладка уже выгружена — откроется при выборе.".to_string();
+                    }
+                } else {
+                    self.status = "Вкладка не найдена.".to_string();
+                }
+                self.refresh();
+            }
+            "msApplyRec" => {
+                let rec = if (self.sys_mem.total_mb > 0.0 && self.sys_mem.total_mb < 8704.0)
+                    || self.energy_low()
+                    || self.tabs.len() >= 40
+                {
+                    "balanced"
+                } else {
+                    "balanced"
+                };
+                self.set_setting("memorySaverMode", &serde_json::Value::String(rec.to_string()));
+                self.status = "Рекомендуемый режим применён.".to_string();
+                self.refresh();
+            }
+            "msDiscardAll" => {
+                let mut n = 0usize;
+                for i in 0..self.tabs.len() {
+                    if self.can_discard(i) && self.discard_tab_ms(i) {
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.save_session();
+                }
+                self.status = format!("Выгружено вкладок: {n}.");
+                self.refresh();
+            }
             "home" => {
                 let home = self.store.settings.homepage.clone();
                 self.navigate(&home);
@@ -101,6 +296,10 @@ impl App {
             "bookmark" => self.toggle_bookmark(),
             "panel" => {
                 let name = v["name"].as_str().unwrap_or("").to_string();
+                // Любая панель перекрывает полосу вкладок: открытое меню
+                // вкладки/полосы закрываем, иначе оно висит поверх панели.
+                self.tab_menu = None;
+                let was_recovered = self.panel.as_deref() == Some("recovered");
                 self.panel = match name.as_str() {
                     "" => None,
                     other => {
@@ -111,17 +310,39 @@ impl App {
                         }
                     }
                 };
+                // Плашку закрыли (или ушли в другую панель), не восстановив:
+                // снимок больше не предлагаем и не блокируем им save_session.
+                if was_recovered && self.panel.as_deref() != Some("recovered") {
+                    self.recovery_session.clear();
+                    self.recovery_active = 0;
+                }
                 if self.panel.as_deref() == Some("monitor") {
                     self.sample_stats();
+                }
+                // Статус загрузок относится к прошлому открытию панели;
+                // не тащим старое сообщение в новый список.
+                if self.panel.as_deref() == Some("downloads") {
+                    self.status.clear();
+                }
+                if matches!(self.panel.as_deref(), Some("performance") | Some("tasks")) {
+                    self.sample_stats();
+                    self.ms_refresh_system();
                 }
                 if self.panel.as_deref() == Some("clean") {
                     self.scan_profile_size();
                 }
-                if self.panel.as_deref() == Some("passwords") {
+                if matches!(self.panel.as_deref(), Some("passwords") | Some("pwmenu")) {
                     self.vault_last_use = Instant::now();
+                    if self.vault.is_none() && !self.vault_manual_lock {
+                        let _ = self.ensure_vault("");
+                    }
                 }
                 if self.panel.as_deref() == Some("import") {
                     self.scan_import();
+                }
+                // Панель профилей: обновляем список и отметки «открыт в другом окне».
+                if self.panel.as_deref() == Some("profile") {
+                    self.refresh_profiles_cache();
                 }
                 self.layout();
                 self.refresh();
@@ -154,11 +375,47 @@ impl App {
             "syncNow" => self.sync_now(),
             "suggest" => {
                 let open = v["open"].as_bool().unwrap_or(false);
-                if self.suggesting != open {
+                let rect = if open {
+                    match (
+                        v["x"].as_f64(),
+                        v["y"].as_f64(),
+                        v["w"].as_f64(),
+                        v["h"].as_f64(),
+                    ) {
+                        (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
+                            Some((x, y, w, h))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if self.suggesting != open || self.suggest_rect != rect {
                     self.suggesting = open;
+                    self.suggest_rect = rect;
                     self.layout();
                     self.refresh();
                 }
+            }
+            "panelRect" => {
+                let open = v["open"].as_bool().unwrap_or(false);
+                self.panel_rect = if open {
+                    match (
+                        v["x"].as_f64(),
+                        v["y"].as_f64(),
+                        v["w"].as_f64(),
+                        v["h"].as_f64(),
+                    ) {
+                        (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
+                            Some((x, y, w, h))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                self.layout();
+                self.refresh();
             }
             "moveTab" => {
                 if let (Some(id), Some(index)) = (v["id"].as_u64(), v["index"].as_u64()) {
@@ -173,6 +430,23 @@ impl App {
                     self.store.bookmarks.retain(|b| b.url != url);
                     crate::db::remove_bookmark(url);
                     storage::save(&self.store);
+                }
+                self.refresh();
+            }
+            "reorderBookmark" => {
+                let from = v["from"].as_str().unwrap_or("");
+                let to = v["to"].as_str().unwrap_or("");
+                if !from.is_empty() && !to.is_empty() && from != to {
+                    let bm = &mut self.store.bookmarks;
+                    let i = bm.iter().position(|b| b.url == from);
+                    let j = bm.iter().position(|b| b.url == to);
+                    if let (Some(i), Some(j)) = (i, j) {
+                        let item = bm.remove(i);
+                        let j2 = if j > i { j - 1 } else { j };
+                        bm.insert(j2, item);
+                        crate::db::replace_bookmarks(bm.as_slice());
+                        storage::save(&self.store);
+                    }
                 }
                 self.refresh();
             }
@@ -236,6 +510,8 @@ impl App {
                 let name = v["name"].as_str().unwrap_or("").to_string();
                 let current = match name.as_str() {
                     "snow" => self.store.settings.snow,
+                    "particles" => self.store.settings.particles || self.store.settings.snow,
+                    "particlesMixed" => self.store.settings.particles_mixed,
                     "glow" => self.store.settings.glow,
                     "anim" => self.store.settings.anim,
                     "restore" => self.store.settings.restore_session,
@@ -247,6 +523,8 @@ impl App {
                     "permCam" => self.store.settings.perm_camera,
                     "permMic" => self.store.settings.perm_microphone,
                     "protection" => self.store.settings.protection_on,
+                    "youtubeBlockAds" => self.store.settings.youtube_block_ads,
+                    "adblockRulesAuto" => self.store.settings.adblock_rules_auto_update,
                     "redirectGuard" => self.store.settings.redirect_guard,
                     "dlGuard" => self.store.settings.download_guard,
                     "tabMetrics" => self.store.settings.tab_metrics,
@@ -267,10 +545,42 @@ impl App {
                     "panelLeft" => self.store.settings.panel_left,
                     "addressRow" => self.store.settings.address_row,
                     "warpAuto" => self.store.settings.warp_auto,
+                    "particlesPauseSettings" => self.store.settings.particles_pause_settings,
+                    "particlesAutoOptimize" => self.store.settings.particles_auto_optimize,
+                    "particlesNewyearPages" => self.store.settings.particles_newyear_pages,
+                    "particlesNewyearChrome" => self.store.settings.particles_newyear_chrome,
+                    "particlesFocusDim" => self.store.settings.particles_focus_dim,
+                    "particlesPauseMinimized" => self.store.settings.particles_pause_minimized,
+                    "particlesPauseBattery" => self.store.settings.particles_pause_battery,
+                    "winterAuto" => self.store.settings.winter_auto,
+                    "winterOn" => self.store.settings.winter_on,
+                    "decorSettle" => self.store.settings.decor_settle,
+                    "plowOn" => self.store.settings.plow_on,
+                    "countdownOn" => self.store.settings.countdown_on,
+                    "frostOn" => self.store.settings.frost_on,
+                    "fireworksOn" => self.store.settings.fireworks_on,
+                    "ntpSettle" => self.store.settings.ntp_settle,
+                    "ntpSearchRing" => self.store.settings.ntp_search_ring,
+                    "treeOn" => self.store.settings.tree_on,
+                    "treeSnow" => self.store.settings.tree_snow,
+                    "treeStar" => self.store.settings.tree_star,
+                    "treeGifts" => self.store.settings.tree_gifts,
+                    "treeGarland" => self.store.settings.tree_garland,
                     "aiOn" => self.store.settings.ai_on,
                     "aiSave" => self.store.settings.ai_save,
                     "mouseGestures" => self.store.settings.mouse_gestures,
                     "bookmarksBar" => self.store.settings.bookmarks_bar,
+                    "passwordSaveOffer" => self.store.settings.password_save_offer,
+                    "passwordAutofill" => self.store.settings.password_autofill,
+                    "passwordGenerator" => self.store.settings.password_generator,
+                    "passwordPrivateFill" => self.store.settings.password_private_fill,
+                    "passwordBreachCheck" => self.store.settings.password_breach_check,
+                    "passwordAutofillSingle" => self.store.settings.password_autofill_single,
+                    "passwordSubdomains" => self.store.settings.password_subdomains,
+                    "userscriptsEnabled" => self.store.settings.userscripts_enabled,
+                    "userscriptsPrivate" => self.store.settings.userscripts_private,
+                    "userscriptsCookies" => self.store.settings.userscripts_cookies,
+                    "userscriptsCatalogSleazy" => self.store.settings.userscripts_catalog_sleazy,
                     _ => return,
                 };
                 self.apply_toggle(&name, !current);
@@ -314,6 +624,188 @@ impl App {
             "groupFocus" => {
                 let name = v["name"].as_str().unwrap_or("").to_string();
                 self.focus_group(&name);
+            }
+            "groupCollapse" => {
+                let name = v["name"].as_str().unwrap_or("").to_string();
+                self.group_toggle_collapse(&name);
+            }
+            "groupNewTab" => {
+                let name = v["name"].as_str().unwrap_or("").to_string();
+                self.group_new_tab(&name);
+            }
+            "groupUngroup" => {
+                let name = v["name"].as_str().unwrap_or("").to_string();
+                self.group_ungroup(&name);
+            }
+            "groupClose" => {
+                let name = v["name"].as_str().unwrap_or("").to_string();
+                self.group_close(&name);
+            }
+            "switchProfile" | "openProfile" => {
+                let id = v["id"].as_str().unwrap_or("").to_string();
+                if !storage::valid_profile_slug(&id) { return; }
+                if id == self.profile_id {
+                    self.status = "Этот профиль уже открыт в текущем окне.".to_string();
+                    self.refresh();
+                    return;
+                }
+                let name = self
+                    .profiles_cache
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| storage::profile_display_name(&id));
+                // Chromium-стиль: другой профиль открывается отдельным окном,
+                // текущее окно и его вкладки не закрываются. Если окно уже
+                // открыто, второй экземпляр сам сфокусирует его по мьютексу.
+                if let Ok(exe) = std::env::current_exe() {
+                    match std::process::Command::new(&exe).arg("--profile").arg(&id).spawn() {
+                        Ok(_) => {
+                            // Если окно уже было открыто, второй экземпляр
+                            // сфокусирует его по мьютексу — не обещаем «новое».
+                            self.status = format!("Профиль «{name}» открыт.");
+                        }
+                        Err(e) => {
+                            self.status = format!("Не удалось открыть профиль: {e}");
+                        }
+                    }
+                }
+                self.refresh_profiles_running();
+                self.refresh();
+            }
+            "openGuest" => {
+                if self.guest {
+                    self.status = "Гостевой режим уже открыт в этом окне.".to_string();
+                } else if let Ok(exe) = std::env::current_exe() {
+                    match std::process::Command::new(&exe).arg("--guest").spawn() {
+                        Ok(_) => {
+                            self.status =
+                                "Гостевой режим открыт в новом окне. Данные удалятся после его закрытия."
+                                    .to_string();
+                        }
+                        Err(e) => {
+                            self.status = format!("Не удалось открыть гостевой режим: {e}");
+                        }
+                    }
+                }
+                self.refresh();
+            }
+            "addProfile" => {
+                if self.guest {
+                    self.status = "В гостевом режиме профили недоступны.".to_string();
+                    self.refresh();
+                    return;
+                }
+                let name = v["name"].as_str().unwrap_or("").trim().to_string();
+                if name.is_empty() { return; }
+                let name: String = name.chars().take(40).collect();
+                let base = storage::profile_id_from_name(&name);
+                let id = storage::unique_profile_id(&base);
+                let dir = storage::profile_dir(&id);
+                let _ = std::fs::create_dir_all(&dir);
+                let color = v["color"]
+                    .as_str()
+                    .filter(|c| storage::valid_profile_color(c))
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| storage::profile_color(&id));
+                let mut meta = storage::load_profiles_meta();
+                meta.names.insert(id.clone(), name.clone());
+                meta.colors.insert(id.clone(), color);
+                storage::save_profiles_meta(&meta);
+                // Chromium сразу открывает только что созданный профиль.
+                let opened = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| {
+                        std::process::Command::new(exe)
+                            .arg("--profile")
+                            .arg(&id)
+                            .spawn()
+                            .ok()
+                    })
+                    .is_some();
+                self.status = if opened {
+                    format!("Профиль «{name}» создан и открыт в новом окне.")
+                } else {
+                    format!("Профиль «{name}» создан. Откройте его в меню профиля.")
+                };
+                self.refresh_profiles_cache();
+                self.refresh();
+            }
+            "editProfile" => {
+                if self.guest {
+                    self.status = "В гостевом режиме профили недоступны.".to_string();
+                    self.refresh();
+                    return;
+                }
+                let id = v["id"].as_str().unwrap_or("").to_string();
+                let name = v["name"].as_str().unwrap_or("").trim().to_string();
+                if !storage::valid_profile_slug(&id) || name.is_empty() { return; }
+                let name: String = name.chars().take(40).collect();
+                // id и папка профиля не меняются: переименование не должно
+                // ломать историю, сессию и путь WebView2.
+                let mut meta = storage::load_profiles_meta();
+                meta.names.insert(id.clone(), name.clone());
+                if let Some(c) = v["color"].as_str() {
+                    if storage::valid_profile_color(c) {
+                        meta.colors.insert(id.clone(), c.to_string());
+                    }
+                }
+                storage::save_profiles_meta(&meta);
+                // Совместимость со старыми сборками, которые читали цвет из store.
+                if let Some(c) = meta.colors.get(&id) {
+                    self.store.profile_colors.insert(id.clone(), c.clone());
+                    storage::save(&self.store);
+                }
+                self.status = format!("Профиль «{name}» обновлён.");
+                self.refresh_profiles_cache();
+                self.refresh();
+            }
+            "deleteProfile" => {
+                if self.guest {
+                    self.status = "В гостевом режиме профили недоступны.".to_string();
+                    self.refresh();
+                    return;
+                }
+                let id = v["id"].as_str().unwrap_or("").to_string();
+                if !storage::valid_profile_slug(&id)
+                    || id == storage::DEFAULT_PROFILE_ID
+                    || id == storage::GUEST_PROFILE_ID
+                    || id == self.profile_id
+                {
+                    return;
+                }
+                let name = self
+                    .profiles_cache
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| storage::profile_display_name(&id));
+                // Нельзя стирать профиль, открытый в другом окне: WebView2 и
+                // SQLite держат файлы, а пользователь потеряет данные на ходу.
+                if crate::instance::is_profile_running(&id) {
+                    self.status = format!(
+                        "Профиль «{name}» открыт в другом окне. Закройте его и повторите."
+                    );
+                    self.refresh();
+                    return;
+                }
+                let dir = storage::profile_dir(&id);
+                if dir.exists() {
+                    if let Err(e) = std::fs::remove_dir_all(&dir) {
+                        self.status = format!("Не удалось удалить профиль «{name}»: {e}");
+                        self.refresh();
+                        return;
+                    }
+                }
+                let mut meta = storage::load_profiles_meta();
+                meta.names.remove(&id);
+                meta.colors.remove(&id);
+                storage::save_profiles_meta(&meta);
+                self.store.profile_colors.remove(&id);
+                storage::save(&self.store);
+                self.status = format!("Профиль «{name}» удалён.");
+                self.refresh_profiles_cache();
+                self.refresh();
             }
             "setSave" => {
                 let name = v["name"].as_str().unwrap_or("").to_string();
@@ -383,18 +875,38 @@ impl App {
                 let password = v["password"].as_str().unwrap_or("");
                 self.vault_unlock(password);
             }
-            "vaultLock" => self.vault_lock("Сейф заблокирован."),
+            "vaultLock" => self.vault_lock("Хранилище паролей заблокировано."),
             "vaultSave" => {
                 let id = v["id"].as_u64().unwrap_or(0);
                 let origin = v["origin"].as_str().unwrap_or("").to_string();
                 let title = v["title"].as_str().unwrap_or("").to_string();
                 let username = v["username"].as_str().unwrap_or("").to_string();
                 let password = v["password"].as_str().unwrap_or("").to_string();
-                self.vault_save_entry(id, &origin, &title, &username, &password);
+                let note = v["note"].as_str().unwrap_or("").to_string();
+                self.vault_save_entry(id, &origin, &title, &username, &password, &note);
             }
             "vaultDelete" => {
                 if let Some(id) = v["id"].as_u64() {
                     self.vault_delete(id);
+                }
+            }
+            "vaultUndo" => self.vault_undo_delete(),
+            "vaultDeleteMany" => {
+                let ids: Vec<u64> = v["ids"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
+                self.vault_delete_many(&ids);
+            }
+            "vaultHide" => {
+                self.vault_revealed = None;
+                self.refresh();
+            }
+            "vaultReveal" => {
+                if let Some(id) = v["id"].as_u64() {
+                    let password = v["password"].as_str().unwrap_or("");
+                    let winpass = v["winpass"].as_str().unwrap_or("");
+                    self.vault_reveal(id, password, winpass);
                 }
             }
             "vaultFill" => {
@@ -403,8 +915,37 @@ impl App {
                 }
             }
             "vaultFillCurrent" => self.vault_fill_current(),
-            "vaultExport" => self.vault_export(),
-            "vaultImport" => self.vault_import(),
+            "vaultExport" | "vaultExportCsv" => {
+                let master = v["password"].as_str().unwrap_or("");
+                let winpass = v["winpass"].as_str().unwrap_or("");
+                self.vault_export_csv(master, winpass);
+            }
+            "vaultImport" | "vaultImportCsv" => self.vault_import_csv(),
+            "vaultSetMaster" => {
+                let password = v["password"].as_str().unwrap_or("");
+                let repeat = v["repeat"].as_str().unwrap_or("");
+                let current = v["current"].as_str().unwrap_or("");
+                self.vault_set_master(password, repeat, current);
+            }
+            "vaultChangeMaster" => {
+                let old = v["old"].as_str().unwrap_or("");
+                let new = v["new"].as_str().unwrap_or("");
+                let repeat = v["repeat"].as_str().unwrap_or("");
+                self.vault_change_master(old, new, repeat);
+            }
+            "vaultRemoveMaster" => {
+                let current = v["current"].as_str().unwrap_or("");
+                self.vault_remove_master(current);
+            }
+            "vaultNeverAdd" => {
+                let origin = v["origin"].as_str().unwrap_or("");
+                self.vault_never_add(origin);
+            }
+            "vaultNeverRemove" => {
+                let origin = v["origin"].as_str().unwrap_or("");
+                self.vault_never_remove(origin);
+            }
+            "vaultBreachCheck" => self.vault_breach_check(),
             "vaultReset" => self.vault_reset(),
             "aiSend" => {
                 let text = v["text"].as_str().unwrap_or("").to_string();
@@ -435,7 +976,15 @@ impl App {
                     self.reset_settings_section(&section);
                 }
             }
+            "downloadBubbleClose" => {
+                self.download_bubble = None;
+                self.layout();
+                self.refresh();
+            }
             "siteProtect" => self.toggle_site_protection(),
+            "siteYoutube" => self.toggle_site_youtube(),
+            "adblockCheck" => self.adblock_check(),
+            "adblockReport" => self.adblock_report(),
             "sitePerm" => {
                 let name = v["name"].as_str().unwrap_or("").to_string();
                 let on = v["on"].as_bool().unwrap_or(false);
@@ -443,11 +992,6 @@ impl App {
             }
             "clearSite" => self.clear_site_data(),
             "checkSite" => self.quick_check(),
-            "discardTab" => {
-                if let Some(id) = v["id"].as_u64() {
-                    self.discard_by_id(id as usize);
-                }
-            }
             "discardIdle" => self.discard_idle_now(),
             "zoom" => {
                 let d = v["delta"].as_f64().unwrap_or(0.0);
@@ -468,7 +1012,154 @@ impl App {
                 let _ = self.chrome.focus();
                 let _ = self.chrome.evaluate_script("window.focusBar && window.focusBar();");
             }
+            // Ручной вызов снегоуборщика из настроек. Сама машина живёт в
+            // ui.html; Rust только просит её выехать.
+            "plowNow" => {
+                let _ = self
+                    .chrome
+                    .evaluate_script("window.__orvynPlow && window.__orvynPlow();");
+            }
+            "userscriptMenu" => {
+                // Команду можно вызвать только из текущей вкладки и только
+                // если её действительно зарегистрировал этот скрипт.
+                let script = v["script"].as_str().unwrap_or("").to_string();
+                let command = v["id"].as_str().unwrap_or("").to_string();
+                if script.is_empty() || command.is_empty() {
+                    return;
+                }
+                let Some(tab_id) = self.current_tab().map(|t| t.id) else {
+                    return;
+                };
+                let enabled = crate::userscripts::script_meta(&script)
+                    .map(|m| m.enabled)
+                    .unwrap_or(false);
+                let known = enabled
+                    && self
+                        .gm_menu_commands(tab_id)
+                        .iter()
+                        .any(|(s, c, _)| s == &script && c == &command);
+                if !known {
+                    return;
+                }
+                self.gm_run_menu(tab_id, &script, &command);
+                self.panel = None;
+                self.layout();
+                self.refresh();
+            }
+            "userscriptsCatalog" => {
+                let act = v["act"].as_str().unwrap_or("").to_string();
+                match act.as_str() {
+                    "list" => {
+                        let q = v["q"].as_str().unwrap_or("");
+                        let sort = v["sort"].as_str().unwrap_or("popular");
+                        let offset = v["offset"].as_u64().unwrap_or(0) as usize;
+                        let limit = v["limit"].as_u64().unwrap_or(40) as usize;
+                        let data = crate::userscripts_catalog::search(q, sort, offset, limit);
+                        if let Ok(js) = serde_json::to_string(&data) {
+                            let _ = self.chrome.evaluate_script(&format!(
+                                "window.usCatalog && window.usCatalog({js});"
+                            ));
+                        }
+                    }
+                    "installed" => self.push_userscripts_installed(),
+                    "prepare" => {
+                        let Some(id) = v["id"].as_u64() else { return };
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            let result = crate::userscripts_catalog::prepare(id);
+                            let _ = proxy.send_event(UserEvent::UserscriptFetched(result));
+                        });
+                    }
+                    "install" => {
+                        let token = v["token"].as_str().unwrap_or("").to_string();
+                        let Some(prepared) = self.pending_userscripts.remove(&token) else {
+                            let _ = self.chrome.evaluate_script(
+                                "window.usInstallDone && window.usInstallDone({ok:false,error:'Подтверждение устарело. Скачайте скрипт заново.'});",
+                            );
+                            return;
+                        };
+                        let result = crate::userscripts_catalog::install(&prepared)
+                            .map(|m| m.name)
+                            .map_err(|e| e.to_string());
+                        let _ = self
+                            .proxy
+                            .send_event(UserEvent::UserscriptInstalled(result));
+                    }
+                    "cancel" => {
+                        let token = v["token"].as_str().unwrap_or("");
+                        self.pending_userscripts.remove(token);
+                    }
+                    "refresh" => {
+                        let q = v["q"].as_str().unwrap_or("").to_string();
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            let result = crate::userscripts_catalog::refresh_live(&q);
+                            let _ = proxy
+                                .send_event(UserEvent::UserscriptCatalogRefreshed(result));
+                        });
+                        let _ = self.chrome.evaluate_script(
+                            "window.usCatalogRefresh && window.usCatalogRefresh({pending:true});",
+                        );
+                    }
+                    "toggle" => {
+                        let id = v["id"].as_str().unwrap_or("");
+                        let enabled = v["enabled"].as_bool().unwrap_or(false);
+                        match crate::userscripts::set_enabled(id, enabled) {
+                            Ok(()) => {
+                                self.rebuild_inject();
+                                self.status = if enabled {
+                                    "Скрипт включён.".to_string()
+                                } else {
+                                    "Скрипт выключен.".to_string()
+                                };
+                            }
+                            Err(e) => self.status = e,
+                        }
+                        self.refresh();
+                        self.push_userscripts_installed();
+                    }
+                    "remove" => {
+                        let id = v["id"].as_str().unwrap_or("");
+                        match crate::userscripts::remove_script(id) {
+                            Ok(()) => {
+                                self.rebuild_inject();
+                                self.status = "Скрипт удалён.".to_string();
+                            }
+                            Err(e) => self.status = e,
+                        }
+                        self.refresh();
+                        self.push_userscripts_installed();
+                    }
+                    "open" => {
+                        let url = v["url"].as_str().unwrap_or("");
+                        if url.starts_with("https://greasyfork.org/") {
+                            self.new_tab_full(Some(url.to_string()), true, false, false, false);
+                            self.panel = None;
+                            self.layout();
+                            self.refresh();
+                        }
+                    }
+                    "folder" => {
+                        let dir = adblock::userscript_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = adblock::user_scripts();
+                        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                    }
+                    _ => {}
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Отправляет в панель актуальный список установленных userscripts.
+    pub(super) fn push_userscripts_installed(&self) {
+        let data = crate::userscripts_catalog::installed_json();
+        let Ok(js) = serde_json::to_string(&data) else {
+            return;
+        };
+        let _ = self.chrome.evaluate_script(&format!(
+            "window.usInstalled && window.usInstalled({js});"
+        ));
     }
 }

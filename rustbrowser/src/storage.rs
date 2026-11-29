@@ -1,9 +1,43 @@
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Версия схемы `store.json`. Старые файлы мигрируют при загрузке.
 pub const STORE_VERSION: u32 = 3;
+
+thread_local! {
+    /// Текущий профиль для save()/begin_run()/end_run() — устанавливается в App::new.
+    static CURRENT_PROFILE: RefCell<String> = RefCell::new(DEFAULT_PROFILE_ID.to_string());
+}
+
+/// Временная папка гостевого режима. Глобальная, а не thread_local:
+/// data_dir() читают и фоновые потоки (правила блокировки, логи), а данные
+/// гостя не должны попадать в основной профиль.
+static GUEST_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Включает гостевой режим: все профильные файлы уходят во временную папку.
+pub fn set_guest_dir(dir: PathBuf) {
+    let _ = GUEST_DIR.set(dir);
+}
+
+pub fn guest_dir() -> Option<PathBuf> {
+    GUEST_DIR.get().cloned()
+}
+
+/// Устанавливает текущий профиль (вызывается в App::new).
+pub fn set_current_profile(profile_id: &str) {
+    CURRENT_PROFILE.with(|p| *p.borrow_mut() = profile_id.to_string());
+}
+
+/// Возвращает текущий профиль.
+pub fn current_profile() -> String {
+    CURRENT_PROFILE.with(|p| p.borrow().clone())
+}
+
+/// Счётчик уникальных ID загрузок (общий для всех профилей в процессе).
+static NEXT: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct HistoryEntry {
@@ -34,6 +68,14 @@ pub struct SessionTab {
     pub pinned: bool,
     /// Название группы вкладок (пусто — без группы).
     pub group: String,
+    /// Позиция прокрутки страницы на момент выгрузки/сохранения.
+    pub scroll_x: f64,
+    pub scroll_y: f64,
+    /// Своя история навигации вкладки (URL) и текущая позиция в ней.
+    pub nav_history: Vec<String>,
+    pub nav_pos: usize,
+    /// Фавикон вкладки (URL) для заглушки и карточки.
+    pub favicon: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -49,6 +91,108 @@ pub struct Settings {
     pub snow: bool,
     /// Частицы на новой вкладке.
     pub particles: bool,
+    /// Тип частиц: stars|snow|leaves|sakura|rain|firefly|sparks|bubbles|confetti|dust.
+    pub particles_type: String,
+    /// Количество частиц (интенсивность).
+    pub particles_count: u32,
+    /// Цвет частиц: auto (у каждого типа свой) или #rrggbb.
+    pub particles_color: String,
+    /// Режим цвета: auto|single|rainbow|theme.
+    pub particles_color_mode: String,
+    /// Масштаб частиц, % (40–200).
+    pub particles_scale: u32,
+    /// Смешанный размер (иначе одинаковый).
+    pub particles_mixed: bool,
+    /// Скорость, % (20–200).
+    pub particles_speed: u32,
+    /// Ветер влево/вправо (-100…100).
+    pub particles_wind: i32,
+    /// Направление: auto|down|up.
+    pub particles_dir: String,
+    /// Прозрачность частиц, % (20–100).
+    pub particles_opacity: u32,
+    /// Турбулентность (0–100): вихри/шум в движении.
+    pub particles_turbulence: u32,
+    /// Гравитация (0–100) для падающих типов.
+    pub particles_gravity: u32,
+    /// Слоёв глубины: 3 или 4 (дальние мельче, медленнее и размытее).
+    pub particles_layers: u32,
+    /// Порывы ветра (0–100) поверх постоянного ветра.
+    pub particles_gusts: u32,
+    /// Приглушать частицы при вводе текста (режим фокуса).
+    pub particles_focus_dim: bool,
+    /// Пауза частиц, пока окно свёрнуто.
+    pub particles_pause_minimized: bool,
+    /// Пауза частиц при работе от батареи.
+    pub particles_pause_battery: bool,
+
+    // ---- Зимний набор: снег на верхней строке, гирлянда, отсчёт, иней. ----
+    /// Включать зимний набор автоматически в диапазоне дат.
+    pub winter_auto: bool,
+    /// Начало сезона, "MM-DD" (по умолчанию 1 декабря).
+    pub winter_start: String,
+    /// Конец сезона, "MM-DD" (по умолчанию 14 января).
+    pub winter_end: String,
+    /// Ручное включение зимнего набора в любое время (поверх автосезона).
+    pub winter_on: bool,
+    /// Накопление снега на верхних кромках вкладок/тулбара/адресной строки.
+    pub decor_settle: bool,
+    /// Максимальная толщина накопления, px (1–6).
+    pub decor_thickness: u32,
+    /// Скорость таяния (0–100): больше — быстрее исчезает.
+    pub decor_melt: u32,
+    /// Снегоуборочная машина.
+    pub plow_on: bool,
+    /// Интервал между проездами, секунды (20–600).
+    pub plow_interval: u32,
+    /// Скорость машины, % (50–200).
+    pub plow_speed: u32,
+    /// Размер машины, % (60–140).
+    pub plow_size: u32,
+    /// Цвет машины ("auto" — акцент темы) или #rrggbb.
+    pub plow_color: String,
+    /// Гирлянда на верхней кромке: off|warm|cold|multi.
+    pub garland_mode: String,
+    /// Форма лампочек: classic|star|candle|snowflake|ball.
+    pub garland_shape: String,
+    /// Режим анимации: steady|blink|chase|fade|random.
+    pub garland_anim: String,
+    /// Яркость гирлянды, % (20-100).
+    pub garland_bright: u32,
+    /// Размер лампочек гирлянды, % (60-160).
+    pub garland_size: u32,
+    /// Шаг между лампочками, px (24-72).
+    pub garland_step: u32,
+    /// Ёлка в углу новой вкладки.
+    pub tree_on: bool,
+    /// Сторона: left|right.
+    pub tree_pos: String,
+    /// Размер ёлки, % (60-160).
+    pub tree_size: u32,
+    /// Количество игрушек (0-24).
+    pub tree_toys: u32,
+    /// Снег на ветвях.
+    pub tree_snow: bool,
+    /// Звезда на макушке.
+    pub tree_star: bool,
+    /// Подарки под ёлкой.
+    pub tree_gifts: bool,
+    /// Ветер для покачивания, 0-100.
+    pub tree_wind: u32,
+    /// Гирлянда на ёлке.
+    pub tree_garland: bool,
+    /// Палитра игрушек: warm|cold|multi.
+    pub tree_colors: String,
+    /// Строка «До Нового года» на новой вкладке.
+    pub countdown_on: bool,
+    /// Лёгкий иней по углам и на поле поиска (по умолчанию выключен).
+    pub frost_on: bool,
+    /// Праздничный салют 31 декабря (один раз, можно отключить).
+    pub fireworks_on: bool,
+    /// Снег ложится на поисковую строку и плитки новой вкладки.
+    pub ntp_settle: bool,
+    /// Синяя рамка поиска на новой вкладке (по умолчанию как в Chrome — без неё).
+    pub ntp_search_ring: bool,
     /// Мягкое свечение.
     pub glow: bool,
     /// Плавные анимации интерфейса.
@@ -57,9 +201,56 @@ pub struct Settings {
     pub restore_session: bool,
     /// Memory Saver: выгружать неактивные вкладки.
     pub memory_saver: bool,
-    /// Через сколько минут бездействия выгружать вкладку (0 — только по лимиту RAM).
+    /// Режим Memory Saver: off|moderate|balanced|max|auto|custom.
+    pub memory_saver_mode: String,
+    /// Через сколько минут бездействия замораживать вкладку (TrySuspend).
+    pub freeze_minutes: u32,
+    /// Через сколько минут бездействия выгружать вкладку (закрыть контроллер).
+    pub discard_minutes: u32,
+    /// Порог свободной памяти системы, % — ниже него Авто начинает выгрузку.
+    pub memory_pressure_pct: u32,
+    /// Максимум одновременно активных (не выгруженных) вкладок, 0 — без ограничения.
+    pub max_active_tabs: u32,
+    /// Не замораживать и не выгружать закреплённые вкладки.
+    pub keep_pinned: bool,
+    /// Экономия энергии при работе от батареи / низком заряде.
+    pub energy_saver: bool,
+    /// Порог заряда батареи для экономии энергии, %.
+    pub energy_threshold_pct: u32,
+    /// Сайты, которые всегда активны (их вкладки не трогаем).
+    pub ms_exceptions: Vec<String>,
+    /// Сайты, которые выгружаются быстрее обычных.
+    pub ms_fast: Vec<String>,
+    /// Подсказка про Memory Saver больше не показывается.
+    pub ms_tip_dismissed: bool,
+    /// Показывать карточку вкладки при наведении.
+    pub ms_hover_cards: bool,
+    /// Поведение при сворачивании окна: instant | save | max.
+    pub minimize_mode: String,
+    /// Через сколько минут после сворачивания замораживать/выгружать вкладки.
+    pub minimize_minutes: u32,
+    /// Не замораживать вкладки со звуком, звонком или активной загрузкой.
+    pub minimize_keep_media: bool,
+    /// Показывать фон темы, пока возвращённая вкладка догружается.
+    pub minimize_placeholder: bool,
+    /// Останавливать частицы новой вкладки, пока открыты настройки.
+    pub particles_pause_settings: bool,
+    /// Снижать количество частиц автоматически при просадке FPS.
+    pub particles_auto_optimize: bool,
+    /// Отдельный цвет для новогодних частиц (не зависит от общего цвета).
+    pub particles_newyear_color: String,
+    /// Новогодние частицы на страницах (новая вкладка). По умолчанию выключено.
+    pub particles_newyear_pages: bool,
+    /// Новогодний снег в верхней строке интерфейса. По умолчанию выключено.
+    pub particles_newyear_chrome: bool,
+    /// Всего вкладок выгружено (накопительно, в профиле).
+    pub ms_evicted_total: u64,
+    /// Примерно освобождено памяти, МБ (накопительно, в профиле).
+    pub ms_freed_total_mb: u64,
+    /// Старое поле «простой до выгрузки», минут. Оставлено для совместимости;
+    /// новые режимы используют freeze_minutes/discard_minutes.
     pub idle_minutes: u32,
-    /// Лимит памяти браузера в МБ (0 — не ограничивать).
+    /// Левый лимит памяти браузера в МБ (0 — не ограничивать).
     pub ram_limit_mb: u32,
     /// Аппаратное ускорение (применяется после перезапуска).
     pub hw_accel: bool,
@@ -78,6 +269,12 @@ pub struct Settings {
     pub proxy_port: String,
     /// ORVYN SECURITY: главный выключатель защиты от рекламы и трекеров.
     pub protection_on: bool,
+    /// ORVYN: блокировать рекламу на YouTube (отдельный выключатель).
+    pub youtube_block_ads: bool,
+    /// Автообновление правил блокировки раз в сутки.
+    pub adblock_rules_auto_update: bool,
+    /// Источник JSON-правил блокировки (пусто — только встроенные правила).
+    pub adblock_rules_url: String,
     /// Предупреждать о подозрительных переходах (punycode, IP вместо домена).
     pub redirect_guard: bool,
     /// Придерживать опасные загрузки до подтверждения.
@@ -157,24 +354,136 @@ pub struct Settings {
     /// Пресет интерфейса: "orvyn" (по умолчанию, Chrome-подобный свой),
     /// "chrome" (точный Chrome) или "firefox".
     pub ui_style: String,
+    /// Стиль поисковой строки на новой вкладке: chrome | orvyn | firefox.
+    /// Независим от общего пресета интерфейса, чтобы строку можно было менять отдельно.
+    pub newtab_search_style: String,
+    /// Один раз переносим старый движок по умолчанию (DuckDuckGo) на Google.
+    /// Пользовательский выбор после этого не перетирается.
+    pub search_engine_migrated: bool,
     /// Показывать полосу закладок под панелью (по умолчанию выключено, как в Chrome).
     pub bookmarks_bar: bool,
     /// Папка общей синхронизации (пусто — синхронизация выключена).
     pub sync_folder: String,
+    /// Предлагать сохранить пароль после входа.
+    pub password_save_offer: bool,
+    /// Показывать подсказки автозаполнения на формах входа.
+    pub password_autofill: bool,
+    /// Предлагать сгенерировать пароль при регистрации.
+    pub password_generator: bool,
+    /// Подставлять пароли в приватном окне (сами данные не сохраняются).
+    pub password_private_fill: bool,
+    /// Автоблокировка хранилища, минут (0 — не блокировать).
+    pub password_autolock_min: u32,
+    /// Проверка утечек по k-анонимности (по умолчанию выключена).
+    pub password_breach_check: bool,
+    /// Одноразовая подсказка «у сайта есть пароли».
+    pub password_tip_shown: bool,
+    /// Подставлять единственную запись при загрузке страницы (по умолчанию выкл).
+    pub password_autofill_single: bool,
+    /// Разрешать подстановку на поддомены сохранённого сайта (по умолчанию строго).
+    pub password_subdomains: bool,
+    /// Движок пользовательских скриптов включён глобально.
+    pub userscripts_enabled: bool,
+    /// Запускать скрипты в приватном окне (по умолчанию выключено).
+    pub userscripts_private: bool,
+    /// Передавать cookies браузера в GM_xmlhttpRequest (по умолчанию выкл).
+    pub userscripts_cookies: bool,
+    /// Одноразовая подсказка «у этого сайта N скриптов».
+    pub userscripts_tip_shown: bool,
+    /// Автообновление скриптов: ask | auto | off.
+    pub userscripts_update_mode: String,
+    /// Показывать скрипты Sleazy Fork в каталоге.
+    pub userscripts_catalog_sleazy: bool,
+    /// Лимит хранилища одного скрипта, МБ.
+    pub userscripts_max_storage_mb: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            search_engine: "ddg".to_string(),
+            search_engine: "google".to_string(),
             homepage: "orvyn://newtab".to_string(),
             theme: "dark".to_string(),
-            snow: true,
-            particles: false,
+            snow: false,
+            particles: true,
+            particles_type: "stars".to_string(),
+            particles_count: 60,
+            particles_color: "auto".to_string(),
+            particles_color_mode: "auto".to_string(),
+            particles_scale: 100,
+            particles_mixed: true,
+            particles_speed: 100,
+            particles_wind: 0,
+            particles_dir: "auto".to_string(),
+            particles_opacity: 100,
+            particles_turbulence: 35,
+            particles_gravity: 55,
+            particles_layers: 4,
+            particles_gusts: 35,
+            particles_focus_dim: true,
+            particles_pause_minimized: true,
+            particles_pause_battery: true,
+            // Зимний набор выключен вне сезона; даты — 1 декабря–14 января.
+            winter_auto: true,
+            winter_start: "12-01".to_string(),
+            winter_end: "01-14".to_string(),
+            winter_on: false,
+            decor_settle: true,
+            decor_thickness: 3,
+            decor_melt: 20,
+            plow_on: false,
+            plow_interval: 300,
+            plow_speed: 55,
+            plow_size: 100,
+            plow_color: "auto".to_string(),
+            garland_mode: "warm".to_string(),
+            garland_shape: "classic".to_string(),
+            garland_anim: "steady".to_string(),
+            garland_bright: 55,
+            garland_size: 100,
+            garland_step: 48,
+            tree_on: true,
+            tree_pos: "right".to_string(),
+            tree_size: 100,
+            tree_toys: 12,
+            tree_snow: true,
+            tree_star: true,
+            tree_gifts: true,
+            tree_wind: 35,
+            tree_garland: true,
+            tree_colors: "multi".to_string(),
+            countdown_on: true,
+            frost_on: false,
+            fireworks_on: true,
+            ntp_settle: true,
+            ntp_search_ring: false,
             glow: true,
             anim: true,
             restore_session: true,
             memory_saver: true,
+            memory_saver_mode: "balanced".to_string(),
+            freeze_minutes: 5,
+            discard_minutes: 30,
+            memory_pressure_pct: 12,
+            max_active_tabs: 0,
+            keep_pinned: true,
+            energy_saver: true,
+            energy_threshold_pct: 20,
+            ms_exceptions: Vec::new(),
+            ms_fast: Vec::new(),
+            ms_tip_dismissed: false,
+            ms_hover_cards: true,
+            minimize_mode: "instant".to_string(),
+            minimize_minutes: 5,
+            minimize_keep_media: true,
+            minimize_placeholder: true,
+            particles_pause_settings: false,
+            particles_auto_optimize: false,
+            particles_newyear_color: "#ff5f6d".to_string(),
+            particles_newyear_pages: false,
+            particles_newyear_chrome: false,
+            ms_evicted_total: 0,
+            ms_freed_total_mb: 0,
             idle_minutes: 30,
             ram_limit_mb: 2048,
             hw_accel: true,
@@ -188,6 +497,11 @@ impl Default for Settings {
             proxy_host: String::new(),
             proxy_port: String::new(),
             protection_on: true,
+            youtube_block_ads: true,
+            adblock_rules_auto_update: true,
+            adblock_rules_url:
+                "https://raw.githubusercontent.com/pes74099-svg/ORVYN/main/rustbrowser/assets/adblock-rules.json"
+                    .to_string(),
             redirect_guard: true,
             download_guard: true,
             tab_metrics: true,
@@ -231,8 +545,26 @@ impl Default for Settings {
             ai_model_custom: String::new(),
             mouse_gestures: true,
             ui_style: "chrome".to_string(),
-            bookmarks_bar: false,
+            newtab_search_style: "chrome".to_string(),
+            search_engine_migrated: true,
+            bookmarks_bar: true,
             sync_folder: String::new(),
+            password_save_offer: true,
+            password_autofill: true,
+            password_generator: true,
+            password_private_fill: false,
+            password_autolock_min: 10,
+            password_breach_check: false,
+            password_tip_shown: false,
+            password_autofill_single: false,
+            password_subdomains: false,
+            userscripts_enabled: true,
+            userscripts_private: false,
+            userscripts_cookies: false,
+            userscripts_tip_shown: false,
+            userscripts_update_mode: "ask".to_string(),
+            userscripts_catalog_sleazy: false,
+            userscripts_max_storage_mb: 10,
         }
     }
 }
@@ -266,17 +598,120 @@ impl Settings {
             self.ui_font = "segoe".to_string();
         }
         if !matches!(self.ui_style.as_str(), "orvyn" | "chrome" | "firefox") {
-            self.ui_style = "orvyn".to_string();
+            // Chrome — основной пресет по умолчанию (согласовано с Settings::default).
+            self.ui_style = "chrome".to_string();
+        }
+        if !matches!(self.newtab_search_style.as_str(), "orvyn" | "chrome" | "firefox") {
+            self.newtab_search_style = "chrome".to_string();
         }
         self.ui_opacity = self.ui_opacity.clamp(60, 100);
         self.ui_blur = self.ui_blur.min(24);
         if !matches!(
+            self.particles_type.as_str(),
+            "stars" | "snow" | "leaves" | "sakura" | "rain" | "firefly" | "sparks"
+                | "bubbles" | "confetti" | "dust" | "newyear"
+        ) {
+            self.particles_type = "stars".to_string();
+        }
+        // 0 в старых файлах — это «не задано», а не «выключить»: тип уже выбран.
+        if !(10..=5000).contains(&self.particles_count) {
+            self.particles_count = 60;
+        }
+        let nycol = self.particles_newyear_color.trim().to_ascii_lowercase();
+        self.particles_newyear_color = if nycol.len() == 7
+            && nycol.starts_with('#')
+            && nycol[1..].chars().all(|c| c.is_ascii_hexdigit())
+        {
+            nycol
+        } else {
+            "#ff5f6d".to_string()
+        };
+        self.particles_scale = self.particles_scale.clamp(40, 200);
+        self.particles_speed = self.particles_speed.clamp(20, 200);
+        self.particles_wind = self.particles_wind.clamp(-100, 100);
+        self.particles_opacity = self.particles_opacity.clamp(20, 100);
+        self.particles_turbulence = self.particles_turbulence.min(100);
+        self.particles_gravity = self.particles_gravity.min(100);
+        self.particles_layers = self.particles_layers.clamp(3, 4);
+        self.particles_gusts = self.particles_gusts.min(100);
+        // Зимние значения держим в безопасных пределах: даты — валидный MM-DD,
+        // толщина не больше 6 px, иначе снег закрыл бы подписи вкладок.
+        self.decor_thickness = self.decor_thickness.clamp(1, 6);
+        self.decor_melt = self.decor_melt.min(100);
+        self.plow_interval = self.plow_interval.clamp(20, 600);
+        self.plow_speed = self.plow_speed.clamp(30, 200);
+        self.plow_size = self.plow_size.clamp(60, 140);
+        self.garland_bright = self.garland_bright.clamp(20, 100);
+        self.garland_size = self.garland_size.clamp(60, 160);
+        self.garland_step = self.garland_step.clamp(24, 72);
+        if !matches!(self.garland_mode.as_str(), "off" | "warm" | "cold" | "multi") {
+            self.garland_mode = "warm".to_string();
+        }
+        if !matches!(self.garland_shape.as_str(), "classic" | "star" | "candle" | "snowflake" | "ball") {
+            self.garland_shape = "classic".to_string();
+        }
+        if !matches!(self.garland_anim.as_str(), "steady" | "blink" | "chase" | "fade" | "random") {
+            self.garland_anim = "steady".to_string();
+        }
+        self.tree_size = self.tree_size.clamp(60, 160);
+        self.tree_toys = self.tree_toys.min(24);
+        self.tree_wind = self.tree_wind.min(100);
+        if !matches!(self.tree_pos.as_str(), "left" | "right") {
+            self.tree_pos = "right".to_string();
+        }
+        if !matches!(self.tree_colors.as_str(), "warm" | "cold" | "multi") {
+            self.tree_colors = "multi".to_string();
+        }
+        if parse_md(&self.winter_start).is_none() {
+            self.winter_start = "12-01".to_string();
+        }
+        if parse_md(&self.winter_end).is_none() {
+            self.winter_end = "01-14".to_string();
+        }
+        let plow = self.plow_color.trim().to_ascii_lowercase();
+        self.plow_color = if plow == "auto"
+            || (plow.len() == 7
+                && plow.starts_with('#')
+                && plow[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            plow
+        } else {
+            "auto".to_string()
+        };
+        if !matches!(self.particles_dir.as_str(), "auto" | "down" | "up") {
+            self.particles_dir = "auto".to_string();
+        }
+        if !matches!(
+            self.particles_color_mode.as_str(),
+            "auto" | "single" | "rainbow" | "theme"
+        ) {
+            self.particles_color_mode = "auto".to_string();
+        }
+        let pcol = self.particles_color.trim().to_ascii_lowercase();
+        self.particles_color = if pcol == "auto"
+            || (pcol.len() == 7
+                && pcol.starts_with('#')
+                && pcol[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            pcol
+        } else {
+            "auto".to_string()
+        };
+        if !matches!(
             self.wallpaper.as_str(),
             "none" | "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
-                | "dots" | "paper" | "soft"
+                | "dots" | "paper" | "soft" | "sunset" | "mountains" | "dunes" | "waves"
+                | "forest" | "space" | "shapes"
         ) {
             self.wallpaper = "none".to_string();
         }
+        if !matches!(
+            self.userscripts_update_mode.as_str(),
+            "ask" | "auto" | "off"
+        ) {
+            self.userscripts_update_mode = "ask".to_string();
+        }
+        self.userscripts_max_storage_mb = self.userscripts_max_storage_mb.clamp(1, 50);
     }
 
     /// Разбирает настройки прокси в (`socks5`|`http`, хост, порт).
@@ -341,9 +776,16 @@ pub fn normalize_home(raw: &str) -> String {
 pub struct SiteRule {
     pub host: String,
     pub protection: bool,
+    /// Блокировать рекламу YouTube на этом сайте (для youtube.com и его хостов).
+    #[serde(default = "default_true")]
+    pub youtube: bool,
     /// Биты разрешений для сайта (1 уведомления, 2 гео, 4 камера, 8 микрофон).
     /// `None` — использовать общие настройки.
     pub perms: Option<u8>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for SiteRule {
@@ -351,6 +793,7 @@ impl Default for SiteRule {
         Self {
             host: String::new(),
             protection: true,
+            youtube: true,
             perms: None,
         }
     }
@@ -465,7 +908,8 @@ pub fn normalize_theme(p: &mut ThemeProfile) {
     if !matches!(
         p.wallpaper.as_str(),
         "none" | "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
-            | "dots" | "paper" | "soft"
+            | "dots" | "paper" | "soft" | "sunset" | "mountains" | "dunes" | "waves"
+            | "forest" | "space" | "shapes"
     ) {
         p.wallpaper = "none".to_string();
     }
@@ -536,13 +980,269 @@ pub fn theme_preset(id: &str) -> Option<ThemeProfile> {
     })
 }
 
+/// Локальная дата через Win32: без внешних крейтов и без UTC-сдвига.
+#[repr(C)]
+struct WinSystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    millis: u16,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLocalTime(st: *mut WinSystemTime);
+}
+
+/// Месяц и день по локальным часам Windows. Нужны автосезону и салюту.
+pub fn local_month_day() -> (u32, u32) {
+    let mut st = WinSystemTime {
+        year: 0,
+        month: 1,
+        day_of_week: 0,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millis: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    (st.month as u32, st.day as u32)
+}
+
+/// Разбирает "MM-DD" в (месяц, день); невалидные даты отвергаются.
+pub fn parse_md(s: &str) -> Option<(u32, u32)> {
+    let t = s.trim();
+    let (m, d) = t.split_once('-')?;
+    let m: u32 = m.parse().ok()?;
+    let d: u32 = d.parse().ok()?;
+    let dim = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => 29,
+        _ => return None,
+    };
+    if d >= 1 && d <= dim {
+        Some((m, d))
+    } else {
+        None
+    }
+}
+
+/// Активен ли зимний набор: ручное включение или попадание в диапазон дат.
+/// Диапазон может пересекать Новый год (по умолчанию 12-01…01-14).
+pub fn winter_active(s: &Settings) -> bool {
+    if s.winter_on {
+        return true;
+    }
+    if !s.winter_auto {
+        return false;
+    }
+    let (Some(a), Some(b)) = (parse_md(&s.winter_start), parse_md(&s.winter_end)) else {
+        return false;
+    };
+    let today = local_month_day();
+    if a <= b {
+        today >= a && today <= b
+    } else {
+        today >= a || today <= b
+    }
+}
+
+/// Готовые наборы «Частицы и украшения» (E).
+///
+/// Меняем только внешний вид: тема, обои, шрифт и остальные настройки
+/// остаются. Пресет «custom» ничего не делает — это ручной режим.
+pub fn apply_decor_preset(s: &mut Settings, id: &str) -> bool {
+    // Общая база для всех пресетов с частицами: включаем частицы, снимаем
+    // устаревший флаг snow и держим безопасные значения.
+    fn base_particles(s: &mut Settings) {
+        s.particles = true;
+        s.snow = false;
+        s.particles_color_mode = "auto".to_string();
+        s.particles_color = "auto".to_string();
+        s.particles_mixed = true;
+        s.particles_focus_dim = true;
+        s.particles_pause_minimized = true;
+        s.particles_pause_battery = true;
+        s.particles_auto_optimize = false;
+    }
+    // Зимние пресеты включают сезон вручную и возвращают авто-даты.
+    fn winter_on(s: &mut Settings) {
+        s.winter_auto = true;
+        s.winter_on = true;
+        s.winter_start = "12-01".to_string();
+        s.winter_end = "01-14".to_string();
+    }
+    // Летние/осенние пресеты полностью убирают зимний слой.
+    fn winter_off(s: &mut Settings) {
+        s.winter_on = false;
+        s.winter_auto = false;
+        s.decor_settle = false;
+        s.plow_on = false;
+        s.garland_mode = "off".to_string();
+        s.countdown_on = false;
+        s.frost_on = false;
+        s.fireworks_on = false;
+        s.ntp_settle = false;
+    }
+    match id {
+        "quiet-snow" => {
+            base_particles(s);
+            s.particles_type = "snow".to_string();
+            s.particles_count = 120;
+            s.particles_scale = 85;
+            s.particles_speed = 60;
+            s.particles_wind = 0;
+            s.particles_dir = "down".to_string();
+            s.particles_opacity = 90;
+            s.particles_turbulence = 15;
+            s.particles_gravity = 40;
+            s.particles_layers = 3;
+            s.particles_gusts = 10;
+            winter_on(s);
+            s.decor_settle = true;
+            s.decor_thickness = 2;
+            s.decor_melt = 12;
+            s.plow_on = true;
+            s.plow_interval = 120;
+            s.plow_speed = 45;
+            s.plow_size = 85;
+            s.garland_mode = "off".to_string();
+            s.countdown_on = true;
+            s.frost_on = false;
+            s.fireworks_on = true;
+            s.ntp_settle = true;
+            true
+        }
+        "blizzard" => {
+            base_particles(s);
+            s.particles_type = "snow".to_string();
+            s.particles_count = 900;
+            s.particles_scale = 95;
+            s.particles_speed = 180;
+            s.particles_wind = 55;
+            s.particles_dir = "auto".to_string();
+            s.particles_opacity = 85;
+            s.particles_turbulence = 85;
+            s.particles_gravity = 85;
+            s.particles_layers = 4;
+            s.particles_gusts = 80;
+            winter_on(s);
+            s.decor_settle = true;
+            s.decor_thickness = 4;
+            s.decor_melt = 6;
+            s.plow_on = true;
+            s.plow_interval = 45;
+            s.plow_speed = 120;
+            s.plow_size = 115;
+            s.garland_mode = "off".to_string();
+            s.countdown_on = true;
+            s.frost_on = false;
+            s.fireworks_on = true;
+            s.ntp_settle = true;
+            true
+        }
+        "newyear" => {
+            base_particles(s);
+            s.particles_type = "newyear".to_string();
+            s.particles_newyear_pages = true;
+            s.particles_newyear_chrome = false;
+            s.particles_count = 180;
+            s.particles_scale = 100;
+            s.particles_speed = 90;
+            s.particles_wind = 0;
+            s.particles_dir = "auto".to_string();
+            s.particles_opacity = 100;
+            s.particles_turbulence = 35;
+            s.particles_gravity = 45;
+            s.particles_layers = 4;
+            s.particles_gusts = 20;
+            winter_on(s);
+            s.decor_settle = true;
+            s.decor_thickness = 3;
+            s.decor_melt = 15;
+            s.plow_on = true;
+            s.plow_interval = 90;
+            s.plow_speed = 55;
+            s.plow_size = 100;
+            s.garland_mode = "warm".to_string();
+            s.garland_bright = 70;
+            s.countdown_on = true;
+            s.frost_on = false;
+            s.fireworks_on = true;
+            s.ntp_settle = true;
+            true
+        }
+        "autumn" => {
+            base_particles(s);
+            s.particles_type = "leaves".to_string();
+            s.particles_newyear_pages = false;
+            s.particles_count = 80;
+            s.particles_scale = 95;
+            s.particles_speed = 65;
+            s.particles_wind = -15;
+            s.particles_dir = "auto".to_string();
+            s.particles_opacity = 90;
+            s.particles_turbulence = 55;
+            s.particles_gravity = 30;
+            s.particles_layers = 4;
+            s.particles_gusts = 45;
+            winter_off(s);
+            true
+        }
+        "sakura" => {
+            base_particles(s);
+            s.particles_type = "petals".to_string();
+            s.particles_newyear_pages = false;
+            s.particles_count = 90;
+            s.particles_scale = 85;
+            s.particles_speed = 50;
+            s.particles_wind = 10;
+            s.particles_dir = "auto".to_string();
+            s.particles_opacity = 85;
+            s.particles_turbulence = 60;
+            s.particles_gravity = 15;
+            s.particles_layers = 4;
+            s.particles_gusts = 30;
+            winter_off(s);
+            true
+        }
+        "fireflies" => {
+            base_particles(s);
+            s.particles_type = "firefly".to_string();
+            s.particles_newyear_pages = false;
+            s.particles_count = 60;
+            s.particles_scale = 100;
+            s.particles_speed = 45;
+            s.particles_wind = 0;
+            s.particles_dir = "auto".to_string();
+            s.particles_opacity = 100;
+            s.particles_turbulence = 30;
+            s.particles_gravity = 0;
+            s.particles_layers = 4;
+            s.particles_gusts = 10;
+            winter_off(s);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Разделы настроек для интерфейса: ID и подпись.
 pub const SETTINGS_SECTIONS: &[(&str, &str)] = &[
     ("search", "Поиск и старт"),
     ("look", "Внешний вид"),
     ("memory", "Память и вкладки"),
     ("security", "Безопасность"),
+    ("ads", "Реклама"),
+    ("userscripts", "Скрипты и расширения"),
     ("privacy", "Приватность"),
+    ("passwords", "Пароли"),
     ("ai", "ORVYN AI"),
     ("sites", "Сайты и система"),
     ("sync", "Синхронизация"),
@@ -558,12 +1258,69 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
     match section {
         "search" => {
             s.search_engine = d.search_engine;
+            s.search_engine_migrated = true;
+            s.newtab_search_style = d.newtab_search_style;
             s.homepage = d.homepage;
         }
         "look" => {
             s.theme = d.theme;
             s.snow = d.snow;
             s.particles = d.particles;
+            s.particles_type = d.particles_type;
+            s.particles_count = d.particles_count;
+            s.particles_color = d.particles_color;
+            s.particles_color_mode = d.particles_color_mode;
+            s.particles_scale = d.particles_scale;
+            s.particles_mixed = d.particles_mixed;
+            s.particles_speed = d.particles_speed;
+            s.particles_wind = d.particles_wind;
+            s.particles_dir = d.particles_dir;
+            s.particles_opacity = d.particles_opacity;
+            s.particles_turbulence = d.particles_turbulence;
+            s.particles_gravity = d.particles_gravity;
+            s.particles_layers = d.particles_layers;
+            s.particles_gusts = d.particles_gusts;
+            s.particles_focus_dim = d.particles_focus_dim;
+            s.particles_pause_minimized = d.particles_pause_minimized;
+            s.particles_pause_battery = d.particles_pause_battery;
+            s.winter_auto = d.winter_auto;
+            s.winter_start = d.winter_start.clone();
+            s.winter_end = d.winter_end.clone();
+            s.winter_on = d.winter_on;
+            s.decor_settle = d.decor_settle;
+            s.decor_thickness = d.decor_thickness;
+            s.decor_melt = d.decor_melt;
+            s.plow_on = d.plow_on;
+            s.plow_interval = d.plow_interval;
+            s.plow_speed = d.plow_speed;
+            s.plow_size = d.plow_size;
+            s.plow_color = d.plow_color.clone();
+            s.garland_mode = d.garland_mode.clone();
+            s.garland_shape = d.garland_shape.clone();
+            s.garland_anim = d.garland_anim.clone();
+            s.tree_on = d.tree_on;
+            s.tree_pos = d.tree_pos.clone();
+            s.tree_size = d.tree_size;
+            s.tree_toys = d.tree_toys;
+            s.tree_snow = d.tree_snow;
+            s.tree_star = d.tree_star;
+            s.tree_gifts = d.tree_gifts;
+            s.tree_wind = d.tree_wind;
+            s.tree_garland = d.tree_garland;
+            s.tree_colors = d.tree_colors.clone();
+            s.garland_bright = d.garland_bright;
+            s.garland_size = d.garland_size;
+            s.garland_step = d.garland_step;
+            s.countdown_on = d.countdown_on;
+            s.frost_on = d.frost_on;
+            s.fireworks_on = d.fireworks_on;
+            s.ntp_settle = d.ntp_settle;
+            s.ntp_search_ring = d.ntp_search_ring;
+            s.particles_pause_settings = d.particles_pause_settings;
+            s.particles_auto_optimize = d.particles_auto_optimize;
+            s.particles_newyear_color = d.particles_newyear_color.clone();
+            s.particles_newyear_pages = d.particles_newyear_pages;
+            s.particles_newyear_chrome = d.particles_newyear_chrome;
             s.glow = d.glow;
             s.anim = d.anim;
             s.accent = d.accent;
@@ -590,6 +1347,18 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
         "memory" => {
             s.restore_session = d.restore_session;
             s.memory_saver = d.memory_saver;
+            s.memory_saver_mode = d.memory_saver_mode.clone();
+            s.freeze_minutes = d.freeze_minutes;
+            s.discard_minutes = d.discard_minutes;
+            s.memory_pressure_pct = d.memory_pressure_pct;
+            s.max_active_tabs = d.max_active_tabs;
+            s.keep_pinned = d.keep_pinned;
+            s.energy_saver = d.energy_saver;
+            s.energy_threshold_pct = d.energy_threshold_pct;
+            s.ms_exceptions = d.ms_exceptions.clone();
+            s.ms_fast = d.ms_fast.clone();
+            s.ms_tip_dismissed = d.ms_tip_dismissed;
+            s.ms_hover_cards = d.ms_hover_cards;
             s.idle_minutes = d.idle_minutes;
             s.ram_limit_mb = d.ram_limit_mb;
             s.hw_accel = d.hw_accel;
@@ -603,6 +1372,11 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
             s.download_guard = d.download_guard;
             s.tab_metrics = d.tab_metrics;
             s.lazy_tabs = d.lazy_tabs;
+        }
+        "ads" => {
+            s.youtube_block_ads = d.youtube_block_ads;
+            s.adblock_rules_auto_update = d.adblock_rules_auto_update;
+            s.adblock_rules_url = d.adblock_rules_url.clone();
         }
         "privacy" => {
             s.perm_notifications = d.perm_notifications;
@@ -622,6 +1396,17 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
             s.backup_sets = d.backup_sets;
             s.backup_replace = d.backup_replace;
         }
+        "passwords" => {
+            s.password_save_offer = d.password_save_offer;
+            s.password_autofill = d.password_autofill;
+            s.password_generator = d.password_generator;
+            s.password_private_fill = d.password_private_fill;
+            s.password_autolock_min = d.password_autolock_min;
+            s.password_breach_check = d.password_breach_check;
+            s.password_tip_shown = d.password_tip_shown;
+            s.password_autofill_single = d.password_autofill_single;
+            s.password_subdomains = d.password_subdomains;
+        }
         "ai" => {
             s.ai_on = d.ai_on;
             s.ai_save = d.ai_save;
@@ -640,6 +1425,15 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
         // В «Прочем» только карточка разработчиков и общий сброс — сбрасывать нечего.
         "sync" => {
             s.sync_folder = d.sync_folder;
+        }
+        "userscripts" => {
+            s.userscripts_enabled = d.userscripts_enabled;
+            s.userscripts_private = d.userscripts_private;
+            s.userscripts_cookies = d.userscripts_cookies;
+            s.userscripts_tip_shown = d.userscripts_tip_shown;
+            s.userscripts_update_mode = d.userscripts_update_mode;
+            s.userscripts_catalog_sleazy = d.userscripts_catalog_sleazy;
+            s.userscripts_max_storage_mb = d.userscripts_max_storage_mb;
         }
         "extra" => {}
         _ => return false,
@@ -681,6 +1475,8 @@ pub struct Store {
     pub ai_history: Vec<AiMessage>,
     /// Свои быстрые сайты на новой вкладке. Пусто — стандартный набор.
     pub shortcuts: Vec<Shortcut>,
+    /// Цвета профилей, выбранные пользователем (id → #rrggbb).
+    pub profile_colors: std::collections::HashMap<String, String>,
 }
 
 impl Default for Store {
@@ -700,6 +1496,7 @@ impl Default for Store {
             saved_sets: Vec::new(),
             ai_history: Vec::new(),
             shortcuts: Vec::new(),
+            profile_colors: std::collections::HashMap::new(),
         }
     }
 }
@@ -729,7 +1526,7 @@ impl Store {
         }
         if let Some(rule) = self.site_rules.iter_mut().find(|r| r.host == host) {
             rule.protection = on;
-            if on && rule.perms.is_none() {
+            if on && rule.youtube && rule.perms.is_none() {
                 self.site_rules.retain(|r| r.host != host);
             }
             return;
@@ -738,6 +1535,46 @@ impl Store {
             self.site_rules.push(SiteRule {
                 host,
                 protection: false,
+                youtube: true,
+                perms: None,
+            });
+        }
+    }
+
+    /// Включена ли блокировка рекламы YouTube для хоста.
+    pub fn youtube_for(&self, host: &str) -> bool {
+        if !self.settings.youtube_block_ads {
+            return false;
+        }
+        if host.is_empty() {
+            return false;
+        }
+        self.site_rules
+            .iter()
+            .find(|r| r.host.eq_ignore_ascii_case(host))
+            .map(|r| r.youtube)
+            .unwrap_or(true)
+    }
+
+    /// Запоминает исключение YouTube для сайта. `true` убирает исключение,
+    /// если у правила нет других данных (защиты и разрешений).
+    pub fn set_youtube(&mut self, host: &str, on: bool) {
+        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        if host.is_empty() {
+            return;
+        }
+        if let Some(rule) = self.site_rules.iter_mut().find(|r| r.host == host) {
+            rule.youtube = on;
+            if on && rule.protection && rule.perms.is_none() {
+                self.site_rules.retain(|r| r.host != host);
+            }
+            return;
+        }
+        if !on {
+            self.site_rules.push(SiteRule {
+                host,
+                protection: true,
+                youtube: false,
                 perms: None,
             });
         }
@@ -770,6 +1607,7 @@ impl Store {
             self.site_rules.push(SiteRule {
                 host,
                 protection: true,
+                youtube: true,
                 perms: Some(next),
             });
         }
@@ -886,13 +1724,350 @@ fn base_dir() -> PathBuf {
 }
 
 pub fn data_dir() -> PathBuf {
-    base_dir()
+    // Гость: БД, сейф, загрузки, userscripts и логи — во временной папке.
+    guest_dir().unwrap_or_else(base_dir)
 }
 
-fn store_path() -> PathBuf {
-    let mut p = base_dir();
-    p.push("store.json");
-    p
+/// ID профиля по умолчанию: существующие данные в корне %APPDATA%\Orvyn
+/// ничего не переносятся и не удаляются.
+pub const DEFAULT_PROFILE_ID: &str = "default";
+pub const DEFAULT_PROFILE_NAME: &str = "Профиль 1";
+
+/// Гостевой профиль: данные живут во временной папке и удаляются при выходе.
+/// ID зарезервирован и никогда не попадает в profiles/.
+pub const GUEST_PROFILE_ID: &str = "guest";
+
+/// Создаёт уникальную временную папку гостя.
+pub fn create_guest_dir() -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "orvyn-guest-{}-{stamp}",
+        std::process::id()
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Удаляет временную папку текущего гостя при штатном выходе.
+/// WebView2 может ещё держать файлы, поэтому при неудаче запускается
+/// одноразовый helper текущего exe: он дочистит папку после выхода процесса.
+pub fn cleanup_guest() {
+    static SPAWNED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    let Some(dir) = guest_dir() else { return };
+    let _ = std::fs::remove_dir_all(&dir);
+    if !dir.exists() || SPAWNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .arg("--cleanup-guest")
+            .arg(&dir)
+            .spawn();
+    }
+}
+
+/// Одноразовый режим очистки: ждёт, пока WebView2 отпустит файлы, и удаляет
+/// только временную папку гостя. Произвольные пути не принимаются.
+pub fn cleanup_guest_dir_when_free(raw: &str) {
+    let path = PathBuf::from(raw);
+    let (Ok(path), Ok(temp)) = (path.canonicalize(), std::env::temp_dir().canonicalize())
+    else {
+        return;
+    };
+    let is_guest_dir = path.parent() == Some(temp.as_path())
+        && path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(|n| n.starts_with("orvyn-guest-"))
+            .unwrap_or(false);
+    if !is_guest_dir {
+        return;
+    }
+    for _ in 0..50 {
+        let _ = std::fs::remove_dir_all(&path);
+        if !path.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// Подчищает папки гостя, оставшиеся после падения процесса.
+/// Вызывать только после захвата мьютекса гостя: второй гость одновременно
+/// не запускается, поэтому все чужие `orvyn-guest-*` — мусор.
+pub fn cleanup_stale_guest_dirs() {
+    let current = guest_dir();
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("orvyn-guest-") {
+            continue;
+        }
+        if current.as_deref() == Some(path.as_path()) {
+            continue;
+        }
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// Директория данных профиля.
+/// Для профиля по умолчанию — корень %APPDATA%\Orvyn (существующие данные).
+/// Для остальных — %APPDATA%\Orvyn\profiles\<id>.
+/// Для гостя — временная папка, созданная при старте.
+pub fn profile_dir(profile_id: &str) -> PathBuf {
+    if profile_id == GUEST_PROFILE_ID {
+        if let Some(dir) = guest_dir() {
+            return dir;
+        }
+        // Гость без временной папки не должен писать в основной профиль.
+        return std::env::temp_dir().join("orvyn-guest-unknown");
+    }
+    if profile_id == DEFAULT_PROFILE_ID {
+        base_dir()
+    } else {
+        base_dir().join("profiles").join(profile_id)
+    }
+}
+
+/// Путь к store.json профиля.
+pub fn profile_store_path(profile_id: &str) -> PathBuf {
+    profile_dir(profile_id).join("store.json")
+}
+
+/// Информация о профиле для меню профилей.
+#[derive(Clone, Debug)]
+pub struct ProfileInfo {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub is_default: bool,
+}
+
+/// Глобальные метаданные профилей: отображаемое имя и цвет аватара.
+/// Лежат в `%APPDATA%\Orvyn\profiles.json`, а не в store.json, потому что
+/// store.json у каждого профиля свой — иначе имя/цвет были бы видны только
+/// из того профиля, где их задали.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfilesMeta {
+    pub names: std::collections::HashMap<String, String>,
+    pub colors: std::collections::HashMap<String, String>,
+}
+
+pub fn profiles_meta_path() -> PathBuf {
+    base_dir().join("profiles.json")
+}
+
+pub fn valid_profile_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+/// Допустимый ID профиля: только буквы/цифры/`_`/`-`. Защищает пути
+/// `profiles/<id>` от `..` и разделителей, если команда пришла с ошибкой.
+pub fn valid_profile_slug(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 60
+        && id.chars().all(|x| x.is_ascii_alphanumeric() || x == '_' || x == '-')
+}
+
+fn normalize_profiles_meta(meta: &mut ProfilesMeta) {
+    meta.names.retain(|id, name| {
+        !id.is_empty()
+            && id.len() <= 60
+            && id.chars().all(|x| x.is_alphanumeric() || x == '_' || x == '-')
+            && !name.trim().is_empty()
+    });
+    for name in meta.names.values_mut() {
+        *name = name.trim().chars().take(40).collect();
+    }
+    meta.colors.retain(|id, c| {
+        !id.is_empty()
+            && id.len() <= 60
+            && id.chars().all(|x| x.is_alphanumeric() || x == '_' || x == '-')
+            && valid_profile_color(c)
+    });
+}
+
+pub fn load_profiles_meta() -> ProfilesMeta {
+    let mut meta = std::fs::read_to_string(profiles_meta_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<ProfilesMeta>(&s).ok())
+        .unwrap_or_default();
+    normalize_profiles_meta(&mut meta);
+    meta
+}
+
+pub fn save_profiles_meta(meta: &ProfilesMeta) {
+    let mut out = meta.clone();
+    normalize_profiles_meta(&mut out);
+    let Ok(json) = serde_json::to_string_pretty(&out) else { return };
+    if let Some(parent) = profiles_meta_path().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = write_atomic(&profiles_meta_path(), json.as_bytes()) {
+        crate::logging::warn(&format!("не удалось сохранить profiles.json: {e}"));
+    }
+}
+
+/// Переносит старые цвета из store.json в глобальные метаданные.
+/// Вызывается при старте; уже существующие записи не перезаписывает.
+pub fn merge_profile_colors(seed: &std::collections::HashMap<String, String>) {
+    if seed.is_empty() {
+        return;
+    }
+    let mut meta = load_profiles_meta();
+    let mut changed = false;
+    for (id, color) in seed {
+        if valid_profile_color(color) && !meta.colors.contains_key(id) {
+            meta.colors.insert(id.clone(), color.clone());
+            changed = true;
+        }
+    }
+    if changed {
+        save_profiles_meta(&meta);
+    }
+}
+
+/// Имя профиля для интерфейса. Для профиля по умолчанию — «Профиль 1»,
+/// для остальных — сохранённое имя либо id с пробелами вместо подчёркиваний.
+pub fn profile_display_name(profile_id: &str) -> String {
+    if profile_id == GUEST_PROFILE_ID {
+        return "Гость".to_string();
+    }
+    let meta = load_profiles_meta();
+    if let Some(name) = meta.names.get(profile_id) {
+        return name.clone();
+    }
+    if profile_id == DEFAULT_PROFILE_ID {
+        DEFAULT_PROFILE_NAME.to_string()
+    } else {
+        profile_id.replace('_', " ")
+    }
+}
+
+/// Стабильный id из введённого имени: латиница/цифры, остальное — `_`.
+/// Кириллица не попадает в имя папки, поэтому для неё используется `profile`.
+pub fn profile_id_from_name(name: &str) -> String {
+    let mut s = String::new();
+    let mut last_us = false;
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+            last_us = false;
+        } else if (c.is_whitespace() || c == '-' || c == '_') && !last_us {
+            s.push('_');
+            last_us = true;
+        }
+    }
+    let s = s.trim_matches('_').to_string();
+    if s.is_empty() {
+        "profile".to_string()
+    } else {
+        s.chars().take(32).collect()
+    }
+}
+
+/// Подбирает свободный id профиля, не трогая уже существующие папки.
+pub fn unique_profile_id(base: &str) -> String {
+    let base = if base.is_empty() { "profile" } else { base };
+    let mut id = base.to_string();
+    let mut n = 2;
+    while id == DEFAULT_PROFILE_ID || id == GUEST_PROFILE_ID || profile_dir(&id).exists() {
+        id = format!("{base}_{n}");
+        n += 1;
+        if n > 999 {
+            break;
+        }
+    }
+    id
+}
+
+/// Список всех профилей: профиль по умолчанию + профили из profiles/.
+pub fn list_profiles() -> Vec<ProfileInfo> {
+    let meta = load_profiles_meta();
+    let mut out: Vec<ProfileInfo> = Vec::new();
+    out.push(ProfileInfo {
+        id: DEFAULT_PROFILE_ID.to_string(),
+        name: meta
+            .names
+            .get(DEFAULT_PROFILE_ID)
+            .cloned()
+            .unwrap_or_else(|| DEFAULT_PROFILE_NAME.to_string()),
+        color: meta
+            .colors
+            .get(DEFAULT_PROFILE_ID)
+            .cloned()
+            .unwrap_or_else(|| profile_color(DEFAULT_PROFILE_ID)),
+        is_default: true,
+    });
+    let profiles_dir = base_dir().join("profiles");
+    if let Ok(entries) = std::fs::read_dir(&profiles_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if let Some(id) = path.file_name().and_then(|s| s.to_str()) {
+                    if id != DEFAULT_PROFILE_ID && id != GUEST_PROFILE_ID {
+                        out.push(ProfileInfo {
+                            id: id.to_string(),
+                            name: meta
+                                .names
+                                .get(id)
+                                .cloned()
+                                .unwrap_or_else(|| id.replace('_', " ")),
+                            color: meta
+                                .colors
+                                .get(id)
+                                .cloned()
+                                .unwrap_or_else(|| profile_color(id)),
+                            is_default: false,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // Профиль по умолчанию всегда первый, остальные — по имени.
+    if out.len() > 2 {
+        out[1..].sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
+    out
+}
+
+/// Стабильный цвет профиля по его ID (хром-стиль: круг с буквой на цветном фоне).
+pub fn profile_color(profile_id: &str) -> String {
+    // Гость в Chrome — нейтральный серый, а не случайный цвет.
+    if profile_id == GUEST_PROFILE_ID {
+        return "#5f6368".to_string();
+    }
+    const COLORS: [&str; 8] = [
+        "#4285f4", "#ea4335", "#fbbc05", "#34a853",
+        "#46c06f", "#ab47bc", "#ff7043", "#29b6f6",
+    ];
+    let mut h: u32 = 0;
+    for c in profile_id.chars() {
+        h = h.wrapping_mul(31).wrapping_add(c as u32);
+    }
+    COLORS[(h % COLORS.len() as u32) as usize].to_string()
+}
+
+/// Первая буква профиля для аватара.
+pub fn profile_initial(profile_id: &str) -> String {
+    profile_display_name(profile_id)
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string())
 }
 
 fn backup_path() -> PathBuf {
@@ -976,30 +2151,14 @@ pub struct RunMarker {
 /// Ставит маркер запуска и возвращает маркер предыдущего запуска, если он остался.
 /// Оставшийся маркер значит, что прошлый процесс не завершился штатно.
 pub fn begin_run() -> Option<RunMarker> {
-    let p = marker_path();
-    let previous = std::fs::read_to_string(&p)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<RunMarker>(&raw).ok());
-    let marker = RunMarker {
-        pid: std::process::id(),
-        started: now(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-    };
-    if let Ok(json) = serde_json::to_string(&marker) {
-        if let Err(e) = std::fs::write(&p, json) {
-            crate::logging::warn(&format!("не удалось записать маркер запуска: {e}"));
-        }
-    }
-    previous
+    begin_run_profile(&current_profile())
 }
 
-/// Убирает маркер при штатном выходе.
+/// Убирает маркер при штатном выходе и стирает временные данные гостя.
+/// При аварийном завершении папку подчистит следующий запуск гостя.
 pub fn end_run() {
-    if let Err(e) = std::fs::remove_file(marker_path()) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            crate::logging::warn(&format!("не удалось удалить маркер запуска: {e}"));
-        }
-    }
+    end_run_profile(&current_profile());
+    cleanup_guest();
 }
 
 fn read_store(path: &std::path::Path) -> Option<Store> {
@@ -1022,45 +2181,7 @@ fn read_store(path: &std::path::Path) -> Option<Store> {
 }
 
 pub fn load() -> Store {
-    let mut store = load_from(&store_path(), &backup_path());
-    normalize(&mut store);
-    if let Err(e) = crate::db::init() {
-        crate::logging::error(&format!("SQLite недоступна, работаю на JSON: {e}"));
-    } else {
-        match crate::db::import_from(&store) {
-            Ok((h, b)) if h + b > 0 => crate::logging::info(&format!(
-                "база создана: импортировано истории {h}, закладок {b}"
-            )),
-            Ok(_) => {}
-            Err(e) => crate::logging::error(&format!("импорт в базу: {e}")),
-        }
-        match crate::db::load_history(2000) {
-            Ok(v) => store.history = v,
-            Err(e) => crate::logging::error(&format!("история не прочитана из базы: {e}")),
-        }
-        match crate::db::load_bookmarks() {
-            Ok(v) => store.bookmarks = v,
-            Err(e) => crate::logging::error(&format!("закладки не прочитаны из базы: {e}")),
-        }
-        if crate::db::ready() {
-            if let Ok((h, b)) = crate::db::counts() {
-                crate::logging::info(&format!("база: истории {h}, закладок {b}"));
-            }
-        }
-    }
-    match read_session_file() {
-        Some((tabs, active)) => {
-            store.session = tabs;
-            store.session_active = active;
-        }
-        None => {
-            if !store.session.is_empty() {
-                write_session_file(&store.session, store.session_active);
-            }
-        }
-    }
-    save(&store);
-    store
+    load_profile(DEFAULT_PROFILE_ID)
 }
 
 fn load_from(p: &std::path::Path, b: &std::path::Path) -> Store {
@@ -1086,6 +2207,36 @@ fn load_from(p: &std::path::Path, b: &std::path::Path) -> Store {
         },
     };
     store
+}
+
+/// Приводит введённый сайт к хосту для списков Memory Saver.
+pub fn clean_site(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let h = crate::security::host_of(t)
+        .or_else(|| crate::security::host_of(&format!("https://{t}")))
+        .unwrap_or_default();
+    let h = h.trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty()
+        || h.len() > 253
+        || !h
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':' || c == '[' || c == ']')
+    {
+        return None;
+    }
+    Some(h)
+}
+
+/// Сайт в списке? Учитываем поддомены: example.com покрывает m.example.com.
+pub fn site_list_matches(list: &[String], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    list.iter().any(|x| {
+        let x = x.trim_end_matches('.').to_ascii_lowercase();
+        !x.is_empty() && (host == x || host.ends_with(&format!(".{x}")))
+    })
 }
 
 fn normalize(store: &mut Store) {
@@ -1140,6 +2291,13 @@ fn normalize(store: &mut Store) {
         }
     }
     store.settings.homepage = normalize_home(&store.settings.homepage);
+    store.profile_colors.retain(|id, c| {
+        let hex = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+        let name = !id.is_empty()
+            && id.len() <= 60
+            && id.chars().all(|x| x.is_alphanumeric() || x == '_' || x == '-');
+        hex && name
+    });
     store.settings.window_mode = match store.settings.window_mode.as_str() {
         "maximized" => "maximized".to_string(),
         "fullscreen" => "fullscreen".to_string(),
@@ -1149,12 +2307,71 @@ fn normalize(store: &mut Store) {
         store.settings.theme = "dark".to_string();
     }
     store.settings.idle_minutes = store.settings.idle_minutes.min(240);
+    store.settings.memory_saver_mode = match store.settings.memory_saver_mode.as_str() {
+        "off" | "moderate" | "balanced" | "max" | "auto" | "custom" => {
+            store.settings.memory_saver_mode.clone()
+        }
+        _ => "balanced".to_string(),
+    };
+    if !store.settings.memory_saver {
+        store.settings.memory_saver_mode = "off".to_string();
+    } else if store.settings.memory_saver_mode == "off" {
+        store.settings.memory_saver = false;
+    }
+    store.settings.freeze_minutes = match store.settings.freeze_minutes {
+        0 => 1,
+        n => n.min(1440),
+    };
+    store.settings.discard_minutes = match store.settings.discard_minutes {
+        0 => store.settings.freeze_minutes.max(10),
+        n => n.max(store.settings.freeze_minutes.max(1)).min(1440),
+    };
+    store.settings.memory_pressure_pct = store.settings.memory_pressure_pct.clamp(3, 50);
+    store.settings.max_active_tabs = store.settings.max_active_tabs.min(200);
+    store.settings.energy_threshold_pct = store.settings.energy_threshold_pct.clamp(5, 50);
+    store.settings.minimize_mode = match store.settings.minimize_mode.as_str() {
+        "save" => "save".to_string(),
+        "max" => "max".to_string(),
+        _ => "instant".to_string(),
+    };
+    store.settings.minimize_minutes = store.settings.minimize_minutes.clamp(1, 120);
+    store.settings.password_autolock_min = store.settings.password_autolock_min.min(120);
+    let clean_list = |list: &mut Vec<String>| {
+        for x in list.iter_mut() {
+            if let Some(h) = clean_site(&x.clone()) {
+                *x = h;
+            } else {
+                x.clear();
+            }
+        }
+        list.retain(|x| !x.is_empty());
+        list.sort();
+        list.dedup();
+        list.truncate(200);
+    };
+    clean_list(&mut store.settings.ms_exceptions);
+    clean_list(&mut store.settings.ms_fast);
     store.settings.ram_limit_mb = match store.settings.ram_limit_mb {
         0 => 0,
         n => n.clamp(256, 16384),
     };
+    // Старый профиль мог хранить ddg как значение по умолчанию. Переносим его
+    // на Google один раз; после этого выбор пользователя остаётся его выбором.
+    if !store.settings.search_engine_migrated {
+        if store.settings.search_engine == "ddg" {
+            store.settings.search_engine = "google".to_string();
+        }
+        store.settings.search_engine_migrated = true;
+    }
     store.settings.search_engine = store.settings.engine().to_string();
     store.settings.translate_lang = clean_lang(&store.settings.translate_lang);
+    store.settings.adblock_rules_url = store.settings.adblock_rules_url.trim().to_string();
+    if !store.settings.adblock_rules_url.is_empty()
+        && !store.settings.adblock_rules_url.starts_with("https://")
+        && !store.settings.adblock_rules_url.starts_with("http://")
+    {
+        store.settings.adblock_rules_url.clear();
+    }
     store.settings.sanitize_appearance();
     store.themes.retain(|t| !t.name.trim().is_empty());
     for t in &mut store.themes {
@@ -1218,7 +2435,12 @@ fn normalize(store: &mut Store) {
 }
 
 pub fn save(store: &Store) {
-    let p = store_path();
+    save_profile(store, &current_profile())
+}
+
+/// Сохраняет store.json профиля (атомарная запись).
+pub fn save_profile(store: &Store, profile_id: &str) {
+    let p = profile_store_path(profile_id);
     // История и закладки живут в SQLite, сессия — в session.json.
     // В store.json остаются только настройки и небольшие списки.
     let mut out = store.clone();
@@ -1235,13 +2457,154 @@ pub fn save(store: &Store) {
             return;
         }
     };
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     if let Err(e) = write_atomic(&p, json.as_bytes()) {
-        crate::logging::error(&format!("не удалось сохранить store.json: {e}"));
-        // Последняя попытка без атомарной замены, чтобы не потерять изменения.
+        crate::logging::error(&format!("не удалось сохранить store.json профиля {profile_id}: {e}"));
         if let Err(e2) = std::fs::write(&p, &json) {
-            crate::logging::error(&format!("прямая запись store.json тоже не удалась: {e2}"));
+            crate::logging::error(&format!("прямая запись store.json профиля {profile_id} тоже не удалась: {e2}"));
         }
     }
+}
+
+/// Загружает Store профиля. Для профиля по умолчанию — существующие данные в корне.
+pub fn load_profile(profile_id: &str) -> Store {
+    let p = profile_store_path(profile_id);
+    let b = p.with_extension("json.bak");
+    let mut store = match read_store(&p) {
+        Some(s) => {
+            if let Err(e) = std::fs::copy(&p, &b) {
+                crate::logging::warn(&format!("не удалось обновить резервную копию профиля {profile_id}: {e}"));
+            }
+            s
+        }
+        None => match read_store(&b) {
+            Some(s) => {
+                crate::logging::warn(&format!("store.json профиля {profile_id} не прочитан, восстановлен из резервной копии"));
+                s
+            }
+            None => Store::default(),
+        },
+    };
+    normalize(&mut store);
+    crate::db::set_db_dir(profile_dir(profile_id));
+    if let Err(e) = crate::db::init() {
+        crate::logging::error(&format!("SQLite недоступна для профиля {profile_id}, работаю на JSON: {e}"));
+    } else {
+        match crate::db::import_from(&store) {
+            Ok((h, b)) if h + b > 0 => crate::logging::info(&format!(
+                "база профиля {profile_id} создана: импортировано истории {h}, закладок {b}"
+            )),
+            Ok(_) => {}
+            Err(e) => crate::logging::error(&format!("импорт в базу профиля {profile_id}: {e}")),
+        }
+        match crate::db::load_history(2000) {
+            Ok(v) => store.history = v,
+            Err(e) => crate::logging::error(&format!("история профиля {profile_id} не прочитана из базы: {e}")),
+        }
+        match crate::db::load_bookmarks() {
+            Ok(v) => store.bookmarks = v,
+            Err(e) => crate::logging::error(&format!("закладки профиля {profile_id} не прочитаны из базы: {e}")),
+        }
+        if crate::db::ready() {
+            if let Ok((h, b)) = crate::db::counts() {
+                crate::logging::info(&format!("база профиля {profile_id}: истории {h}, закладок {b}"));
+            }
+        }
+    }
+    match read_session_file_profile(profile_id) {
+        Some((tabs, active)) => {
+            store.session = tabs;
+            store.session_active = active;
+        }
+        None => {
+            if !store.session.is_empty() {
+                write_session_file_profile(profile_id, &store.session, store.session_active);
+            }
+        }
+    }
+    save_profile(&store, profile_id);
+    store
+}
+
+/// Читает session.json профиля.
+pub fn read_session_file_profile(profile_id: &str) -> Option<(Vec<SessionTab>, usize)> {
+    let p = profile_dir(profile_id).join("session.json");
+    let raw = std::fs::read_to_string(&p).ok()?;
+    let mut file: SessionFile = match serde_json::from_str(&raw) {
+        Ok(f) => f,
+        Err(e) => {
+            crate::logging::error(&format!("session.json профиля {profile_id} повреждён: {e}"));
+            return None;
+        }
+    };
+    file.tabs.retain(|t| !t.url.is_empty());
+    if file.tabs.is_empty() {
+        return None;
+    }
+    let active = file.active.min(file.tabs.len().saturating_sub(1));
+    Some((tabs_to_session_tabs(file.tabs), active))
+}
+
+/// Пишет session.json профиля.
+pub fn write_session_file_profile(profile_id: &str, tabs: &[SessionTab], active: usize) {
+    let p = profile_dir(profile_id).join("session.json");
+    let file = SessionFile {
+        tabs: tabs.to_vec(),
+        active,
+    };
+    let Ok(json) = serde_json::to_string(&file) else {
+        return;
+    };
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = write_atomic(&p, json.as_bytes()) {
+        crate::logging::error(&format!("не удалось сохранить сессию профиля {profile_id}: {e}"));
+    }
+}
+
+/// Маркер запуска профиля.
+pub fn profile_marker_path(profile_id: &str) -> PathBuf {
+    profile_dir(profile_id).join("run.marker")
+}
+
+/// Ставит маркер запуска профиля.
+pub fn begin_run_profile(profile_id: &str) -> Option<crate::storage::RunMarker> {
+    let p = profile_marker_path(profile_id);
+    let previous = std::fs::read_to_string(&p)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<RunMarker>(&raw).ok());
+    let marker = RunMarker {
+        pid: std::process::id(),
+        started: now(),
+        version: "1.1".to_string(),
+    };
+    if let Ok(json) = serde_json::to_string(&marker) {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&p, json) {
+            crate::logging::warn(&format!("не удалось записать маркер запуска профиля {profile_id}: {e}"));
+        }
+    }
+    previous
+}
+
+/// Убирает маркер профиля при штатном выходе.
+pub fn end_run_profile(profile_id: &str) {
+    let p = profile_marker_path(profile_id);
+    if let Err(e) = std::fs::remove_file(&p) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            crate::logging::warn(&format!("не удалось удалить маркер запуска профиля {profile_id}: {e}"));
+        }
+    }
+}
+
+/// Превращает Vec<SessionTab> из JSON (старые поля) в текущий тип.
+fn tabs_to_session_tabs(tabs: Vec<SessionTab>) -> Vec<SessionTab> {
+    tabs
 }
 
 pub fn add_history(store: &mut Store, url: &str, title: &str) {
@@ -1292,7 +2655,8 @@ mod tests {
     #[test]
     fn defaults_are_v1() {
         let s = Settings::default();
-        assert_eq!(s.engine(), "ddg");
+        assert_eq!(s.engine(), "google");
+        assert_eq!(s.newtab_search_style, "chrome");
         assert_eq!(s.theme, "dark");
         assert!(s.restore_session);
         assert!(s.memory_saver);
@@ -1317,7 +2681,7 @@ mod tests {
         let mut s = Settings::default();
         s.ui_style = "netscape".into();
         s.sanitize_appearance();
-        assert_eq!(s.ui_style, "orvyn");
+        assert_eq!(s.ui_style, "chrome");
 
         let mut s = Settings::default();
         s.ui_style = "chrome".into();
@@ -1329,7 +2693,8 @@ mod tests {
     fn wallpaper_presets_are_kept_and_garbage_dropped() {
         for valid in [
             "none", "aurora", "chrome", "firefox", "orvyn", "solid", "gradient", "grid",
-            "dots", "paper", "soft",
+            "dots", "paper", "soft", "sunset", "mountains", "dunes", "waves", "forest",
+            "space", "shapes",
         ] {
             let mut s = Settings::default();
             s.wallpaper = valid.to_string();
@@ -1353,6 +2718,49 @@ mod tests {
         assert!(st.protection_for("example.com"));
         assert!(st.site_rules.is_empty());
         st.settings.protection_on = false;
+        assert!(!st.protection_for("example.com"));
+    }
+
+    #[test]
+    fn youtube_block_toggle_is_separate_from_protection() {
+        let mut st = Store::default();
+        assert!(st.settings.youtube_block_ads);
+        assert!(st.youtube_for("www.youtube.com"));
+
+        st.set_youtube("www.youtube.com", false);
+        assert!(!st.youtube_for("www.youtube.com"));
+        // Общая защита на сайте остаётся включённой.
+        assert!(st.protection_for("www.youtube.com"));
+        assert_eq!(st.site_rules.len(), 1);
+
+        st.set_youtube("www.youtube.com", true);
+        assert!(st.youtube_for("www.youtube.com"));
+        assert!(st.site_rules.is_empty());
+
+        // Главный выключатель YouTube отменяет блокировку на всех сайтах,
+        // не стирая само правило сайта.
+        st.set_youtube("music.youtube.com", false);
+        st.settings.youtube_block_ads = false;
+        assert!(!st.youtube_for("www.youtube.com"));
+        assert!(!st.youtube_for("music.youtube.com"));
+        st.settings.youtube_block_ads = true;
+        assert!(st.youtube_for("www.youtube.com"));
+        assert!(!st.youtube_for("music.youtube.com"));
+    }
+
+    #[test]
+    fn old_store_without_youtube_fields_still_loads() {
+        // Старый store.json без полей рекламы: serde(default) даёт включённые
+        // правила и не теряет существующие исключения.
+        let json = r#"{
+            "version": 1,
+            "settings": { "theme": "dark" },
+            "site_rules": [{ "host": "example.com", "protection": false }]
+        }"#;
+        let st: Store = serde_json::from_str(json).expect("old store must load");
+        assert!(st.settings.youtube_block_ads);
+        assert!(st.settings.adblock_rules_auto_update);
+        assert!(st.youtube_for("example.com"));
         assert!(!st.protection_for("example.com"));
     }
 
@@ -1468,6 +2876,11 @@ mod tests {
             title: "E".into(),
             pinned: true,
             group: "Учёба".into(),
+            scroll_x: 0.0,
+            scroll_y: 0.0,
+            nav_history: Vec::new(),
+            nav_pos: 0,
+            favicon: String::new(),
         });
         st.session_active = 0;
         let json = serde_json::to_string(&st).unwrap();

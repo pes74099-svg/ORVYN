@@ -59,7 +59,41 @@ impl App {
             }
             "resume" => {
                 if downloads::control(id, "resume") {
-                    self.downloads[pos].state = "progress".to_string();
+                    let d = &mut self.downloads[pos];
+                    d.state = "progress".to_string();
+                    d.finished = 0;
+                }
+            }
+            "retry" => {
+                if downloads::control(id, "resume") {
+                    let d = &mut self.downloads[pos];
+                    d.state = "progress".to_string();
+                    d.reason.clear();
+                    d.finished = 0;
+                } else {
+                    // После отмены COM-операция уже освобождена, поэтому
+                    // «Повторить» честно открывает исходную ссылку в новой
+                    // вкладке: оттуда загрузка начнётся заново.
+                    let url = self.downloads[pos].url.clone();
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        downloads::forget(id);
+                        self.downloads.retain(|d| d.id != id);
+                        // new_tab активирует вкладку и тем самым закрывает панели.
+                        // В Firefox «Повторить» не выкидывает из списка загрузок,
+                        // поэтому возвращаем открытую панель на место.
+                        let reopen = self.panel.as_deref() == Some("downloads");
+                        self.new_tab(Some(url), true);
+                        if reopen {
+                            self.panel = Some("downloads".to_string());
+                        }
+                        self.status =
+                            "Продолжить автоматически не удалось — открыл ссылку в новой вкладке."
+                                .to_string();
+                    } else {
+                        self.status =
+                            "Не удалось продолжить: откройте ссылку и скачайте файл заново."
+                                .to_string();
+                    }
                 }
             }
             "cancel" => {
@@ -68,6 +102,7 @@ impl App {
                     let d = &mut self.downloads[pos];
                     d.state = "canceled".to_string();
                     d.speed = 0;
+                    d.finished = storage::now();
                     downloads::forget(id);
                 }
             }
@@ -106,9 +141,9 @@ impl App {
     }
 
     pub(super) fn refresh_downloads(&mut self, force: bool) {
-        if self.panel.as_deref() != Some("downloads") && !force {
-            return;
-        }
+        // Раньше обновление шло только при открытой панели, поэтому кольцо
+        // прогресса на кнопке загрузок замирало, пока панель закрыта.
+        // Теперь состояние обновляется всегда, но не чаще 300 мс.
         if force || self.last_dl_ui.elapsed() >= Duration::from_millis(300) {
             self.last_dl_ui = Instant::now();
             self.refresh();

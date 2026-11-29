@@ -8,8 +8,10 @@ mod chrome;
 mod download_ui;
 mod events;
 mod importer;
+mod install_page;
 mod pages;
 mod passwords;
+mod scripts;
 mod state;
 
 use std::collections::{HashMap, HashSet};
@@ -28,31 +30,30 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
 use tao::platform::windows::WindowExtWindows;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    IsIconic, SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE,
 };
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2Profile2,
-    ICoreWebView2Profile4, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_8,
+    ICoreWebView2Profile4, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2_8,
     COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
     COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
     COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
     COREWEBVIEW2_PERMISSION_STATE_DENY,
 };
-use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{
-    GetCurrentThread, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
-    SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 
-// EmptyWorkingSet из psapi.h — декларируем напрямую, т.к. не всегда есть в биндингах windows-rs.
-extern "system" {
-    fn EmptyWorkingSet(handle: *mut std::ffi::c_void) -> i32;
-}
+// EmptyWorkingSet из psapi.h больше не вызывается: принудительный сброс
+// рабочего набора живого WebView2 мог задеть TSF-контекст ctfmon.exe и
+// привести к Windows fail fast. Память освобождает сам WebView2.
 
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
-    PermissionRequestedEventHandler, SetPermissionStateCompletedHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, SetPermissionStateCompletedHandler,
+    TrySuspendCompletedHandler,
 };
 use windows::core::{Interface, PCWSTR, PWSTR};
 use wry::{
@@ -63,9 +64,135 @@ use wry::{
 const CHROME_H: f64 = 92.0;
 const TABBAR_H: f64 = 38.0;
 const TOOLBAR_H: f64 = 54.0;
+// Chrome 158: таб-стрип 40 + тулбар 46 (замерено по окну 1x).
+const TABBAR_CHROME_H: f64 = 40.0;
+const TOOLBAR_CHROME_H: f64 = 46.0;
+// Firefox: 42 + 50.
+const TABBAR_FIREFOX_H: f64 = 42.0;
+const TOOLBAR_FIREFOX_H: f64 = 50.0;
 const TOOLBAR_ROW_H: f64 = 88.0;
 const BOOKMARKS_H: f64 = 32.0;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Снимает фокус с поля ввода, включая shadow DOM и same-origin iframe.
+/// Нужен перед заморозкой/выгрузкой/закрытием WebView: живой TSF-контекст
+/// (ctfmon.exe) не любит, когда его text store уничтожают.
+const DEFOCUS_JS: &str = r#"(() => {
+  try {
+    const deep = (doc) => {
+      let a = doc.activeElement;
+      for (let i = 0; a && i < 8; i++) {
+        if (a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+        else break;
+      }
+      return a;
+    };
+    const blur = (doc) => {
+      const a = deep(doc);
+      if (!a) return;
+      try {
+        if (a.tagName === "IFRAME" && a.contentDocument) blur(a.contentDocument);
+      } catch (e) {}
+      try { if (a.blur) a.blur(); } catch (e) {}
+    };
+    blur(document);
+    const s = window.getSelection && window.getSelection();
+    if (s && s.removeAllRanges) s.removeAllRanges();
+  } catch (e) {}
+})()"#;
+
+/// Опрос страницы перед заморозкой/выгрузкой. Отвечает одним IPC-сообщением.
+const MS_PROBE_JS: &str = r#"(() => {
+  let media = false, form = false, typing = false;
+  try {
+    media = Array.prototype.some.call(document.querySelectorAll("video,audio"), (m) =>
+      !m.paused && !m.ended && m.readyState > 2);
+  } catch (e) {}
+  try {
+    const dirty = (el) => {
+      if (!el || el.disabled || el.readOnly || el.type === "hidden") return false;
+      if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+      if (el.tagName === "SELECT") return el.selectedIndex > 0 && el.value !== el.defaultValue;
+      return !!(el.value && el.value !== el.defaultValue);
+    };
+    const deepActive = (doc) => {
+      let a = doc.activeElement;
+      for (let i = 0; a && i < 8; i++) {
+        if (a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+        else break;
+      }
+      return a;
+    };
+    const isEdit = (el) => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    const focused = !!(document.hasFocus && document.hasFocus());
+    const a = deepActive(document);
+    if (focused && isEdit(a)) {
+      // Фокус в поле ввода держит TSF/IME-контекст. Такую вкладку нельзя
+      // замораживать/выгружать: ctfmon.exe может упасть с Fail Fast.
+      typing = true;
+      form = a.isContentEditable ? !!(a.textContent && a.textContent.trim()) : dirty(a);
+    } else if (focused && a && a.tagName === "IFRAME") {
+      // Фокус мог уйти в поле внутри iframe. Для same-origin смотрим глубже,
+      // для cross-origin считаем, что там может быть живой редактор.
+      try {
+        const d = a.contentDocument;
+        if (d) {
+          const b = deepActive(d);
+          if (isEdit(b)) {
+            typing = true;
+            form = b.isContentEditable ? !!(b.textContent && b.textContent.trim()) : dirty(b);
+          }
+        } else {
+          typing = true;
+        }
+      } catch (e) {
+        typing = true;
+      }
+    }
+    if (!form) {
+      form = Array.prototype.some.call(document.querySelectorAll("input,textarea,select"), dirty);
+    }
+  } catch (e) {}
+  let icon = "";
+  try {
+    const l = document.querySelector('link[rel~="icon"]');
+    if (l && l.href) icon = l.href;
+  } catch (e) {}
+  if (!icon) { try { icon = location.origin + "/favicon.ico"; } catch (e) {} }
+  let x = 0, y = 0;
+  try { x = window.scrollX || 0; y = window.scrollY || 0; } catch (e) {}
+  try {
+    window.ipc.postMessage(JSON.stringify({
+      rb: "msstate", media: !!media, form: !!form, typing: !!typing,
+      pip: !!document.pictureInPictureElement,
+      streams: window.__orvynMediaStreams || 0,
+      x: x, y: y, icon: icon
+    }));
+  } catch (e) {}
+})()"#;
+/// Нужны для клип-региона chrome-слоя: панель рисуется поверх страницы.
+const PANEL_W: f64 = 352.0;
+const PANEL_GAP: f64 = 10.0;
+
+// GDI-регион окна: chrome-WebView обрезается до верхней строки + прямоугольника
+// панели, поэтому страница остаётся видимой и не меняет размер. Объявляем напрямую,
+// чтобы не расширять фичи windows-rs ради четырёх функций.
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+    fn CombineRgn(dst: isize, src1: isize, src2: isize, mode: i32) -> i32;
+    fn SetWindowRgn(hwnd: isize, hrgn: isize, redraw: i32) -> i32;
+    fn DeleteObject(obj: isize) -> i32;
+    /// Цвет сплошной кисти (COLORREF = 0x00BBGGRR).
+    fn CreateSolidBrush(color: u32) -> isize;
+}
+const RGN_OR: i32 = 2;
+
+#[link(name = "user32")]
+extern "system" {
+    fn SetClassLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+    fn InvalidateRect(hwnd: isize, rect: isize, erase: i32) -> i32;
+}
+const GCLP_HBRBACKGROUND: i32 = -10;
 
 /// Процентное кодирование для адреса страницы в Google Translate.
 fn google_translate_url(url: &str, lang: &str) -> String {
@@ -330,9 +457,38 @@ enum UserEvent {
     SaveError(String),
     WarpStatus(String, String),
     WarpAction(Result<String, String>),
+    /// Активный локальный SOCKS-порт WARP (None — трафик идёт напрямую).
+    VpnProxy(Option<u16>),
     AiReply(Result<ai::Reply, String>),
     AiPageText(String),
+    /// Фоновая проверка утечек: список (id записи, сколько раз встречался).
+    Breach(Result<Vec<(u64, u64)>, String>),
     Update(Result<update::Release, String>),
+    /// Обновление правил блокировки рекламы.
+    RulesUpdated(Result<adblock::Rules, String>),
+    /// Ответ/событие GM-моста для вкладки.
+    Gm { tab_id: usize, payload: String },
+    /// @require/@resource докачаны: пересобрать внедряемый бандл.
+    ScriptsChanged,
+    /// Переход на `.user.js`: показать страницу установки, а не скачивать файл.
+    UserscriptUrl { id: usize, url: String },
+    /// Код для страницы установки скачан.
+    UserscriptPageFetched {
+        id: usize,
+        token: String,
+        url: String,
+        result: Result<String, String>,
+    },
+    /// Код скрипта из каталога скачан и ждёт подтверждения разрешений.
+    UserscriptFetched(Result<crate::userscripts_catalog::Prepared, String>),
+    /// Установка подтверждённого скрипта завершилась.
+    UserscriptInstalled(Result<String, String>),
+    /// Попытка обновить каталог из Greasy Fork завершилась.
+    UserscriptCatalogRefreshed(Result<usize, String>),
+    /// WebView2 сообщил о падении процесса: kind по COREWEBVIEW2_PROCESS_FAILED_KIND.
+    ProcessFailed { id: usize, kind: i32 },
+    /// Завершилась попытка заморозки (TrySuspend).
+    Frozen { id: usize, ok: bool },
     Quit,
 }
 
@@ -366,8 +522,42 @@ struct Tab {
     heap_mb: f64,
     /// Приватная память процесса WebView2 вкладки в МБ (замер ОС, не только JS).
     private_mb: f64,
+    /// Загрузка CPU процесса вкладки, % (как в диспетчере задач).
+    cpu_pct: f32,
+    /// Предыдущие тики CPU процесса вкладки.
+    cpu_ticks: u64,
+    /// Первый показ страницы ещё не завершён: держим WebView скрытым,
+    /// пока не придёт PageLoadEvent::Finished, чтобы не показывать пустой чёрный слой.
+    first_load: bool,
     /// Название группы вкладок (пусто — без группы).
     group: String,
+    /// WebView2 переведён в TrySuspend (заморожен), контроллер ещё жив.
+    frozen: bool,
+    /// Запрос TrySuspend уже отправлен и ждёт завершения.
+    freeze_pending: bool,
+    /// Последняя известная позиция прокрутки (для возврата после выгрузки).
+    last_scroll: (f64, f64),
+    /// Куда прокрутить страницу после следующей загрузки.
+    scroll_restore: Option<(f64, f64)>,
+    /// Фавикон вкладки (URL) для заглушки, карточки и вкладки.
+    favicon: String,
+    /// Своя история навигации: URL и текущая позиция.
+    nav_history: Vec<String>,
+    nav_pos: usize,
+    /// Когда последний раз опрашивали страницу перед заморозкой/выгрузкой.
+    ms_probe_at: Option<Instant>,
+    /// На странице играет видео/аудио (по данным JS).
+    ms_media: bool,
+    /// В форме есть неотправленный ввод.
+    ms_form: bool,
+    /// В документе есть поле ввода в фокусе (живой TSF/IME-контекст).
+    ms_focus: bool,
+    /// Открыт Picture-in-Picture.
+    ms_pip: bool,
+    /// Активные потоки камеры/микрофона/экрана.
+    ms_streams: u32,
+    /// Почему вкладку нельзя трогать (для карточки/отладки).
+    ms_block: String,
 }
 
 /// Возвращает PID процесса WebView2 по его окну (hwnd).
@@ -382,20 +572,41 @@ fn webview_pid_by_hwnd(hwnd: *mut std::ffi::c_void) -> u32 {
     pid
 }
 
-/// Принудительно сбрасывает рабочий набор процесса (текстуры, неиспользуемые страницы памяти),
-/// чтобы вкладка в спящем режиме не «съедала» ОЗУ.
-fn empty_working_set(pid: u32) {
+/// Имя исполняемого файла по pid в нижнем регистре (пусто — процесс уже завершился).
+/// Нужно, чтобы не завершить чужой процесс после переиспользования PID.
+pub(super) fn process_image_name(pid: u32) -> String {
+    if pid == 0 {
+        return String::new();
+    }
     let Ok(handle) = (unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+        windows::Win32::System::Threading::OpenProcess(
+            windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION,
             false,
             pid,
         )
     }) else {
-        return;
+        return String::new();
     };
-    let _ = unsafe { EmptyWorkingSet(handle.0) };
-    let _ = unsafe { CloseHandle(handle) };
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe {
+        windows::Win32::System::Threading::QueryFullProcessImageNameW(
+            handle,
+            windows::Win32::System::Threading::PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .is_ok();
+    let _ = unsafe { windows::Win32::Foundation::CloseHandle(handle) };
+    if !ok || len == 0 {
+        return String::new();
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    path.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 struct ClosedTab {
@@ -417,42 +628,113 @@ struct DownloadItem {
     state: String,
     /// Почему загрузка придержана (пусто — обычная загрузка).
     reason: String,
+    /// Вкладка, из которой началась загрузка (0 — неизвестно).
+    tab: usize,
+    /// Начало загрузки (unix-время, секунды).
+    created: u64,
+    /// Конец загрузки (unix-время, секунды; 0 — ещё идёт).
+    finished: u64,
 }
 
 struct App {
     window: Window,
     maximized: bool,
+    /// Окно свёрнуто (WM_SIZE/SIZE_MINIMIZED). В этом состоянии layout() не трогает
+    /// WebView: нулевые размеры ломают раскладку страниц и дают вспышку при возврате.
+    minimized: bool,
+    /// Приостановка частиц по настройке: true, когда открыты настройки.
+    particle_pause_active: bool,
+    /// Кэш приглушения украшений (полноэкранное видео).
+    particle_dim_active: bool,
+    /// Момент сворачивания — отсчёт для режимов «Экономия»/«Максимальная экономия».
+    minimized_since: Option<Instant>,
+    /// Экономия при сворачивании уже применена (одна серия, без повторов).
+    minimize_handled: bool,
+    /// Вкладки опрошены перед экономией; действие выполняется через тик.
+    minimize_probed: bool,
     /// Окно развёрнуто на весь экран (F11).
     fullscreen: bool,
     /// Обычное окно было развёрнуто до входа в fullscreen (для корректного выхода F11).
     maximized_before_fullscreen: bool,
     /// ID вкладки, чьё видео сейчас в полноэкранном режиме элемента (YouTube F и т.п.).
     video_fullscreen_tab: Option<usize>,
+    /// Окно переведено в borderless-fullscreen ради видео (F11 при этом не включён).
+    /// Нужен отдельный флаг: иначе выход из видео оставил бы окно без панели задач.
+    video_window_fullscreen: bool,
+    /// Было ли окно развёрнуто до входа в видео-полноэкран.
+    video_was_maximized: bool,
     /// Кэш видимости хром-бара для video fullscreen (чтобы не дёргать set_visible зря).
     last_video_fullscreen: bool,
+    /// Последний размер chrome-WebView: put_Bounds с тем же rect заставляет
+    /// WebView2 перерисовывать слой и на кадр может показать фон окна.
+    last_chrome_size: (f64, f64),
     chrome: WebView,
     web_context: WebContext,
     music_context: Option<(String, WebContext)>,
+    /// Отдельный WebView2-контекст для активного VPN: только он создаётся
+    /// с `--proxy-server`, поэтому через прокси идут все вкладки, а не только музыка.
+    vpn_context: Option<(u16, WebContext)>,
+    /// ID профиля: "default" — существующие данные в корне, иначе %APPDATA%\Orvyn\profiles\<id>.
+    profile_id: String,
+    /// Гостевой режим: данные во временной папке, профили не показываем.
+    guest: bool,
+    /// Кэш списка профилей. state() вызывается часто; чтение profiles.json
+    /// и обход profiles/ на каждый рендер — лишний диск и лаги.
+    profiles_cache: Vec<storage::ProfileInfo>,
+    /// Профили, открытые в других окнах (по именованным мьютексам).
+    profiles_running: std::collections::HashSet<String>,
     tabs: Vec<Tab>,
     active: usize,
     /// Последний активный индекс, для которого применена видимость/уровень памяти.
     /// usize::MAX означает «ещё не инициализирован», чтобы первая смена активной вкладки
     /// всегда применяла set_visible/set_memory_usage_level.
     last_active_idx: usize,
+    /// id вкладки, чей WebView сейчас реально показан. Новая вкладка показывается
+    /// только после первого кадра, и старая скрывается строго после показа новой —
+    /// иначе между ними просвечивает фон окна (белая/чёрная вспышка).
+    shown_tab: Option<usize>,
+    /// Вкладка, которую показали «под» старой, чтобы она отрисовала первый кадр.
+    /// Если пользователь переключился дальше, её нужно скрыть: иначе WebView2
+    /// продолжает считать её видимой и крутить анимации в фоне.
+    preload_tab: Option<usize>,
+    /// Вкладка, которую нужно скрыть после того, как новая уже отрисовалась.
+    /// Убирает «дыру» и чёрную вспышку при переключении: старая остаётся
+    /// видимой под новой до следующего тика.
+    hide_after: Vec<(usize, Instant)>,
     next_id: usize,
     store: storage::Store,
     panel: Option<String>,
-    /// Последнее состояние overlay, для которого применён z-order.
-    last_overlay: bool,
+    /// Последний режим z-order: 0 — контент сверху, 1 — открыта панель,
+    /// 2 — подсказки омнибокса (chrome сверху). u8::MAX — «пересчитать».
+    last_overlay: u8,
+    /// Chrome-WebView обрезан регионом (верхняя строка + панель).
+    chrome_clipped: bool,
+    /// Последний применённый клип-регион в физических пикселях:
+    /// (bar_w, bar_h, pop_x0, pop_y0, pop_x1, pop_y1); pop = -1,-1,-1,-1, если только строка.
+    chrome_region: Option<(i32, i32, i32, i32, i32, i32)>,
     /// Открыт список подсказок адресной строки: chrome-слой занимает всё окно.
     suggesting: bool,
+    /// Прямоугольник списка подсказок в логических пикселях: (x, y, w, h).
+    /// Chrome-слой обрезается до верхней строки + этого прямоугольника.
+    suggest_rect: Option<(f64, f64, f64, f64)>,
+    /// Прямоугольник карточки открытой панели в логических пикселях: (x, y, w, h).
+    /// Приходит из ui.html после рендера панели. Chrome-слой обрезается до верхней
+    /// строки + этого прямоугольника, а не всей колонки под панелью.
+    panel_rect: Option<(f64, f64, f64, f64)>,
+    /// Свернутые группы вкладок: множество имён групп, которые показываются только
+    /// через чип (вкладки внутри группы скрыты в таб-баре).
+    collapsed_groups: HashSet<String>,
     blocked: u32,
     /// Заблокировано на конкретной странице (ключ — хост страницы).
     blocked_site: HashMap<String, u32>,
     /// Какие сторонние домены чаще всего резались (для панели щита).
     blocked_domains: HashMap<String, u32>,
+    /// Сколько раз данные YouTube очищены от рекламы (для страницы состояния).
+    yt_blocked: u32,
     last_blocked: Instant,
     inject: String,
+    /// Вариант внедрения для приватного окна: скрипты выключены по умолчанию.
+    inject_private: String,
     proxy_status: String,
     proxy: EventLoopProxy<UserEvent>,
     /// Канал в высокоприоритетный IPC-поток для событий активной вкладки (исключает микрофризы при 4K/60fps).
@@ -461,17 +743,25 @@ struct App {
     guard: security::Guard,
     perms: Perms,
     downloads: Vec<DownloadItem>,
+    /// ID загрузки, для которой показан download bubble (панель «строка загрузки» в футере окна).
+    download_bubble: Option<u64>,
     last_dl_ui: Instant,
     closed: Vec<ClosedTab>,
     status: String,
-    /// Сколько вкладок восстановлено после аварийного завершения.
+    /// Сколько вкладок можно восстановить после аварийного завершения.
     recovery: usize,
+    /// Снимок сессии на момент сбоя: кнопка «Восстановить» открывает его
+    /// даже если периодическое сохранение уже перезаписало store.session.
+    recovery_session: Vec<storage::SessionTab>,
+    recovery_active: usize,
+    /// WebView, снятые с вкладки, но уничтожаемые с задержкой: даём blur/TSF
+    /// контексту отвалиться, иначе ctfmon.exe может упасть с Fail Fast.
+    pending_destroy: Vec<(Instant, WebView)>,
     ram_mb: f64,
     cpu_pct: f32,
     procs: u32,
     last_sample: monitor::Sample,
     last_sample_at: Instant,
-    last_saver: Instant,
     /// Время последнего снимка сессии (для восстановления после сбоя).
     last_snapshot: Instant,
     /// Отпечаток вкладок на момент снимка.
@@ -479,10 +769,31 @@ struct App {
     restoring: bool,
     /// Общая проверка опасных загрузок (меняется без пересоздания вкладок).
     dl_guard: Arc<AtomicBool>,
+    /// Сетевой фильтр рекламы: общий выключатель для WebResourceRequested.
+    net_guard: Arc<AtomicBool>,
+    /// Путь к последнему отчёту о проблеме блокировки.
+    adblock_report: String,
+    /// Ошибка обновления правил.
+    adblock_error: String,
+    adblock_busy: bool,
     last_heap: Instant,
     /// Замер до выгрузки: (время, сколько МБ было).
     freed_pending: Option<(Instant, f64)>,
     last_freed: f64,
+    /// Единый планировщик Memory Saver: следующий проход.
+    ms_last_sweep: Instant,
+    /// Когда последний раз обновляли память/питание системы.
+    last_sys: Instant,
+    /// Состояние физической памяти системы (обновляется на проходе).
+    sys_mem: monitor::SystemMemory,
+    /// Питание: (заряд %, идёт зарядка). None — нет батареи/данных.
+    battery: Option<(u32, bool)>,
+    /// Действующие пороги Memory Saver в этом проходе: (заморозка, выгрузка), мин.
+    ms_effective: (u32, u32),
+    /// Уровень агрессивности Авто: 0 — не трогать, 1–4 — от мягкого к жёсткому.
+    ms_auto_level: u8,
+    /// Открытое контекстное меню вкладки (id вкладки).
+    tab_menu: Option<usize>,
     clean_size: u64,
     clean_scanning: bool,
     usage: Vec<(String, u64)>,
@@ -496,12 +807,45 @@ struct App {
     warp_since: Option<Instant>,
     warp_last_check: Instant,
     warp_auto_pending: bool,
+    /// Порт локального SOCKS-прокси WARP, через который идёт трафик ORVYN.
+    vpn_proxy_port: Option<u16>,
     startup_ms: u64,
     /// Открытый сейф паролей (None — закрыт).
     vault: Option<vault::Vault>,
     vault_exists: bool,
     vault_error: String,
     vault_last_use: Instant,
+    /// Предложение сохранить/обновить пароль после отправки формы.
+    vault_prompt: Option<vault::SavePrompt>,
+    /// Когда появилось предложение (для переноса на следующую страницу и срока жизни).
+    vault_prompt_at: Instant,
+    /// Пароль, показанный после подтверждения Windows Hello: (id, пароль, до).
+    vault_revealed: Option<(u64, String, Instant)>,
+    /// Последние удалённые записи для кнопки «Отменить» (в том числе пачкой).
+    vault_undo: Vec<vault::Credential>,
+    /// Результат локальной проверки утечек: (id, сколько раз встречался).
+    vault_breach: Vec<(u64, u64)>,
+    vault_breach_busy: bool,
+    vault_breach_error: String,
+    /// Кэш списка «никогда не сохранять» (без обращения к SQLite на каждый рендер).
+    vault_never: Vec<String>,
+    /// Сколько записей сохранено для каждого origin — для значка и подсказки,
+    /// даже когда хранилище закрыто (только в памяти, на диск не пишется).
+    vault_counts: HashMap<String, usize>,
+    /// GM_registerMenuCommand по вкладкам: (id скрипта, id команды, подпись).
+    gm_menus: HashMap<usize, Vec<(String, String, String)>>,
+    /// Окно частоты GM_xmlhttpRequest: (вкладка, скрипт) -> времена запросов.
+    gm_rate: HashMap<(usize, String), Vec<Instant>>,
+    /// Скачанные из каталога скрипты, ожидающие подтверждения разрешений.
+    pending_userscripts: HashMap<String, crate::userscripts_catalog::Prepared>,
+    /// Страницы установки `.user.js` по одноразовому токену.
+    userscript_pages: HashMap<String, crate::userscripts_install::Pending>,
+    /// Счётчик для одноразовых токенов подтверждения установки.
+    userscript_token: u64,
+    /// Пользователь заблокировал хранилище вручную: не открывать его самовольно.
+    vault_manual_lock: bool,
+    /// Следующая проверка блокировки сеанса Windows.
+    pw_lock_check: Instant,
     /// Найденные профили других браузеров для импорта.
     import_targets: Vec<import::Browser>,
     /// История ORVYN AI.
@@ -603,6 +947,37 @@ fn warp_run(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Приводит WARP в режим SOCKS-прокси на 127.0.0.1:40000.
+/// Новый CLI: `mode proxy` + `proxy port`; старый: `set-mode` + `set-proxy-port`.
+/// Возвращает порт, который реально слушает WARP.
+fn warp_ensure_proxy_mode() -> Result<u16, String> {
+    const PORT: u16 = 40000;
+    if let Ok(out) = warp_run(&["-j", "settings"]) {
+        if let Ok(v) = serde_json::from_str::<Value>(&out) {
+            let set = v.get("settings").unwrap_or(&v);
+            let mode = set.get("operation_mode").and_then(Value::as_str).unwrap_or("");
+            if !mode.eq_ignore_ascii_case("proxy") {
+                warp_run(&["mode", "proxy"])
+                    .map_err(|e| format!("не удалось включить режим прокси WARP: {e}"))?;
+            }
+            let current = set
+                .get("proxy_port")
+                .and_then(Value::as_u64)
+                .and_then(|p| u16::try_from(p).ok())
+                .unwrap_or(PORT);
+            if current != PORT {
+                warp_run(&["proxy", "port", &PORT.to_string()])
+                    .map_err(|e| format!("не удалось задать порт прокси WARP: {e}"))?;
+            }
+            return Ok(PORT);
+        }
+    }
+    // Старые версии warp-cli не понимают `settings` — пробуем оба варианта.
+    let _ = warp_run(&["set-mode", "proxy"]);
+    let _ = warp_run(&["set-proxy-port", &PORT.to_string()]);
+    Ok(PORT)
+}
+
 /// Проверка доступности прокси: просто TCP-коннект с таймаутом.
 fn probe_proxy(host: &str, port: &str) -> String {
     use std::net::{TcpStream, ToSocketAddrs};
@@ -637,14 +1012,16 @@ fn spawn_webview(
     guard: security::Guard,
     perms: Perms,
     dl_guard: Arc<AtomicBool>,
+    net_guard: Arc<AtomicBool>,
     id: usize,
-    dark: bool,
+    background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
     let p1 = proxy.clone();
     let p2 = proxy.clone();
     let p3 = proxy.clone();
     let p4 = ipc_tx;
     let p5 = proxy.clone();
+    let p6 = proxy.clone();
     let g = guard.clone();
 
     let mut b = WebViewBuilder::new_with_web_context(ctx);
@@ -656,18 +1033,14 @@ fn spawn_webview(
     if incognito {
         b = b.with_incognito(true);
     }
-    // Фон вебвью совпадает со стартовым фоном новой вкладки, чтобы не было чёрной/белой вспышки
-    // при создании вкладки до отрисовки страницы.
-    let bg = if dark {
-        (7, 10, 16, 255) // совпадает с --bg = #070a10 в newtab.html (dark)
-    } else {
-        (255, 255, 255, 255) // белый стартовый фон для светлой темы
-    };
+    // Фон вебвью = цвет активной темы (--bg), чтобы до первой отрисовки страницы
+    // не было чёрной/белой вспышки. Цвет считает App::theme_bg().
     let b = b
         .with_bounds(bounds)
+        .with_visible(false)
         .with_initialization_script(inject)
         .with_devtools(true)
-        .with_background_color(bg)
+        .with_background_color(background)
         .with_navigation_handler(move |u| {
             if g.blocks(&u) {
                 let _ = p5.send_event(UserEvent::BadSite { id, url: u, reason: None });
@@ -679,11 +1052,22 @@ fn spawn_webview(
                     reason: Some(reason),
                 });
                 false
+            } else if crate::userscripts_install::is_install_url(&u) {
+                // .user.js не скачиваем: показываем страницу установки ORVYN.
+                let _ = p5.send_event(UserEvent::UserscriptUrl { id, url: u });
+                false
             } else {
                 true
             }
         })
         .with_new_window_req_handler(move |u, _f| {
+            // Пустые popup-окна (window.open(""), плееры, рекламные заглушки)
+            // не превращаем в новую вкладку about:blank: пользователь видит
+            // «перекинуло на пустую страницу» и теряет текущую.
+            let t = u.trim();
+            if t.is_empty() || t.eq_ignore_ascii_case("about:blank") {
+                return NewWindowResponse::Deny;
+            }
             let _ = p1.send_event(UserEvent::NewWindow {
                 url: u,
                 proxied,
@@ -702,17 +1086,56 @@ fn spawn_webview(
             let _ = p4.send(UserEvent::Page(id, req.body().clone()));
         });
 
+    // HTML новой вкладки отдаём сразу в NavigateToString: без промежуточного
+    // about:blank. Иначе Finished от about:blank приходит раньше, вкладка
+    // показывается с пустым документом (#121212 в тёмной теме) — это и было
+    // «чёрное мерцание» при открытии новой вкладки.
     let b = match url {
         Some(u) if !u.is_empty() => b.with_url(u),
-        _ => b.with_html(html.unwrap_or("")),
+        _ => match html {
+            Some(h) if !h.is_empty() => b.with_html(h),
+            _ => b.with_url("about:blank"),
+        },
     };
     let wv = b.build_as_child(window)?;
+    // Падение процесса WebView2: логируем и перезагружаем вкладку, если жив её рендерер-процесс.
+    if let Ok(core) = wv.webview().cast::<ICoreWebView2>() {
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_wv, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut k = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+            let _ = unsafe { args.ProcessFailedKind(&mut k) };
+            let kind = k.0;
+            let _ = p6.send_event(UserEvent::ProcessFailed { id, kind });
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = unsafe { core.add_ProcessFailed(&handler, &mut token) };
+    }
     attach_permissions(&wv, perms);
     let sink: downloads::Sink = Arc::new(move |msg| {
         let _ = proxy.send_event(UserEvent::Download(msg));
     });
-    downloads::attach(&wv, sink, dl_guard);
+    downloads::attach(&wv, sink, dl_guard, id);
+    adblock::attach_network_filter(&wv, net_guard);
     Ok(wv)
+}
+
+/// Базовый цвет newtab.html — первый кадр страницы и фон окна новой вкладки.
+/// Должен совпадать с {{BASE}} в newtab.html и с --load-bg в ui.html.
+fn newtab_base_for(s: &storage::Settings) -> ((u8, u8, u8, u8), &'static str) {
+    let theme = s.theme.as_str();
+    let style = s.ui_style.as_str();
+    let wall_none = s.wallpaper == "none";
+    let (hex, rgb) = match (style, theme) {
+        ("chrome", "light") if wall_none => ("#f8f9fa", (0xf8, 0xf9, 0xfa)),
+        ("chrome", _) if wall_none => ("#202124", (0x20, 0x21, 0x24)),
+        ("firefox", "light") if wall_none => ("#f9f9fb", (0xf9, 0xf9, 0xfb)),
+        ("firefox", _) if wall_none => ("#15141b", (0x15, 0x14, 0x1b)),
+        (_, "amoled") => ("#000000", (0x00, 0x00, 0x00)),
+        _ if theme == "light" => ("#ffffff", (0xff, 0xff, 0xff)),
+        _ => ("#070a10", (0x07, 0x0a, 0x10)),
+    };
+    ((rgb.0, rgb.1, rgb.2, 255), hex)
 }
 
 impl App {
@@ -722,14 +1145,33 @@ impl App {
         ipc_tx: mpsc::Sender<UserEvent>,
         args: String,
         store: storage::Store,
+        profile_id: &str,
     ) -> wry::Result<Self> {
         adblock::ensure_userscripts();
+        let guest = profile_id == storage::GUEST_PROFILE_ID;
+        // Глобальные имена/цвета профилей: переносим старые цвета из store.json
+        // один раз, чтобы меню профилей выглядело одинаково из любого профиля.
+        // Гость не пишет в глобальный profiles.json.
+        if !guest {
+            storage::merge_profile_colors(&store.profile_colors);
+        }
+        let profiles_cache = if guest {
+            vec![storage::ProfileInfo {
+                id: storage::GUEST_PROFILE_ID.to_string(),
+                name: storage::profile_display_name(storage::GUEST_PROFILE_ID),
+                color: storage::profile_color(storage::GUEST_PROFILE_ID),
+                is_default: false,
+            }]
+        } else {
+            storage::list_profiles()
+        };
         let sf = window.scale_factor();
         let size = window.inner_size();
         let w = size.width as f64 / sf;
         let dark = store.settings.theme != "light";
 
-        let mut web_context = WebContext::new(Some(storage::data_dir().join("webview")));
+        let profile_web_dir = storage::profile_dir(profile_id).join("webview");
+        let mut web_context = WebContext::new(Some(profile_web_dir));
         let p = proxy.clone();
         let _ = dark; // CSS paints chrome bar; transparent avoids white flash on bounds changes.
         let chrome = WebViewBuilder::new_with_web_context(&mut web_context)
@@ -753,9 +1195,25 @@ impl App {
         let guard = security::Guard::default();
         guard.set_strict(store.settings.redirect_guard);
         let dl_guard = Arc::new(AtomicBool::new(store.settings.download_guard));
+        let net_guard = Arc::new(AtomicBool::new(store.settings.protection_on));
         let ipc_tx = ipc_tx.clone();
-        let inject = adblock::inject_script(store.settings.protection_on, store.settings.mouse_gestures);
+        adblock::init();
+        crate::userscripts::refresh();
+        {
+            let p = proxy.clone();
+            let pid = profile_id.to_string();
+            std::thread::spawn(move || {
+                crate::storage::set_current_profile(&pid);
+                if crate::userscripts::fetch_missing_assets() {
+                    let _ = p.send_event(UserEvent::ScriptsChanged);
+                }
+            });
+        }
+        let inject = adblock::inject_script(&store.settings, &store.site_rules);
+        let inject_private = adblock::inject_script_private(&store.settings, &store.site_rules);
         let ai_history = store.ai_history.clone();
+        let rules_url = store.settings.adblock_rules_url.clone();
+        let rules_auto = store.settings.adblock_rules_auto_update;
 
         // Тихая проверка обновлений при старте: сеть в отдельном потоке, UI не ждёт.
         {
@@ -764,53 +1222,114 @@ impl App {
                 let _ = p.send_event(UserEvent::Update(update::check()));
             });
         }
+        // Обновление правил блокировки — не чаще раза в сутки и только при согласии.
+        if rules_auto && !rules_url.trim().is_empty() && adblock::update_due() {
+            let p = proxy.clone();
+            std::thread::spawn(move || {
+                let _ = p.send_event(UserEvent::RulesUpdated(adblock::check_update(&rules_url)));
+            });
+        }
         Ok(Self {
+            profile_id: profile_id.to_string(),
+            guest,
+            profiles_cache,
+            profiles_running: std::collections::HashSet::new(),
             window,
             maximized: false,
+            minimized: false,
+            particle_pause_active: false,
+            particle_dim_active: false,
+            minimized_since: None,
+            minimize_handled: false,
+            minimize_probed: false,
             fullscreen: false,
             maximized_before_fullscreen: false,
             video_fullscreen_tab: None,
+            video_window_fullscreen: false,
+            video_was_maximized: false,
             last_video_fullscreen: false,
+            last_chrome_size: (0.0, 0.0),
             chrome,
             web_context,
             music_context: None,
+            vpn_context: None,
             tabs: Vec::new(),
             active: 0,
             last_active_idx: usize::MAX,
+            shown_tab: None,
+            preload_tab: None,
+            hide_after: Vec::new(),
             next_id: 1,
             store,
             panel: None,
             suggesting: false,
-            last_overlay: false,
+            suggest_rect: None,
+            panel_rect: None,
+            collapsed_groups: HashSet::new(),
+            last_overlay: u8::MAX,
+            chrome_clipped: false,
+            chrome_region: None,
             blocked: 0,
             blocked_site: HashMap::new(),
             blocked_domains: HashMap::new(),
+            yt_blocked: 0,
             last_blocked: Instant::now(),
             inject,
+            inject_private,
             proxy_status: status,
             proxy,
             ipc_tx,
             args,
             guard,
             perms,
-            downloads: Vec::new(),
+            downloads: downloads::load_downloads()
+                .into_iter()
+                .map(|e| DownloadItem {
+                    id: e.id,
+                    url: e.url,
+                    name: e.name,
+                    path: e.path,
+                    bytes: e.bytes,
+                    total: e.total,
+                    speed: e.speed,
+                    state: e.state,
+                    reason: e.reason,
+                    tab: e.tab,
+                    created: e.created,
+                    finished: e.finished,
+                })
+                .collect(),
             last_dl_ui: Instant::now(),
+            download_bubble: None,
             closed: Vec::new(),
             status: String::new(),
             recovery: 0,
+            recovery_session: Vec::new(),
+            recovery_active: 0,
+            pending_destroy: Vec::new(),
             ram_mb: 0.0,
             cpu_pct: 0.0,
             procs: 0,
             last_sample: monitor::Sample::default(),
             last_sample_at: Instant::now(),
-            last_saver: Instant::now(),
             last_snapshot: Instant::now(),
             last_session_sig: String::new(),
             restoring: false,
             dl_guard,
+            net_guard,
+            adblock_report: String::new(),
+            adblock_error: String::new(),
+            adblock_busy: false,
             last_heap: Instant::now(),
             freed_pending: None,
             last_freed: 0.0,
+            ms_last_sweep: Instant::now(),
+            last_sys: Instant::now(),
+            sys_mem: monitor::system_memory(),
+            battery: monitor::power_status(),
+            ms_effective: (5, 30),
+            ms_auto_level: 0,
+            tab_menu: None,
             clean_size: 0,
             clean_scanning: false,
             usage: Vec::new(),
@@ -823,11 +1342,28 @@ impl App {
             warp_since: None,
             warp_last_check: Instant::now() - Duration::from_secs(60),
             warp_auto_pending: false,
+            vpn_proxy_port: None,
             startup_ms: 0,
             vault: None,
             vault_exists: vault::exists(),
             vault_error: String::new(),
             vault_last_use: Instant::now(),
+            vault_prompt: None,
+            vault_prompt_at: Instant::now(),
+            vault_revealed: None,
+            vault_undo: Vec::new(),
+            gm_menus: HashMap::new(),
+            userscript_pages: HashMap::new(),
+            gm_rate: HashMap::new(),
+            pending_userscripts: HashMap::new(),
+            userscript_token: 0,
+            vault_breach: Vec::new(),
+            vault_breach_busy: false,
+            vault_breach_error: String::new(),
+            vault_never: vault::never_list(),
+            vault_counts: HashMap::new(),
+            vault_manual_lock: false,
+            pw_lock_check: Instant::now(),
             import_targets: Vec::new(),
             ai_history,
             ai_context: None,
@@ -845,6 +1381,67 @@ impl App {
         (s.width as f64 / sf, s.height as f64 / sf)
     }
 
+    /// Цвет фона WebView2 до первой отрисовки страницы — ровно --bg активной темы.
+    /// Для URL-вкладок: учитывает каскад ui.html (style-chrome/style-firefox/amoled).
+    fn theme_bg(&self) -> (u8, u8, u8, u8) {
+        let light = self.store.settings.light();
+        let theme = self.store.settings.theme.as_str();
+        let style = self.store.settings.ui_style.as_str();
+        let (r, g, b) = match (style, theme) {
+            ("chrome", "light") => (0xde, 0xe1, 0xe6), // #dee1e6
+            ("chrome", _) => (0x20, 0x21, 0x24),        // #202124
+            ("firefox", "light") => (0xf0, 0xf0, 0xf4), // #f0f0f4
+            ("firefox", _) => (0x1c, 0x1b, 0x22),       // #1c1b22
+            (_, "amoled") => (0x00, 0x00, 0x00),        // #000000
+            _ if light => (0xf2, 0xf5, 0xfa),           // #f2f5fa
+            _ => (0x0c, 0x10, 0x18),                    // #0c1018
+        };
+        (r, g, b, 255)
+    }
+
+    /// Базовый цвет newtab.html — первый кадр страницы и фон WebView2 новой вкладки.
+    /// Должен совпадать с {{BASE}} в newtab.html и с --load-bg в ui.html.
+    fn newtab_base(&self) -> ((u8, u8, u8, u8), &'static str) {
+        newtab_base_for(&self.store.settings)
+    }
+
+    /// Обновляет DefaultBackgroundColor всех WebView2 при смене темы/пресета/обоев.
+    /// WebView2 красит этим цветом область до первого кадра страницы.
+    fn refresh_webview_backgrounds(&mut self) {
+        let nt = self.newtab_base().0;
+        let url_bg = self.theme_bg();
+        for t in self.tabs.iter() {
+            let bg = if t.url.is_empty() || t.url == "orvyn://newtab" {
+                nt
+            } else {
+                url_bg
+            };
+            if let Some(wv) = t.webview.as_ref() {
+                let _ = wv.set_background_color(bg);
+            }
+        }
+        // Фон HWND окна под прозрачным chrome-WebView должен совпадать с темой,
+        // иначе при смене темы/пресстве под панелями и пустыми Areas виден старый цвет.
+        let hwnd = self.chrome.hwnd().0 as isize;
+        Self::apply_window_bg_color(hwnd, nt);
+    }
+
+    /// Перекрашивает фон клиентской области окна HWND в цвет темы (сплошная кисть).
+    /// Используется при смене темы/пресета, чтобы под прозрачным chrome-слоем не
+    /// просвечивал цвет предыдущей темы (мерцание / чёрная или белая полоса).
+    fn apply_window_bg_color(hwnd: isize, color: (u8, u8, u8, u8)) {
+        // COLORREF = 0x00BBGGRR
+        let colorref = ((color.2 as u32) << 16) | ((color.1 as u32) << 8) | (color.0 as u32);
+        let brush = unsafe { CreateSolidBrush(colorref) };
+        if brush != 0 {
+            let old = unsafe { SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush) };
+            if old != 0 {
+                let _ = unsafe { DeleteObject(old) };
+            }
+            let _ = unsafe { InvalidateRect(hwnd, 0, 1) };
+        }
+    }
+
     /// Видео активной вкладки в полноэкранном режиме элемента (F на YouTube).
     fn in_video_fullscreen(&self) -> bool {
         self.video_fullscreen_tab
@@ -852,10 +1449,165 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// Ставит окно поверх панели задач. Borderless-fullscreen сам по себе
+    /// растягивает окно на монитор, но taskbar остаётся topmost и перекрывает
+    /// нижние 48 px; Chrome/Firefox в полноэкранном видео поднимают окно выше.
+    fn set_window_topmost(&self, on: bool) {
+        let hwnd =
+            windows::Win32::Foundation::HWND(self.window.hwnd() as *mut std::ffi::c_void);
+        let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(after),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        };
+        // Одного topmost мало: оболочка Windows продолжает рисовать панель
+        // задач поверх. MarkFullscreenWindow — штатный сигнал shell'у, который
+        // используют браузеры и игры; он прячет taskbar, пока окно в fullscreen.
+        self.mark_taskbar_fullscreen(on);
+    }
+
+    fn mark_taskbar_fullscreen(&self, on: bool) {
+        use windows::core::{GUID, IUnknown};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        use windows::Win32::UI::Shell::ITaskbarList2;
+        // CLSID_TaskbarList: {56FDF344-FD6D-11d0-958A-006097C9A090}.
+        const CLSID_TASKBAR_LIST: GUID = GUID::from_u128(0x56FDF344_FD6D_11D0_958A_006097C9A090);
+        let hwnd =
+            windows::Win32::Foundation::HWND(self.window.hwnd() as *mut std::ffi::c_void);
+        unsafe {
+            if let Ok(tb) =
+                CoCreateInstance::<_, ITaskbarList2>(&CLSID_TASKBAR_LIST, None::<&IUnknown>, CLSCTX_ALL)
+            {
+                let _ = tb.HrInit();
+                let _ = tb.MarkFullscreenWindow(hwnd, on);
+            }
+        }
+    }
+
+    /// Видео попросило полный экран: убираем панель задач так же, как Firefox,
+    /// через borderless-fullscreen окна. Если F11 уже включён, окно не трогаем.
+    fn enter_video_window_fullscreen(&mut self) {
+        if self.video_window_fullscreen || self.fullscreen {
+            return;
+        }
+        self.video_was_maximized = self.window.is_maximized();
+        self.video_window_fullscreen = true;
+        self.window
+            .set_fullscreen(Some(Fullscreen::Borderless(self.window.current_monitor())));
+        self.set_window_topmost(true);
+    }
+
+    /// Видео вышло из полного экрана: возвращаем окно в прежний режим.
+    /// Если полноэкранное окно включил пользователь через F11, его не трогаем.
+    fn exit_video_window_fullscreen(&mut self) {
+        if !self.video_window_fullscreen {
+            return;
+        }
+        self.video_window_fullscreen = false;
+        self.set_window_topmost(false);
+        self.window.set_fullscreen(None);
+        if self.video_was_maximized {
+            self.window.set_maximized(true);
+        }
+        self.video_was_maximized = false;
+    }
+
+    /// Контент всегда занимает всю область под chrome-баром. Панель рисуется
+    /// поверх страницы через клип-регион chrome-слоя, а не сжатием WebView2.
     fn content_rect(&self) -> Rect {
         let (w, h) = self.logical_size();
         let top = if self.in_video_fullscreen() { 0.0 } else { self.chrome_bar_height() };
         rect(0.0, top, w, (h - top).max(1.0))
+    }
+
+    /// Обрезает chrome-WebView до верхней строки + прямоугольника оверлея
+    /// (карточка панели или список подсказок). Так контент остаётся видимым и принимает
+    /// клики вокруг оверлея, а не под пустым полноэкранным chrome-слоем.
+    fn apply_overlay_region(&mut self, overlay: u8, vf: bool) {
+        let (w, h) = self.logical_size();
+        let top = self.chrome_bar_height();
+        let sf = self.window.scale_factor();
+        let hwnd = self.chrome.hwnd();
+        if vf || overlay == 0 || overlay == 3 {
+            if self.chrome_clipped {
+                self.chrome_clipped = false;
+                self.chrome_region = None;
+                let _ = unsafe { SetWindowRgn(hwnd.0 as isize, 0, 1) };
+            }
+            return;
+        }
+        // Прямоугольник оверлея в логических пикселях: карточка панели или список подсказок.
+        let pop = if overlay == 1 {
+            // Панель: клипим только по реальной высоте карточки, а не всей колонке до низа окна.
+            self.panel_rect.map(|(px, py, pw, ph)| {
+                let x_max = w.max(1.0);
+                let y_max = h.max(1.0);
+                let x_last = (x_max - 1.0).max(0.0);
+                let y_last = (y_max - 1.0).max(0.0);
+                // Без clamp(min, max): если окно внезапно стало крошечным,
+                // min мог оказаться больше max и Rust паниковал (fail fast).
+                let x0 = px.max(0.0).min(x_last);
+                let y0 = py.max(top.min(y_last)).min(y_last);
+                let x1 = (px + pw).max(x0).min(x_max);
+                let y1 = (py + ph).max(y0).min(y_max);
+                (x0, y0, x1, y1)
+            })
+        } else {
+            // Подсказки: верхняя строка + список. 24 px запаса — тень списка.
+            self.suggest_rect.map(|(x, y, rw, rh)| {
+                let pad = 24.0;
+                let x0 = (x - pad).max(0.0);
+                let y0 = (y - pad).max(0.0);
+                let x1 = (x + rw + pad).min(w);
+                let y1 = (y + rh + pad).min(h);
+                (x0, y0, x1, y1)
+            })
+        };
+        let (px0, py0, px1, py1) = match pop {
+            Some((x0, y0, x1, y1)) => (
+                ((x0 * sf).round() as i32),
+                ((y0 * sf).round() as i32),
+                ((x1 * sf).round() as i32),
+                ((y1 * sf).round() as i32),
+            ),
+            None => (-1, -1, -1, -1),
+        };
+        // Ключ дедупликации: размер верхней строки + прямоугольник оверлея.
+        let key = (
+            (w * sf).round() as i32,
+            (top * sf).round() as i32,
+            px0,
+            py0,
+            px1,
+            py1,
+        );
+        if self.chrome_clipped && self.chrome_region == Some(key) {
+            return;
+        }
+        self.chrome_clipped = true;
+        self.chrome_region = Some(key);
+        let bar_h = (top * sf).round() as i32;
+        unsafe {
+            let bar = CreateRectRgn(0, 0, (w * sf).round() as i32, bar_h);
+            if px0 != -1 {
+                let pop = CreateRectRgn(px0, py0, px1, py1);
+                CombineRgn(bar, bar, pop, RGN_OR);
+                DeleteObject(pop);
+            }
+            if SetWindowRgn(hwnd.0 as isize, bar, 1) == 0 {
+                // Не удалось — снимаем регион, chrome останется полноэкранным.
+                self.chrome_clipped = false;
+                self.chrome_region = None;
+                DeleteObject(bar);
+            }
+        }
     }
 
     fn chrome_bar_height(&self) -> f64 {
@@ -863,12 +1615,18 @@ impl App {
             // Полный экран как в Chrome: остаётся только страница.
             return 0.0;
         }
-        let mut h = TABBAR_H;
+        // Высота полос зависит от пресета: значения совпадают с CSS в ui.html.
+        let (tabbar, toolbar) = match self.store.settings.ui_style.as_str() {
+            "chrome" => (TABBAR_CHROME_H, TOOLBAR_CHROME_H),
+            "firefox" => (TABBAR_FIREFOX_H, TOOLBAR_FIREFOX_H),
+            _ => (TABBAR_H, TOOLBAR_H),
+        };
+        let mut h = tabbar;
         if !self.store.settings.toolbar_hidden {
             h += if self.store.settings.address_row {
                 TOOLBAR_ROW_H
             } else {
-                TOOLBAR_H
+                toolbar
             };
         }
         if self.bookmarks_bar_visible() {
@@ -888,7 +1646,12 @@ impl App {
     fn layout(&mut self) {
         let (w, h) = self.logical_size();
         // Full-size chrome avoids WebView2 white flash on resize. Z-order controls input.
-        let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, h));
+        // Размер меняем только при реальном изменении: лишний put_Bounds — это
+        // перерисовка всего chrome-слоя и возможный кадр фона окна.
+        if (w, h) != self.last_chrome_size {
+            self.last_chrome_size = (w, h);
+            let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, h));
+        }
         let cr = self.content_rect();
         let vf = self.in_video_fullscreen();
         // Видео в fullscreen: хром скрыт, контент занимает всё окно и лежит сверху.
@@ -896,61 +1659,184 @@ impl App {
             self.last_video_fullscreen = vf;
             let _ = self.chrome.set_visible(!vf);
             // Форсируем повторную укладку z-порядка ниже.
-            self.last_overlay = !self.panel.is_some() && !self.suggesting;
+            self.last_overlay = u8::MAX;
         }
-        let overlay = self.panel.is_some() || self.suggesting;
-        // Размеры вебвью обновляем всегда (ресайз окна). Видимость/память применяем
-        // только при смене активной вкладки, но гарантируем, что активная вкладка
-        // всегда видима (крывает ленивое создание webview после ensure_loaded).
-        let active_changed = self.active != self.last_active_idx;
-        // При смене вкладки сначала показываем новую, потом скрываем старую —
-        // чтобы между кадрами не был виден пустой фон (белый флеш).
-        if active_changed {
+
+        // URL-вкладка готова по Finished. Новая вкладка ждёт {rb:"ready"} из
+        // newtab.html (после реального первого кадра): WebView2 иначе успевает
+        // показать пустой документ (#121212 в тёмной теме) до отрисовки страницы.
+        for t in self.tabs.iter_mut() {
+            let newtab = t.url.is_empty() || t.url == "orvyn://newtab";
+            if t.first_load && !t.loading && !newtab {
+                t.first_load = false;
+            }
+        }
+        let active_ready = !self.store.settings.minimize_placeholder
+            || self
+                .tabs
+                .get(self.active)
+                .map(|t| !t.first_load)
+                .unwrap_or(true);
+        let active_id = self.tabs.get(self.active).map(|t| t.id);
+
+        // Preload-вкладку показывали «под» старой только ради первого кадра.
+        // Если активной стала другая, прежнюю прячем сразу: иначе она навсегда
+        // остаётся видимой для WebView2 и продолжает крутить rAF в фоне.
+        if let Some(pid) = self.preload_tab {
+            if Some(pid) != active_id && Some(pid) != self.shown_tab {
+                if let Some(t) = self.tabs.iter().find(|t| t.id == pid) {
+                    if let Some(wv) = t.webview.as_ref() {
+                        let _ = wv.set_visible(false);
+                        let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+                    }
+                }
+                self.preload_tab = None;
+            }
+        }
+
+        // Готовящуюся вкладку показываем сразу, но ПОД уже видимой: контроллер
+        // видим для Chromium (страница получает кадры и присылает ready), а глаз
+        // всё ещё видит старую вкладку — или theme-фон, если она первая.
+        if !active_ready {
+            if self.tabs.get(self.active).map(|t| t.first_load).unwrap_or(false) {
+                self.preload_tab = active_id;
+            }
+            if let Some(t) = self.tabs.get(self.active) {
+                if t.first_load {
+                    if let Some(wv) = t.webview.as_ref() {
+                        let _ = wv.set_bounds(cr);
+                        let _ = wv.set_visible(true);
+                        let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        let below = self
+                            .shown_tab
+                            .filter(|pid| Some(*pid) != active_id)
+                            .and_then(|pid| self.tabs.iter().find(|x| x.id == pid))
+                            .and_then(|x| x.webview.as_ref())
+                            .map(|x| x.hwnd())
+                            .unwrap_or_else(|| self.chrome.hwnd());
+                        let _ = unsafe {
+                            SetWindowPos(wv.hwnd(), Some(below), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                        };
+                    }
+                }
+            }
+        }
+
+        // Показываем активную только когда её первый кадр готов. Старую скрываем
+        // строго после показа новой: без «дыры» между кадрами нечему просвечивать.
+        if active_ready {
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                // Размер задаём до показа: иначе первый кадр может уйти старым/нулевым.
+                let _ = wv.set_bounds(cr);
                 let _ = wv.set_visible(true);
                 let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
-                let _ = wv.focus();
+                if self.active != self.last_active_idx {
+                    let _ = wv.focus();
+                }
                 if let Some(t) = self.tabs.get(self.active) {
                     let _ = wv.zoom(t.zoom);
                 }
             }
-            let prev = self.last_active_idx;
-            self.last_active_idx = self.active;
-            if let Some(wv) = self.tabs.get(prev).and_then(|t| t.webview.as_ref()) {
-                let _ = wv.set_visible(false);
-                let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+            if self.shown_tab != active_id {
+                // Новая вкладка поверх старой. Старую не скрываем сразу: пока новая
+                // не отрисовала первый кадр, под ней видна старая, а не чёрный слой.
+                if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                    let _ = unsafe {
+                        SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                    };
+                    // Вкладка стала видимой (в т.ч. после ready) — ввод должен идти в страницу.
+                    let _ = wv.focus();
+                }
+                if let Some(prev_id) = self.shown_tab {
+                    if Some(prev_id) != active_id
+                        && !self.hide_after.iter().any(|(id, _)| *id == prev_id)
+                    {
+                        // Очередь, а не одно поле: при быстром переключении вкладок
+                        // иначе терялись промежуточные и оставались видимыми в фоне.
+                        self.hide_after.push((prev_id, Instant::now()));
+                    }
+                }
+                self.shown_tab = active_id;
             }
-        } else {
-            // Активная вкладка всегда видна и на Normal уровне памяти.
+        }
+        if active_ready && self.preload_tab == active_id {
+            self.preload_tab = None;
+        }
+        self.last_active_idx = self.active;
+
+        // Bounds только активной вкладке: скрытые получат актуальные размеры при выборе.
+        // Раньше здесь был цикл по всем WebView2 — лишние синхронные COM-вызовы в горячем пути.
+        if !active_ready {
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
-                let _ = wv.set_visible(true);
-                let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+                let _ = wv.set_bounds(cr);
             }
         }
-        // Бounds для всех вебвью (нужны при ресайзе окна).
-        for t in self.tabs.iter() {
-            let Some(wv) = t.webview.as_ref() else { continue };
-            let _ = wv.set_bounds(cr);
+
+        // Z-order перекладываем только при смене режима, а не при каждом ресайзе.
+        // 0 — контент сверху, 1 — открыта боковая панель, 2 — подсказки омнибокса.
+        let overlay = if self.tab_menu.is_some() {
+            3
+        } else if self.suggesting {
+            2
+        } else if self.panel.is_some() {
+            1
+        } else {
+            0
+        };
+        // Панель/подсказки: chrome обрезается до строки + прямоугольника оверлея
+        // и остаётся сверху. Контент не меняет размер и виден вокруг.
+        self.apply_overlay_region(overlay, vf);
+        // Если открыт оверлей, chrome обязан быть выше контента: layout мог поднять
+        // только что показанную вкладку наверх (без этого панель уходит под страницу).
+        if overlay != 0 && !vf {
+            let _ = unsafe {
+                SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            };
         }
-        // Z-order перекладываем только при открытии/закрытии overlay, а не при каждом ресайзе.
         if overlay != self.last_overlay {
             self.last_overlay = overlay;
-            // Сообщаем контентной странице, что UI-оверлей активен: тогда её клик
-            // закрывает панель даже если WebView2 перехватил ввод раньше backdrop.
+            // Флаг для страницы: клик/Escape по контенту закрывает оверлей.
+            let overlay_open = overlay != 0;
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
-                let flag = if overlay { "true" } else { "false" };
+                let flag = if overlay_open { "true" } else { "false" };
                 let _ = wv.evaluate_script(&format!("window.__orvynOverlay = {};", flag));
             }
-            if overlay {
+            if overlay != 0 {
+                // Панель и подсказки рисуются в chrome-слое поверх страницы.
                 let _ = unsafe {
                     SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
-            } else if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
-                // Content on top receives page input; chrome bar remains visible above content rect.
+                // Фокус chrome нужен, чтобы Escape и клики вне панели её закрывали.
+                let _ = self.chrome.focus();
+            } else if let Some(wv) = self
+                .tabs
+                .get(self.active)
+                .filter(|t| !t.first_load)
+                .and_then(|t| t.webview.as_ref())
+            {
+                // Контент наверх: страница снова принимает ввод.
+                // Неподготовленную (first_load) вкладку не поднимаем — её покажет
+                // ветка shown_tab, когда придёт ready.
                 let _ = unsafe {
                     SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
+                let _ = wv.focus();
             }
+        }
+    }
+
+    /// Аргументы WebView2 для активного маршрута: VPN (WARP) имеет приоритет
+    /// над обычным прокси из настроек. WebRTC не должен выходить напрямую.
+    fn proxy_extra_args(&self, args: &str) -> String {
+        if let Some(port) = self.vpn_proxy_port {
+            return format!(
+                "{args} --proxy-server=socks5://127.0.0.1:{port} \
+                 --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+            );
+        }
+        match self.store.settings.proxy_parts() {
+            Some((k, h, p)) => format!("{args} --proxy-server={k}://{h}:{p}"),
+            None => args.to_string(),
         }
     }
 
@@ -978,12 +1864,62 @@ impl App {
         // Класс есть всегда (в т.ч. wall-none) — так пресеты могут различать
         // «плоский фон» и пользовательские обои.
         let wall = format!("wall-{}", s.wallpaper);
+        let base = self.newtab_base().1;
+        // На батарее ниже порога частицы не запускаем — экономия энергии.
+        let particles_on = (s.particles || s.snow) && !self.energy_low();
+        // Новогодний режим на страницах включается отдельным переключателем.
+        // По умолчанию выключен, поэтому даже выбранный тип newyear не рисуется.
+        let particles_type = if s.particles_type == "newyear" && !s.particles_newyear_pages {
+            if s.snow { "snow" } else { "stars" }
+        } else if s.particles {
+            s.particles_type.as_str()
+        } else if s.snow {
+            "snow"
+        } else {
+            s.particles_type.as_str()
+        };
         NEWTAB_HTML
-            .replace("{{SNOW}}", if s.snow { "true" } else { "false" })
-            .replace("{{PARTICLES}}", if s.particles { "true" } else { "false" })
+            .replace("{{BASE}}", base)
+            .replace("{{PARTICLES}}", if particles_on { "true" } else { "false" })
+            .replace("{{PARTICLES_TYPE}}", particles_type)
+            .replace("{{PARTICLES_COUNT}}", &s.particles_count.clamp(10, 5000).to_string())
+            .replace("{{PARTICLES_COLOR}}", &s.particles_color)
+            .replace("{{PARTICLES_COLOR_MODE}}", &s.particles_color_mode)
+            .replace("{{PARTICLES_NEWYEAR_COLOR}}", &s.particles_newyear_color)
+            .replace("{{PARTICLES_AUTOOPT}}", if s.particles_auto_optimize { "true" } else { "false" })
+            .replace("{{PARTICLES_SCALE}}", &s.particles_scale.to_string())
+            .replace("{{PARTICLES_MIXED}}", if s.particles_mixed { "true" } else { "false" })
+            .replace("{{PARTICLES_SPEED}}", &s.particles_speed.to_string())
+            .replace("{{PARTICLES_WIND}}", &s.particles_wind.to_string())
+            .replace("{{PARTICLES_DIR}}", &s.particles_dir)
+            .replace("{{PARTICLES_OPACITY}}", &s.particles_opacity.to_string())
+            .replace("{{PARTICLES_TURB}}", &s.particles_turbulence.to_string())
+            .replace("{{PARTICLES_GRAVITY}}", &s.particles_gravity.to_string())
+            .replace("{{PARTICLES_LAYERS}}", &s.particles_layers.to_string())
+            .replace("{{PARTICLES_GUSTS}}", &s.particles_gusts.to_string())
+            .replace("{{PARTICLES_FOCUS_DIM}}", if s.particles_focus_dim { "true" } else { "false" })
+            // Зимние украшения новой вкладки: активность, накопление на
+            // поиске/плитках, отсчёт, иней, салют.
+            .replace("{{WINTER_ACTIVE}}", if storage::winter_active(s) { "true" } else { "false" })
+            .replace("{{NTP_SETTLE}}", if s.ntp_settle { "true" } else { "false" })
+            .replace("{{NTP_SEARCH_RING}}", if s.ntp_search_ring { "true" } else { "false" })
+            .replace("{{COUNTDOWN_ON}}", if s.countdown_on { "true" } else { "false" })
+            .replace("{{FROST_ON}}", if s.frost_on { "true" } else { "false" })
+            .replace("{{FIREWORKS_ON}}", if s.fireworks_on { "true" } else { "false" })
+            .replace("{{TREE_ON}}", if s.tree_on { "true" } else { "false" })
+            .replace("{{TREE_POS}}", &s.tree_pos)
+            .replace("{{TREE_SIZE}}", &s.tree_size.to_string())
+            .replace("{{TREE_TOYS}}", &s.tree_toys.to_string())
+            .replace("{{TREE_SNOW}}", if s.tree_snow { "true" } else { "false" })
+            .replace("{{TREE_STAR}}", if s.tree_star { "true" } else { "false" })
+            .replace("{{TREE_GIFTS}}", if s.tree_gifts { "true" } else { "false" })
+            .replace("{{TREE_WIND}}", &s.tree_wind.to_string())
+            .replace("{{TREE_GARLAND}}", if s.tree_garland { "true" } else { "false" })
+            .replace("{{TREE_COLORS}}", &s.tree_colors)
             .replace("{{GLOW}}", if s.glow { "true" } else { "false" })
             .replace("{{ANIM}}", if s.anim { "true" } else { "false" })
             .replace("{{THEME}}", &s.theme)
+            .replace("{{SEARCH_STYLE}}", &format!("search-{}", s.newtab_search_style))
             .replace(
                 "{{STYLE}}",
                 if s.ui_style == "orvyn" {
@@ -1007,6 +1943,22 @@ impl App {
 
     fn new_incognito(&mut self) {
         self.new_tab_full(None, true, false, false, true);
+    }
+
+    /// Готовит WebView2-контекст, который создаётся с аргументами VPN-прокси.
+    /// Контекст нельзя переиспользовать с другим прокси: WebView2 фиксирует
+    /// параметры окружения при первом создании, поэтому при смене порта он новый.
+    fn prepare_vpn_ctx(&mut self, port: u16) -> bool {
+        let stale = self
+            .vpn_context
+            .as_ref()
+            .map(|(p, _)| *p != port)
+            .unwrap_or(true);
+        if stale {
+            let dir = storage::data_dir().join(format!("webview-vpn-{port}"));
+            self.vpn_context = Some((port, WebContext::new(Some(dir))));
+        }
+        true
     }
 
     fn prepare_music_ctx(&mut self) -> bool {
@@ -1038,7 +1990,12 @@ impl App {
         self.next_id += 1;
 
         let raw_url = url.clone();
-        let newtab = self.newtab_html();
+        let target = raw_url.as_deref().filter(|u| !u.is_empty() && *u != "orvyn://newtab");
+        // HTML новой вкладки строим только когда он реально нужен: для URL-вкладки
+        // это лишняя сборка большой строки в горячем пути.
+        let newtab = if target.is_none() { self.newtab_html() } else { String::new() };
+        let html = if target.is_none() { Some(newtab.as_str()) } else { None };
+        let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
         let auto_music = raw_url.as_deref().map(music::is_music_url).unwrap_or(false);
         let initial_url = raw_url.clone().unwrap_or_else(|| "orvyn://newtab".to_string());
         if !activate && self.store.settings.lazy_tabs && !auto_music && !incognito {
@@ -1069,7 +2026,24 @@ impl App {
                     last_active: Instant::now(),
                     heap_mb: 0.0,
                     private_mb: 0.0,
+            cpu_pct: 0.0,
+            cpu_ticks: 0,
+                    first_load: true,
                     group: String::new(),
+                    frozen: false,
+                    freeze_pending: false,
+                    last_scroll: (0.0, 0.0),
+                    scroll_restore: None,
+                    favicon: String::new(),
+                    nav_history: Vec::new(),
+                    nav_pos: 0,
+                    ms_probe_at: None,
+                    ms_media: false,
+                    ms_form: false,
+                    ms_focus: false,
+                    ms_pip: false,
+                    ms_streams: 0,
+                    ms_block: String::new(),
                 },
             );
             self.layout();
@@ -1085,24 +2059,32 @@ impl App {
         let bounds = self.content_rect();
         let env = self.chrome.environment();
         let args = self.args.clone();
-        let inject = self.inject.clone();
+        let inject = if incognito {
+            self.inject_private.clone()
+        } else {
+            self.inject.clone()
+        };
         let proxy = self.proxy.clone();
         let guard = self.guard.clone();
         let perms = self.perms.clone();
         let dl_guard = self.dl_guard.clone();
-        let dark = !self.store.settings.light();
-        let target = raw_url.as_deref().filter(|u| !u.is_empty() && *u != "orvyn://newtab");
+        let net_guard = self.net_guard.clone();
 
+        let vpn_port = self.vpn_proxy_port;
         let built = if proxied {
-            let parts = self.store.settings.proxy_parts();
-            let extra = match parts {
-                Some((k, h, p)) => format!("{args} --proxy-server={k}://{h}:{p}"),
-                None => args.clone(),
-            };
+            let extra = self.proxy_extra_args(&args);
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
-                &self.window, ctx, None, &extra, incognito, true, target, Some(&newtab), bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, id, dark,
+                &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+            )
+        } else if let Some(port) = vpn_port {
+            let extra = self.proxy_extra_args(&args);
+            self.prepare_vpn_ctx(port);
+            let ctx = &mut self.vpn_context.as_mut().unwrap().1;
+            spawn_webview(
+                &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
             )
         } else {
             spawn_webview(
@@ -1113,7 +2095,7 @@ impl App {
                 incognito,
                 false,
                 target,
-                Some(&newtab),
+                html,
                 bounds,
                 &inject,
                 proxy,
@@ -1121,8 +2103,9 @@ impl App {
                 guard,
                 perms,
                 dl_guard,
+                net_guard,
                 id,
-                dark,
+                background,
             )
         };
 
@@ -1133,6 +2116,8 @@ impl App {
                 return;
             }
         };
+        // До первого Finished держим WebView скрытым: показываем theme-фон, не чёрный слой.
+        let _ = wv.set_visible(false);
 
         let initial_url = raw_url.unwrap_or_else(|| "orvyn://newtab".to_string());
         let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
@@ -1152,7 +2137,24 @@ impl App {
             last_active: Instant::now(),
             heap_mb: 0.0,
             private_mb: 0.0,
+            cpu_pct: 0.0,
+            cpu_ticks: 0,
+            first_load: true,
             group: String::new(),
+            frozen: false,
+            freeze_pending: false,
+            last_scroll: (0.0, 0.0),
+            scroll_restore: None,
+            favicon: String::new(),
+            nav_history: Vec::new(),
+            nav_pos: 0,
+            ms_probe_at: None,
+            ms_media: false,
+            ms_form: false,
+            ms_focus: false,
+            ms_pip: false,
+            ms_streams: 0,
+            ms_block: String::new(),
         };
 
         let pos = if pinned {
@@ -1197,32 +2199,43 @@ impl App {
             t.proxied = proxied;
         }
 
-        let newtab = self.newtab_html();
         let target = if url.is_empty() || url == "orvyn://newtab" {
             None
         } else {
             Some(url.as_str())
         };
+        let newtab = if target.is_none() { self.newtab_html() } else { String::new() };
+        let html = if target.is_none() { Some(newtab.as_str()) } else { None };
+        let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
         let bounds = self.content_rect();
         let env = self.chrome.environment();
         let args = self.args.clone();
-        let inject = self.inject.clone();
+        let inject = if incognito {
+            self.inject_private.clone()
+        } else {
+            self.inject.clone()
+        };
         let proxy = self.proxy.clone();
         let guard = self.guard.clone();
         let perms = self.perms.clone();
         let dl_guard = self.dl_guard.clone();
-        let dark = !self.store.settings.light();
+        let net_guard = self.net_guard.clone();
 
+        let vpn_port = self.vpn_proxy_port;
         let built = if proxied {
-            let parts = self.store.settings.proxy_parts();
-            let extra = match parts {
-                Some((k, h, p)) => format!("{args} --proxy-server={k}://{h}:{p}"),
-                None => args.clone(),
-            };
+            let extra = self.proxy_extra_args(&args);
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
-                &self.window, ctx, None, &extra, incognito, true, target, Some(&newtab), bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, id, dark,
+                &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+            )
+        } else if let Some(port) = vpn_port {
+            let extra = self.proxy_extra_args(&args);
+            self.prepare_vpn_ctx(port);
+            let ctx = &mut self.vpn_context.as_mut().unwrap().1;
+            spawn_webview(
+                &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
             )
         } else {
             spawn_webview(
@@ -1233,7 +2246,7 @@ impl App {
                 incognito,
                 false,
                 target,
-                Some(&newtab),
+                html,
                 bounds,
                 &inject,
                 proxy,
@@ -1241,14 +2254,17 @@ impl App {
                 guard,
                 perms,
                 dl_guard,
+                net_guard,
                 id,
-                dark,
+                background,
             )
         };
 
         match built {
             Ok(wv) => {
                 let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
+                // Скрыт до первого Finished — без чёрной вспышки.
+                let _ = wv.set_visible(false);
                 let _ = wv.zoom(zoom);
                 let muted = self.tabs.get(idx).map(|t| t.muted).unwrap_or(false);
                 if muted {
@@ -1258,6 +2274,11 @@ impl App {
                     t.webview = Some(wv);
                     t.pid = tab_pid;
                     t.loading = true;
+                    // Пробуждённая вкладка тоже стартует скрытой до первого Finished.
+                    t.first_load = true;
+                    t.frozen = false;
+                    t.freeze_pending = false;
+                    t.ms_probe_at = None;
                 }
             }
             Err(e) => {
@@ -1296,6 +2317,16 @@ impl App {
         if idx >= self.tabs.len() {
             return;
         }
+        if idx != self.active {
+            // Уходящая вкладка могла держать поле ввода/TSF-контекст.
+            // Снимаем фокус до скрытия, иначе ctfmon.exe может упасть.
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.focus_parent();
+                let _ = wv.evaluate_script(DEFOCUS_JS);
+            }
+            // Запоминаем прокрутку/фавикон уходящей вкладки, если она жива.
+            self.probe_tab(self.active);
+        }
         // Если уходящая вкладка была в video fullscreen — выходим из него,
         // иначе хром останется скрытым на другой вкладке.
         if self.in_video_fullscreen() {
@@ -1305,9 +2336,12 @@ impl App {
                 );
             }
             self.video_fullscreen_tab = None;
+            self.exit_video_window_fullscreen();
         }
+        self.resume_tab(idx);
         self.active = idx;
         self.panel = None;
+        self.tab_menu = None;
         self.ensure_loaded(idx);
         if let Some(t) = self.tabs.get_mut(idx) {
             t.last_active = Instant::now();
@@ -1319,9 +2353,11 @@ impl App {
     fn close_tab(&mut self, id: usize) {
         let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
         let active_id = self.tabs.get(self.active).map(|t| t.id);
-        let tab = self.tabs.remove(pos);
+        self.forget_userscript_pages(id);
+        let mut tab = self.tabs.remove(pos);
         if self.video_fullscreen_tab == Some(tab.id) {
             self.video_fullscreen_tab = None;
+            self.exit_video_window_fullscreen();
         }
         if tab.webview.is_some() || tab.url.starts_with("http") {
             self.closed.push(ClosedTab {
@@ -1335,8 +2371,10 @@ impl App {
                 self.closed.remove(0);
             }
         }
-        if let Some(wv) = tab.webview.as_ref() {
-            let _ = wv.set_visible(false);
+        if let Some(wv) = tab.webview.take() {
+            // Закрытие вкладки тоже не должно рвать живой TSF-контекст:
+            // уводим фокус и уничтожаем WebView с небольшой задержкой.
+            self.retire_webview(wv);
         }
         drop(tab);
         if self.tabs.is_empty() {
@@ -1449,6 +2487,28 @@ impl App {
 
     /// Полноэкранный режим: F11 или меню «⋮».
     fn toggle_fullscreen(&mut self) {
+        // F11 во время видео-полноэкрана ведёт себя как в Firefox: сначала
+        // выходим из видео, а если окно уже было в F11 — выходим и из него.
+        if self.video_fullscreen_tab.is_some() {
+            if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
+                let _ = wv.evaluate_script(
+                    "if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }",
+                );
+            }
+            self.video_fullscreen_tab = None;
+            self.exit_video_window_fullscreen();
+            if self.fullscreen {
+                self.fullscreen = false;
+                self.window.set_fullscreen(None);
+                if self.maximized_before_fullscreen {
+                    self.window.set_maximized(true);
+                }
+            }
+            self.status = "Полный экран видео закрыт".to_string();
+            self.layout();
+            self.refresh();
+            return;
+        }
         if !self.fullscreen {
             self.maximized_before_fullscreen = self.window.is_maximized();
         }
@@ -1459,6 +2519,10 @@ impl App {
             None
         };
         self.window.set_fullscreen(mode);
+        // Как в Chrome/Firefox: F11 тоже прячет панель задач и поднимает окно
+        // над ней. Дополнительный SetWindowPos заодно обновляет композицию
+        // WebView2, чтобы поверхность не осталась старого размера.
+        self.set_window_topmost(self.fullscreen);
         if !self.fullscreen && self.maximized_before_fullscreen {
             self.window.set_maximized(true);
         }
@@ -1479,6 +2543,107 @@ impl App {
         }
     }
 
+    /// Сворачивание/возврат окна. Пока окно свёрнуто, layout() не вызывается:
+    /// tao приходит с нулевым inner_size, и set_bounds(0×0) заставляет WebView2
+    /// пересчитывать раскладку страницы — отсюда задержка и перерисовка при возврате.
+    /// WebView не скрываем: DWM сохраняет готовую поверхность, возврат идёт без
+    /// повторной привязки композиции и без кадра фона.
+    fn set_minimized(&mut self, min: bool) {
+        if min == self.minimized {
+            return;
+        }
+        self.minimized = min;
+        if min {
+            self.minimized_since = Some(Instant::now());
+            self.minimize_handled = false;
+            self.minimize_probed = false;
+            // Останавливаем частицы новой вкладки сразу, не дожидаясь, пока
+            // WebView2 сам решит, что документ скрыт.
+            self.refresh();
+            return;
+        }
+        self.minimized_since = None;
+        self.minimize_handled = false;
+        self.minimize_probed = false;
+        // Частицы/анимации новой вкладки сами останавливаются по visibilitychange;
+        // будим активную вкладку, если её успели заморозить перед сном/сворачиванием.
+        self.resume_tab(self.active);
+        self.layout();
+        self.refresh();
+    }
+
+    /// Мгновенное возобновление — режим по умолчанию: ничего не трогаем.
+    /// «Экономия» замораживает неактивные вкладки, «Максимальная» — выгружает их
+    /// по тем же правилам, что Memory Saver (звук, звонки, загрузки, формы, закреплённые).
+    fn minimize_saver_tick(&mut self) {
+        if !self.minimized || self.minimize_handled {
+            return;
+        }
+        let mode = self.store.settings.minimize_mode.clone();
+        if mode == "instant" {
+            self.minimize_handled = true;
+            return;
+        }
+        let Some(since) = self.minimized_since else { return };
+        let mins = self.store.settings.minimize_minutes.clamp(1, 120) as u64;
+        if since.elapsed() < Duration::from_secs(mins * 60) {
+            return;
+        }
+        let keep_media = self.store.settings.minimize_keep_media;
+        let mut ids = Vec::new();
+        for i in 0..self.tabs.len() {
+            if i == self.active {
+                continue;
+            }
+            let t = &self.tabs[i];
+            if t.webview.is_none() || t.frozen || t.freeze_pending {
+                continue;
+            }
+            let reason = self.ms_block_reason(i);
+            let allowed = if reason.is_empty() {
+                true
+            } else if keep_media {
+                false
+            } else {
+                matches!(
+                    reason.as_str(),
+                    "идёт загрузка" | "играет звук" | "играет видео" | "камера/микрофон/экран"
+                )
+            };
+            if allowed {
+                ids.push(i);
+            }
+        }
+        if ids.is_empty() {
+            self.minimize_handled = true;
+            return;
+        }
+        // Сначала свежий опрос страниц — без него нельзя надёжно определить форму/видео.
+        if !self.minimize_probed {
+            for i in ids {
+                self.probe_tab(i);
+            }
+            self.minimize_probed = true;
+            return;
+        }
+        let mut done = 0u32;
+        for i in ids {
+            let ok = if mode == "max" {
+                self.discard_tab_ms(i)
+            } else {
+                self.freeze_tab(i)
+            };
+            if ok {
+                done += 1;
+            }
+        }
+        self.minimize_handled = true;
+        if done > 0 {
+            self.sample_stats();
+            self.refresh();
+        }
+    }
+
     fn apply_window_mode(&mut self) {
         match self.store.settings.window_mode.as_str() {
             "fullscreen" => {
@@ -1487,12 +2652,14 @@ impl App {
                     self.fullscreen = true;
                     self.window
                         .set_fullscreen(Some(Fullscreen::Borderless(self.window.current_monitor())));
+                    self.set_window_topmost(true);
                 }
             }
             "maximized" => {
                 if self.fullscreen {
                     self.fullscreen = false;
                     self.window.set_fullscreen(None);
+                    self.set_window_topmost(false);
                 }
                 self.window.set_maximized(true);
                 self.maximized = true;
@@ -1501,6 +2668,7 @@ impl App {
                 if self.fullscreen {
                     self.fullscreen = false;
                     self.window.set_fullscreen(None);
+                    self.set_window_topmost(false);
                 }
                 self.window.set_maximized(false);
                 self.maximized = false;
@@ -1876,48 +3044,26 @@ impl App {
     }
 
     fn discard(&mut self, idx: usize) -> bool {
-        let active_id = self.tabs.get(self.active).map(|x| x.id).unwrap_or(0);
-        let Some(t) = self.tabs.get_mut(idx) else { return false };
-        if t.id == active_id {
-            return false;
-        }
-        let Some(wv) = t.webview.take() else { return false };
-        let _ = wv.set_visible(false);
-        // Принудительно сбрасываем рабочий набор процесса вкладки (текстуры, неиспользуемые страницы памяти),
-        // чтобы спящая вкладка не занимала ОЗУ.
-        if t.pid > 0 {
-            empty_working_set(t.pid);
-        }
-        drop(wv);
-        t.loading = false;
-        true
+        self.discard_tab_ms(idx)
     }
 
     fn can_discard(&self, idx: usize) -> bool {
-        if idx == self.active {
-            return false;
-        }
         let Some(t) = self.tabs.get(idx) else { return false };
-        if t.webview.is_none() || t.pinned || t.incognito {
+        if t.webview.is_none() {
             return false;
         }
-        if t.kind != TabKind::Web {
+        if t.url.is_empty() || t.url == "orvyn://newtab" {
             return false;
         }
-        if music::is_music_url(&t.url) {
+        if !self.ms_block_reason(idx).is_empty() {
             return false;
         }
-        // Conservative: active downloads have no tab association in this engine.
-        // Avoid auto-discard while downloads are active to prevent losing a tab
-        // that may be important to an in-progress download flow.
-        if self
-            .downloads
-            .iter()
-            .any(|d| matches!(d.state.as_str(), "progress" | "paused" | "blocked"))
-        {
-            return false;
-        }
-        !t.url.is_empty() && t.url != "orvyn://newtab"
+        // Замороженную вкладку можно выгрузить без нового опроса: состояние
+        // (прокрутка, форма, медиа) уже зафиксировано до заморозки.
+        t.frozen
+            || t.ms_probe_at
+                .map(|at| at.elapsed() < Duration::from_secs(120))
+                .unwrap_or(false)
     }
 
     /// Просит каждую загруженную вкладку прислать оценку JS-памяти.
@@ -1965,6 +3111,33 @@ impl App {
         }
     }
 
+    /// Пересоздаёт WebView YouTube-вкладок, чтобы применить новый скрипт
+    /// (глобальный выключатель или обновлённые правила) без перезапуска ORVYN.
+    fn reload_youtube_tabs(&mut self) {
+        let idxs: Vec<usize> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                t.webview.is_some()
+                    && !matches!(&t.kind, TabKind::Search(_))
+                    && security::host_of(&t.url)
+                        .map(|h| {
+                            h == "youtube.com"
+                                || h.ends_with(".youtube.com")
+                                || h.ends_with(".youtube-nocookie.com")
+                        })
+                        .unwrap_or(false)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        for i in idxs {
+            self.tabs[i].webview = None;
+            self.ensure_loaded(i);
+        }
+        self.refresh();
+    }
+
     fn toggle_site_protection(&mut self) {
         let Some(t) = self.current_tab() else { return };
         let Some(host) = security::host_of(&t.url) else {
@@ -1980,6 +3153,94 @@ impl App {
         } else {
             format!("Защита выключена для {host}.")
         };
+        self.refresh();
+    }
+
+    fn is_youtube_host(host: &str) -> bool {
+        host == "youtube.com"
+            || host == "youtube-nocookie.com"
+            || host.ends_with(".youtube.com")
+            || host.ends_with(".youtube-nocookie.com")
+    }
+
+    /// Выключатель YouTube-рекламы для текущего сайта. Перезагружает вкладку,
+    /// чтобы новый скрипт применился до загрузки страницы.
+    fn toggle_site_youtube(&mut self) {
+        let Some(t) = self.current_tab() else { return };
+        let Some(host) = security::host_of(&t.url) else {
+            self.status = "У этой страницы нет сайта для правила.".to_string();
+            return;
+        };
+        if !Self::is_youtube_host(&host) {
+            self.status = "Правило YouTube действует только на youtube.com и youtube-nocookie.com.".to_string();
+            self.refresh();
+            return;
+        }
+        let current = self.store.youtube_for(&host);
+        self.store.set_youtube(&host, !current);
+        storage::save(&self.store);
+        self.rebuild_inject();
+        let idxs: Vec<usize> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                t.webview.is_some()
+                    && security::host_of(&t.url)
+                        .map(|h| h.eq_ignore_ascii_case(&host))
+                        .unwrap_or(false)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        for i in idxs {
+            self.tabs[i].webview = None;
+            self.ensure_loaded(i);
+        }
+        self.status = if !current {
+            format!("Реклама YouTube включена для {host}.")
+        } else {
+            format!("Реклама YouTube отключена для {host}.")
+        };
+        self.refresh();
+    }
+
+    fn adblock_check(&mut self) {
+        let url = self.store.settings.adblock_rules_url.clone();
+        if url.trim().is_empty() {
+            self.adblock_error = "Источник правил не задан.".to_string();
+            self.status = self.adblock_error.clone();
+            self.refresh();
+            return;
+        }
+        self.adblock_busy = true;
+        self.status = "Проверяю правила блокировки…".to_string();
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = p.send_event(UserEvent::RulesUpdated(adblock::check_update(&url)));
+        });
+        self.refresh();
+    }
+
+    fn adblock_report(&mut self) {
+        let extra = format!(
+            "blocked_total: {}\nyt_blocked: {}\nprotection: {}\nyoutube_block: {}\nsite_rules: {}\nlast_error: {}\n",
+            self.blocked,
+            self.yt_blocked,
+            self.store.settings.protection_on,
+            self.store.settings.youtube_block_ads,
+            self.store.site_rules.len(),
+            self.adblock_error
+        );
+        match adblock::write_report(&extra) {
+            Ok(path) => {
+                self.adblock_report = path.clone();
+                self.status = format!("Отчёт сохранён: {path}");
+            }
+            Err(e) => {
+                self.adblock_error = e.clone();
+                self.status = e;
+            }
+        }
         self.refresh();
     }
 
@@ -2020,22 +3281,6 @@ impl App {
             "{human} для {host}: {}",
             if on { "разрешено" } else { "запрещено" }
         );
-        self.refresh();
-    }
-
-    fn discard_by_id(&mut self, id: usize) {
-        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
-        if !self.can_discard(idx) {
-            self.status = "Эту вкладку нельзя выгрузить: она активная, закреплена или играет музыку.".to_string();
-            self.refresh();
-            return;
-        }
-        self.sample_stats();
-        let before = self.ram_mb;
-        if self.discard(idx) {
-            self.freed_pending = Some((Instant::now(), before));
-            self.status = "Вкладка выгружена. Считаю освобождённую память…".to_string();
-        }
         self.refresh();
     }
 
@@ -2166,14 +3411,24 @@ impl App {
                 title: t.title.clone(),
                 pinned: t.pinned,
                 group: t.group.clone(),
+                scroll_x: t.last_scroll.0,
+                scroll_y: t.last_scroll.1,
+                nav_history: t.nav_history.clone(),
+                nav_pos: t.nav_pos,
+                favicon: t.favicon.clone(),
             });
         }
         (session, active_pos)
     }
 
     fn save_session(&mut self) {
+        // Снимок аварийной сессии лежит отдельно в recovery_session, поэтому
+        // текущие вкладки сохраняем как обычно: кнопка «Восстановить» всё
+        // равно возьмёт снимок из памяти, даже если session.json обновился.
         let (full, active_pos) = self.current_session_tabs();
-        storage::write_session_file(&full, active_pos);
+        // Снимок пишем в session.json текущего профиля, иначе нестандартные
+        // профили не восстанавливались: load_profile читает profiles/<id>/.
+        storage::write_session_file_profile(&storage::current_profile(), &full, active_pos);
         if let Some(id) = self.store.workspace_active {
             if let Some(w) = self.store.workspaces.iter_mut().find(|w| w.id == id) {
                 w.tabs = full.clone();
@@ -2217,7 +3472,7 @@ impl App {
         self.status = if recovered == 0 {
             "Прошлый запуск завершился аварийно. Вкладок для восстановления не было.".to_string()
         } else {
-            format!("Прошлый запуск завершился аварийно. Восстановлено вкладок: {recovered}.")
+            format!("Прошлый запуск завершился аварийно. Можно восстановить вкладок: {recovered}.")
         };
         self.panel = Some("recovered".to_string());
         self.recovery = recovered;
@@ -2324,7 +3579,28 @@ impl App {
                         last_active: Instant::now(),
                         heap_mb: 0.0,
                         private_mb: 0.0,
+            cpu_pct: 0.0,
+            cpu_ticks: 0,
+                        first_load: true,
                         group: s.group.clone(),
+                        frozen: false,
+                        freeze_pending: false,
+                        last_scroll: (s.scroll_x, s.scroll_y),
+                        scroll_restore: if s.scroll_x > 0.0 || s.scroll_y > 0.0 {
+                            Some((s.scroll_x, s.scroll_y))
+                        } else {
+                            None
+                        },
+                        favicon: s.favicon.clone(),
+                        nav_history: s.nav_history.clone(),
+                        nav_pos: s.nav_pos,
+                        ms_probe_at: None,
+                        ms_media: false,
+                        ms_form: false,
+                        ms_focus: false,
+                        ms_pip: false,
+                        ms_streams: 0,
+                        ms_block: String::new(),
                     },
                 );
             }
@@ -2384,6 +3660,62 @@ impl App {
         } else {
             format!("Вкладка в группе «{name}».")
         };
+        self.refresh();
+    }
+
+    /// Сворачивает или разворачивает группу: убирает/возвращает вкладки группы в таб-бар,
+    /// оставляя только чип группы (первую вкладку группы).
+    fn group_toggle_collapse(&mut self, name: &str) {
+        let name = storage::clean_group(name);
+        if name.is_empty() { return; }
+        if self.collapsed_groups.contains(&name) {
+            self.collapsed_groups.remove(&name);
+            self.status = format!("Группа «{name}» развёрнута.");
+        } else {
+            self.collapsed_groups.insert(name.clone());
+            self.status = format!("Группа «{name}» свёрнута.");
+        }
+        self.refresh();
+    }
+
+    /// Добавляет новую вкладку в указанную группу.
+    fn group_new_tab(&mut self, name: &str) {
+        let name = storage::clean_group(name);
+        if name.is_empty() { return; }
+        self.new_tab_full(Some("orvyn://newtab".to_string()), true, false, false, false);
+        if let Some(t) = self.tabs.iter_mut().last() {
+            t.group = name.clone();
+        }
+        self.save_session();
+        self.status = format!("Новая вкладка в группе «{name}».");
+        self.refresh();
+    }
+
+    /// Разгруппировывает все вкладки группы (снимает метку).
+    fn group_ungroup(&mut self, name: &str) {
+        let name = storage::clean_group(name);
+        if name.is_empty() { return; }
+        let mut n = 0usize;
+        for t in &mut self.tabs {
+            if t.group.eq_ignore_ascii_case(&name) {
+                t.group.clear();
+                n += 1;
+            }
+        }
+        self.collapsed_groups.remove(&name);
+        if n > 0 { self.save_session(); }
+        self.status = format!("Из группы «{name}» снята метка: {n} вкладок.");
+        self.refresh();
+    }
+
+    /// Закрывает все вкладки группы.
+    fn group_close(&mut self, name: &str) {
+        let name = storage::clean_group(name);
+        if name.is_empty() { return; }
+        let ids: Vec<usize> = self.tabs.iter().filter(|t| t.group.eq_ignore_ascii_case(&name)).map(|t| t.id).collect();
+        for id in &ids { let _ = self.close_tab(*id); }
+        self.collapsed_groups.remove(&name);
+        self.status = format!("Группа «{name}» закрыта: {} вкладок.", ids.len());
         self.refresh();
     }
 
@@ -2872,6 +4204,23 @@ impl App {
                         other if other.contains("Disconnected") => "Disconnected".to_string(),
                         _ => "Unknown".to_string(),
                     };
+                    // Если WARP уже подключён в режиме прокси, ORVYN сразу идёт через него.
+                    let mut vpn = None;
+                    if label == "Connected" {
+                        if let Ok(sout) = warp_run(&["-j", "settings"]) {
+                            if let Ok(sv) = serde_json::from_str::<Value>(&sout) {
+                                let set = sv.get("settings").unwrap_or(&sv);
+                                let mode = set.get("operation_mode").and_then(Value::as_str).unwrap_or("");
+                                if mode.eq_ignore_ascii_case("proxy") {
+                                    vpn = set
+                                        .get("proxy_port")
+                                        .and_then(Value::as_u64)
+                                        .and_then(|n| u16::try_from(n).ok());
+                                }
+                            }
+                        }
+                    }
+                    let _ = p.send_event(UserEvent::VpnProxy(vpn));
                     let _ = p.send_event(UserEvent::WarpStatus(label, reason));
                 }
                 Err(e) => {
@@ -2902,16 +4251,34 @@ impl App {
         let action = action.to_string();
         let p = self.proxy.clone();
         std::thread::spawn(move || {
+            let mut vpn_port = None;
             let res = match action.as_str() {
-                "connect" => warp_run(&["connect"]).map(|_| "WARP подключён.".to_string()),
+                "connect" => match warp_ensure_proxy_mode()
+                    .and_then(|port| warp_run(&["connect"]).map(|_| port))
+                {
+                    Ok(port) => {
+                        vpn_port = Some(port);
+                        Ok("WARP подключён через локальный прокси.".to_string())
+                    }
+                    Err(e) => Err(e),
+                },
                 "disconnect" => warp_run(&["disconnect"]).map(|_| "WARP отключён.".to_string()),
                 "reconnect" => {
                     let _ = warp_run(&["disconnect"]);
                     std::thread::sleep(Duration::from_millis(900));
-                    warp_run(&["connect"]).map(|_| "WARP переподключён.".to_string())
+                    match warp_ensure_proxy_mode()
+                        .and_then(|port| warp_run(&["connect"]).map(|_| port))
+                    {
+                        Ok(port) => {
+                            vpn_port = Some(port);
+                            Ok("WARP переподключён через локальный прокси.".to_string())
+                        }
+                        Err(e) => Err(e),
+                    }
                 }
                 _ => Err("неизвестное действие WARP".to_string()),
             };
+            let _ = p.send_event(UserEvent::VpnProxy(if action == "disconnect" { None } else { vpn_port }));
             let _ = p.send_event(UserEvent::WarpAction(res));
         });
         self.refresh();
@@ -3224,10 +4591,7 @@ impl App {
     fn apply_imported_settings(&mut self) {
         self.store.settings.translate_lang =
             storage::clean_lang(&self.store.settings.translate_lang);
-        self.inject = adblock::inject_script(
-            self.store.settings.protection_on,
-            self.store.settings.mouse_gestures,
-        );
+        self.rebuild_inject();
         self.guard.set_strict(self.store.settings.redirect_guard);
         self.dl_guard
             .store(self.store.settings.download_guard, Ordering::Relaxed);
@@ -3285,7 +4649,28 @@ impl App {
                     last_active: Instant::now(),
                     heap_mb: 0.0,
                     private_mb: 0.0,
+            cpu_pct: 0.0,
+            cpu_ticks: 0,
+                    first_load: true,
                     group: s.group.clone(),
+                    frozen: false,
+                    freeze_pending: false,
+                    last_scroll: (s.scroll_x, s.scroll_y),
+                    scroll_restore: if s.scroll_x > 0.0 || s.scroll_y > 0.0 {
+                        Some((s.scroll_x, s.scroll_y))
+                    } else {
+                        None
+                    },
+                    favicon: s.favicon.clone(),
+                    nav_history: s.nav_history.clone(),
+                    nav_pos: s.nav_pos,
+                    ms_probe_at: None,
+                    ms_media: false,
+                    ms_form: false,
+                    ms_focus: false,
+                    ms_pip: false,
+                    ms_streams: 0,
+                    ms_block: String::new(),
                 },
             );
         }
@@ -3508,6 +4893,53 @@ impl App {
         }
     }
 
+    /// Перезагружает конкретную вкладку из контекстного меню.
+    fn reload_tab(&mut self, id: usize) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
+        if pos != self.active {
+            self.select(pos);
+        }
+        self.reload_active();
+        self.refresh();
+    }
+
+    /// Закрывает все вкладки, кроме указанной (закреплённые остаются).
+    fn close_other_tabs(&mut self, keep: usize) {
+        // Если вкладку уже закрыли, пока меню было открыто, ничего не трогаем:
+        // иначе «Закрыть другие» с устаревшим id снесло бы все вкладки.
+        if !self.tabs.iter().any(|t| t.id == keep) {
+            return;
+        }
+        let ids: Vec<usize> = self
+            .tabs
+            .iter()
+            .filter(|t| t.id != keep && !t.pinned)
+            .map(|t| t.id)
+            .collect();
+        for id in ids {
+            self.close_tab(id);
+        }
+        if let Some(pos) = self.tabs.iter().position(|t| t.id == keep) {
+            self.select(pos);
+        }
+    }
+
+    /// Закрывает вкладки справа от указанной (закреплённые остаются).
+    fn close_tabs_right(&mut self, id: usize) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let ids: Vec<usize> = self.tabs[pos + 1..]
+            .iter()
+            .filter(|t| !t.pinned)
+            .map(|t| t.id)
+            .collect();
+        for x in ids {
+            self.close_tab(x);
+        }
+        if let Some(p) = self.tabs.iter().position(|t| t.id == id) {
+            self.select(p);
+        }
+    }
+
     fn is_bookmarked(&self, url: &str) -> bool {
         self.store.bookmarks.iter().any(|b| b.url == url)
     }
@@ -3568,62 +5000,474 @@ impl App {
         self.last_sample = s;
         self.last_sample_at = now;
 
-        // Приватная память каждого таба по его PID процесса WebView2.
+        // Приватная память и CPU каждого таба по его PID процесса WebView2.
         for t in self.tabs.iter_mut() {
             if t.pid > 0 && t.webview.is_some() {
-                let bytes = monitor::private_bytes(t.pid);
+                let (bytes, ticks) = monitor::process_usage(t.pid);
                 t.private_mb = bytes as f64 / (1024.0 * 1024.0);
+                if t.cpu_ticks > 0 && ticks > t.cpu_ticks {
+                    t.cpu_pct = monitor::cpu_percent(t.cpu_ticks, ticks, dt);
+                } else {
+                    t.cpu_pct = 0.0;
+                }
+                t.cpu_ticks = ticks;
             } else {
                 t.private_mb = 0.0;
+                t.cpu_pct = 0.0;
+                t.cpu_ticks = 0;
             }
         }
     }
 
-    fn discard_idle(&mut self) {
-        if !self.store.settings.memory_saver {
+    /// Действующий режим Memory Saver с учётом выключенного флажка.
+    fn ms_mode(&self) -> &str {
+        let s = &self.store.settings;
+        if !s.memory_saver {
+            "off"
+        } else {
+            s.memory_saver_mode.as_str()
+        }
+    }
+
+    /// Питание от батареи ниже порога (или нет зарядки).
+    fn energy_low(&self) -> bool {
+        let s = &self.store.settings;
+        if !s.energy_saver {
+            return false;
+        }
+        match self.battery {
+            Some((pct, charging)) => !charging && pct < s.energy_threshold_pct,
+            None => false,
+        }
+    }
+
+    fn ms_refresh_system(&mut self) {
+        self.sys_mem = monitor::system_memory();
+        self.battery = monitor::power_status();
+    }
+
+    /// Пороги (заморозка, выгрузка, уровень Авто) на текущий проход.
+    fn ms_thresholds(&self) -> (u32, u32, u8) {
+        let s = &self.store.settings;
+        let (mut freeze, mut discard, level) = match self.ms_mode() {
+            "moderate" => (10, 60, 0),
+            "balanced" => (5, 30, 0),
+            "max" => (2, 10, 0),
+            "custom" => (s.freeze_minutes.max(1), s.discard_minutes.max(1), 0),
+            "auto" => {
+                // AUTO: чем меньше свободной физической памяти и больше вкладок,
+                // тем агрессивнее. При запасе памяти вкладки не трогаем.
+                let free = self.sys_mem.free_pct;
+                let tabs = self.tabs.len();
+                let mut level = if free < 5.0 {
+                    4
+                } else if free < 10.0 {
+                    3
+                } else if free < 15.0 || tabs >= 60 {
+                    2
+                } else if free < 25.0 || tabs >= 30 {
+                    1
+                } else {
+                    0
+                };
+                if self.energy_low() {
+                    level = (level + 1).clamp(1, 4);
+                }
+                let (f, d) = match level {
+                    1 => (5, 30),
+                    2 => (3, 20),
+                    3 => (2, 10),
+                    4 => (1, 5),
+                    _ => (0, 0),
+                };
+                (f, d, level)
+            }
+            _ => (0, 0, 0),
+        };
+        // На батарее ниже порога сокращаем сроки вдвое (но не ниже минуты).
+        if self.energy_low() && freeze > 0 {
+            freeze = (freeze / 2).max(1);
+            discard = (discard / 2).max(freeze);
+        }
+        (freeze, discard, level)
+    }
+
+    /// Нужно ли выгружать из-за давления на память.
+    fn ms_pressure(&self) -> bool {
+        let s = &self.store.settings;
+        let low_free = self.sys_mem.free_pct > 0.0
+            && self.sys_mem.free_pct < s.memory_pressure_pct as f64;
+        let over_limit = s.ram_limit_mb > 0 && self.ram_mb > s.ram_limit_mb as f64;
+        low_free || over_limit
+    }
+
+    /// В документе реально играет звук (WebView2, ICoreWebView2_8).
+    fn tab_audio_playing(&self, wv: &WebView) -> bool {
+        let Ok(w8) = wv.webview().cast::<ICoreWebView2_8>() else {
+            return false;
+        };
+        let mut b = windows::core::BOOL(0);
+        unsafe { w8.IsDocumentPlayingAudio(&mut b) }.is_ok() && b.as_bool()
+    }
+
+    /// Почему вкладку нельзя трогать сейчас (пусто — можно).
+    fn ms_block_reason(&self, idx: usize) -> String {
+        let Some(t) = self.tabs.get(idx) else { return "нет вкладки".into() };
+        if idx == self.active {
+            return "активная".into();
+        }
+        if t.incognito {
+            return "инкогнито".into();
+        }
+        if t.kind != TabKind::Web || !t.url.starts_with("http") {
+            return "не веб-страница".into();
+        }
+        if t.pinned && self.store.settings.keep_pinned {
+            return "закреплена".into();
+        }
+        if music::is_music_url(&t.url) {
+            return "музыка".into();
+        }
+        let host = security::host_of(&t.url).unwrap_or_default();
+        if storage::site_list_matches(&self.store.settings.ms_exceptions, &host) {
+            return "всегда активен".into();
+        }
+        if self.video_fullscreen_tab == Some(t.id) {
+            return "видео на весь экран".into();
+        }
+        if self
+            .downloads
+            .iter()
+            .any(|d| d.tab == t.id && matches!(d.state.as_str(), "progress" | "paused" | "blocked"))
+        {
+            return "идёт загрузка".into();
+        }
+        if let Some(wv) = t.webview.as_ref() {
+            if self.tab_audio_playing(wv) {
+                return "играет звук".into();
+            }
+        }
+        if t.ms_media {
+            return "играет видео".into();
+        }
+        if t.ms_pip {
+            return "картинка в картинке".into();
+        }
+        if t.ms_streams > 0 {
+            return "камера/микрофон/экран".into();
+        }
+        if t.ms_form {
+            return "неотправленный ввод".into();
+        }
+        if t.ms_focus {
+            // Живой TSF/IME-контекст: TrySuspend/уничтожение WebView может
+            // уронить ctfmon.exe с Fail Fast.
+            return "поле ввода в фокусе".into();
+        }
+        if t.loading || t.first_load {
+            return "загружается".into();
+        }
+        String::new()
+    }
+
+    fn can_freeze(&self, idx: usize) -> bool {
+        let Some(t) = self.tabs.get(idx) else { return false };
+        if t.webview.is_none() || t.frozen || t.freeze_pending {
+            return false;
+        }
+        if !self.ms_block_reason(idx).is_empty() {
+            return false;
+        }
+        // Свежий опрос страницы обязателен: без него не знаем про форму/видео.
+        t.ms_probe_at
+            .map(|at| at.elapsed() < Duration::from_secs(120))
+            .unwrap_or(false)
+    }
+
+    /// Снимает фокус и откладывает уничтожение WebView: ctfmon.exe/TSF
+    /// должен успеть отпустить text store, иначе возможен Fail Fast.
+    fn retire_webview(&mut self, wv: WebView) {
+        let _ = wv.focus_parent();
+        let _ = wv.evaluate_script(DEFOCUS_JS);
+        let _ = wv.set_visible(false);
+        self.pending_destroy.push((Instant::now(), wv));
+    }
+
+    /// Уничтожает отложенные WebView, когда blur уже точно выполнился.
+    fn drain_pending_destroy(&mut self) {
+        if self.pending_destroy.is_empty() {
             return;
         }
-        let idle = self.store.settings.idle_minutes;
-        let limit = self.store.settings.ram_limit_mb;
         let now = Instant::now();
+        self.pending_destroy
+            .retain(|(at, _)| now.duration_since(*at) < Duration::from_millis(450));
+    }
 
-        if limit > 0 {
-            self.sample_stats();
-            if self.ram_mb > limit as f64 {
-                let mut best: Option<(usize, Instant)> = None;
-                for i in 0..self.tabs.len() {
-                    if !self.can_discard(i) {
-                        continue;
-                    }
-                    let at = self.tabs[i].last_active;
-                    if best.map(|(_, b)| at < b).unwrap_or(true) {
-                        best = Some((i, at));
-                    }
+    /// Замораживает вкладку (TrySuspend + низкий уровень памяти).
+    fn freeze_tab(&mut self, idx: usize) -> bool {
+        let Some(t) = self.tabs.get_mut(idx) else { return false };
+        let Some(wv) = t.webview.as_ref() else { return false };
+        if t.frozen || t.freeze_pending {
+            return false;
+        }
+        // Снимаем фокус/IME с WebView до TrySuspend: иначе ctfmon.exe может
+        // получить мёртвый TSF-контекст и упасть с Fail Fast.
+        let _ = wv.focus_parent();
+        let _ = wv.evaluate_script(DEFOCUS_JS);
+        let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+        let Ok(core) = wv.webview().cast::<ICoreWebView2_3>() else {
+            return false;
+        };
+        let id = t.id;
+        t.freeze_pending = true;
+        let proxy = self.proxy.clone();
+        let handler = TrySuspendCompletedHandler::create(Box::new(move |res, suspended| {
+            let ok = res.is_ok() && suspended;
+            let _ = proxy.send_event(UserEvent::Frozen { id, ok });
+            Ok(())
+        }));
+        match unsafe { core.TrySuspend(&handler) } {
+            Ok(()) => true,
+            Err(e) => {
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.freeze_pending = false;
+                    t.ms_block = format!("заморозка недоступна: {e}");
                 }
-                if let Some((i, _)) = best {
-                    self.discard(i);
-                    self.refresh();
+                false
+            }
+        }
+    }
+
+    /// Мгновенно будит замороженную вкладку.
+    fn resume_tab(&mut self, idx: usize) {
+        let Some(t) = self.tabs.get_mut(idx) else { return };
+        if !t.frozen && !t.freeze_pending {
+            return;
+        }
+        if let Some(wv) = t.webview.as_ref() {
+            if let Ok(core) = wv.webview().cast::<ICoreWebView2_3>() {
+                let _ = unsafe { core.Resume() };
+            }
+            let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+        }
+        t.frozen = false;
+        t.freeze_pending = false;
+    }
+
+    /// Просит страницу прислать состояние (видео, форма, PiP, потоки, прокрутка, фавикон).
+    fn probe_tab(&mut self, idx: usize) {
+        let Some(t) = self.tabs.get_mut(idx) else { return };
+        let Some(wv) = t.webview.as_ref() else { return };
+        if t.frozen || t.freeze_pending {
+            return;
+        }
+        t.ms_probe_at = Some(Instant::now());
+        let _ = wv.evaluate_script(MS_PROBE_JS);
+    }
+
+    /// Опрашивает активную вкладку и те, что близки к порогу.
+    fn ms_probe_candidates(&mut self, freeze_min: u32, discard_min: u32) {
+        let now = Instant::now();
+        let near = freeze_min.min(discard_min).max(1) as u64 * 60;
+        let mut ids = Vec::new();
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            if t.webview.is_none() || t.frozen || t.freeze_pending {
+                continue;
+            }
+            let idle = now.duration_since(t.last_active).as_secs();
+            let due = t
+                .ms_probe_at
+                .map(|at| now.duration_since(at) >= Duration::from_secs(10))
+                .unwrap_or(true);
+            if !due {
+                continue;
+            }
+            // Активную опрашиваем редко (прокрутка/фавикон), кандидатов — у порога.
+            if i == self.active || idle + 5 >= near {
+                ids.push(i);
+            }
+        }
+        for i in ids {
+            self.probe_tab(i);
+        }
+    }
+
+    /// Выгружает вкладку: закрывает контроллер, сохраняя URL/заголовок/прокрутку/историю.
+    fn discard_tab_ms(&mut self, idx: usize) -> bool {
+        let active_id = self.tabs.get(self.active).map(|x| x.id).unwrap_or(0);
+        let block = self.ms_block_reason(idx);
+        let Some(t) = self.tabs.get_mut(idx) else { return false };
+        if t.id == active_id {
+            return false;
+        }
+        if block != "" && !t.frozen {
+            return false;
+        }
+        let Some(wv) = t.webview.take() else { return false };
+        // Уводим фокус и уничтожаем контроллер с задержкой: ctfmon.exe
+        // должен успеть отпустить TSF text store. EmptyWorkingSet не трогаем:
+        // он мог задеть живой TSF-контекст и вызвать fail fast.
+        let _ = wv.focus_parent();
+        let _ = wv.evaluate_script(DEFOCUS_JS);
+        let _ = wv.set_visible(false);
+        self.pending_destroy.push((Instant::now(), wv));
+        let freed = t.private_mb.max(0.0);
+        if t.last_scroll.0 > 0.0 || t.last_scroll.1 > 0.0 {
+            t.scroll_restore = Some(t.last_scroll);
+        }
+        t.loading = false;
+        t.frozen = false;
+        t.freeze_pending = false;
+        t.pid = 0;
+        t.heap_mb = 0.0;
+        t.private_mb = 0.0;
+        t.ms_probe_at = None;
+        self.store.settings.ms_evicted_total = self.store.settings.ms_evicted_total.saturating_add(1);
+        self.store.settings.ms_freed_total_mb = self
+            .store
+            .settings
+            .ms_freed_total_mb
+            .saturating_add(freed.round().max(0.0) as u64);
+        true
+    }
+
+    /// Единый проход Memory Saver. Вызывается из tick(), без потоков и таймеров.
+    fn memory_saver_tick(&mut self) {
+        if !self.store.settings.memory_saver || self.ms_mode() == "off" {
+            return;
+        }
+        let now = Instant::now();
+        // На батарее фоновые задачи реже: 10 с вместо 4 с.
+        let every = if self.energy_low() { 10 } else { 4 };
+        if now.duration_since(self.ms_last_sweep) < Duration::from_secs(every) {
+            return;
+        }
+        self.ms_last_sweep = now;
+        self.ms_refresh_system();
+        self.sample_stats();
+
+        let (freeze_min, discard_min, level) = self.ms_thresholds();
+        self.ms_effective = (freeze_min, discard_min);
+        self.ms_auto_level = level;
+        self.ms_probe_candidates(freeze_min, discard_min);
+
+        let mut changed = false;
+        let mut evicted = false;
+        let len = self.tabs.len();
+
+        // 1. Время: сначала выгрузка, затем заморозка.
+        if discard_min > 0 {
+            for i in 0..len {
+                if self.can_discard(i)
+                    && now.duration_since(self.tabs[i].last_active)
+                        >= Duration::from_secs(discard_min as u64 * 60)
+                    && self.discard_tab_ms(i)
+                {
+                    changed = true;
+                    evicted = true;
+                }
+            }
+        }
+        if freeze_min > 0 {
+            for i in 0..len {
+                if self.can_freeze(i)
+                    && now.duration_since(self.tabs[i].last_active)
+                        >= Duration::from_secs(freeze_min as u64 * 60)
+                    && self.freeze_tab(i)
+                {
+                    changed = true;
                 }
             }
         }
 
-        if idle > 0 {
-            let max = Duration::from_secs(idle as u64 * 60);
-            let mut any = false;
-            for i in 0..self.tabs.len() {
-                if self.can_discard(i) && now.duration_since(self.tabs[i].last_active) >= max {
-                    any |= self.discard(i);
+        // 2. Давление на память и лимит одновременно открытых вкладок.
+        let max_live = self.store.settings.max_active_tabs as usize;
+        let mut live = self.tabs.iter().filter(|t| t.webview.is_some()).count();
+        let pressure = self.ms_pressure();
+        if pressure || (max_live > 0 && live > max_live) {
+            // Самые давние и самые тяжёлые — первыми.
+            let mut order: Vec<usize> = (0..len).filter(|&i| self.can_discard(i)).collect();
+            order.sort_by(|&a, &b| {
+                let ta = &self.tabs[a];
+                let tb = &self.tabs[b];
+                let sa = ta.last_active.elapsed().as_secs_f64() / 60.0 + ta.private_mb * 0.5;
+                let sb = tb.last_active.elapsed().as_secs_f64() / 60.0 + tb.private_mb * 0.5;
+                sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let mut budget = 6usize;
+            for i in order {
+                if budget == 0 {
+                    break;
+                }
+                if max_live > 0 && live <= max_live && !pressure {
+                    break;
+                }
+                if self.discard_tab_ms(i) {
+                    live = live.saturating_sub(1);
+                    budget -= 1;
+                    changed = true;
+                    evicted = true;
                 }
             }
-            if any {
-                self.refresh();
+        }
+
+        if changed {
+            self.refresh();
+            if evicted {
+                self.save_session();
             }
         }
     }
 
     fn tick(&mut self) {
         let now = Instant::now();
-        if self.panel.as_deref() == Some("monitor")
+        self.drain_pending_destroy();
+        // Надёжное определение сворачивания: WM_SIZE/WM_WINDOWPOSCHANGED приходят
+        // не для всех путей (Win+D, панель задач, ShowWindow), а IsIconic — всегда.
+        let iconic = unsafe {
+            IsIconic(windows::Win32::Foundation::HWND(self.window.hwnd() as *mut std::ffi::c_void))
+                .as_bool()
+        };
+        if iconic != self.minimized {
+            self.set_minimized(iconic);
+        }
+        // Страховка: newtab не прислала ready (ошибка JS, отключённые скрипты) —
+        // показываем вкладку по таймауту, чтобы не залипнуть на старой.
+        if let Some(t) = self.tabs.get(self.active) {
+            if t.first_load && !t.loading && t.last_active.elapsed() >= Duration::from_millis(800) {
+                let id = t.id;
+                if let Some(t) = self.tabs.iter_mut().find(|x| x.id == id) {
+                    t.first_load = false;
+                }
+                self.layout();
+                self.refresh();
+            }
+        }
+        // Старую вкладку скрываем только когда новая уже показана (см. layout).
+        // Очередь важна: при серии переключений скрыться должны все предыдущие,
+        // иначе они остаются «видимыми» для WebView2 и продолжают крутить rAF.
+        if !self.hide_after.is_empty() {
+            let active_id = self.tabs.get(self.active).map(|t| t.id);
+            let mut keep = Vec::new();
+            for (id, at) in std::mem::take(&mut self.hide_after) {
+                if active_id == Some(id) {
+                    continue;
+                }
+                if now.duration_since(at) < Duration::from_millis(250) {
+                    keep.push((id, at));
+                    continue;
+                }
+                if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                    if let Some(wv) = t.webview.as_ref() {
+                        let _ = wv.set_visible(false);
+                        let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+                    }
+                }
+            }
+            self.hide_after = keep;
+        }
+        if matches!(self.panel.as_deref(), Some("monitor") | Some("performance") | Some("tasks"))
             && now.duration_since(self.last_sample_at) >= Duration::from_millis(900)
         {
             self.sample_stats();
@@ -3644,12 +5488,44 @@ impl App {
             }
             self.refresh();
         }
-        if self.vault.is_some() && now.duration_since(self.vault_last_use) >= Duration::from_secs(600)
+        if let Some((_, _, at)) = &self.vault_revealed {
+            if at.elapsed() >= Duration::from_secs(30) {
+                self.vault_revealed = None;
+                if self.panel.as_deref() == Some("passwords") {
+                    self.refresh();
+                }
+            }
+        }
+        if let Some(prompt) = &self.vault_prompt {
+            if !self.tabs.iter().any(|t| t.id == prompt.tab_id)
+                || self.vault_prompt_at.elapsed() >= Duration::from_secs(180)
+            {
+                self.vault_prompt = None;
+            }
+        }
+        let autolock = self.store.settings.password_autolock_min;
+        let master_open = self.vault.as_ref().map(|v| v.is_master()).unwrap_or(false);
+        if master_open
+            && autolock > 0
+            && now.duration_since(self.vault_last_use) >= Duration::from_secs(autolock as u64 * 60)
         {
             self.vault = None;
-            self.status = "Сейф заблокирован после 10 минут бездействия.".to_string();
+            self.vault_revealed = None;
+            self.status = format!("Хранилище паролей заблокировано после {autolock} мин бездействия.");
             if self.panel.as_deref() == Some("passwords") {
                 self.refresh();
+            }
+        }
+        if now.duration_since(self.pw_lock_check) >= Duration::from_secs(2) {
+            self.pw_lock_check = now;
+            if self.vault.is_some() && vault::session_locked() {
+                self.vault = None;
+                self.vault_revealed = None;
+                self.vault_manual_lock = false;
+                self.status = "Хранилище паролей заблокировано вместе с Windows.".to_string();
+                if matches!(self.panel.as_deref(), Some("passwords") | Some("pwmenu")) {
+                    self.refresh();
+                }
             }
         }
         if let Some((at, before)) = self.freed_pending {
@@ -3665,9 +5541,11 @@ impl App {
                 self.refresh();
             }
         }
-        if now.duration_since(self.last_saver) >= Duration::from_secs(15) {
-            self.last_saver = now;
-            self.discard_idle();
+        self.memory_saver_tick();
+        self.minimize_saver_tick();
+        if now.duration_since(self.last_sys) >= Duration::from_secs(30) {
+            self.last_sys = now;
+            self.ms_refresh_system();
         }
         if now.duration_since(self.last_snapshot) >= Duration::from_secs(20) {
             self.last_snapshot = now;
@@ -3682,12 +5560,52 @@ impl App {
     fn apply_toggle(&mut self, name: &str, v: bool) {
         let s = &mut self.store.settings;
         match name {
-            "snow" => s.snow = v,
-            "particles" => s.particles = v,
+            "snow" => {
+                s.snow = v;
+                if v {
+                    s.particles = false;
+                    s.particles_type = "snow".to_string();
+                }
+            }
+            "particles" => {
+                s.particles = v;
+                s.snow = false;
+            }
+            "particlesMixed" => s.particles_mixed = v,
+            "keepPinned" => s.keep_pinned = v,
+            "energySaver" => s.energy_saver = v,
+            "minimizeKeepMedia" => s.minimize_keep_media = v,
+            "minimizePlaceholder" => s.minimize_placeholder = v,
+            "particlesPauseSettings" => s.particles_pause_settings = v,
+            "particlesAutoOptimize" => s.particles_auto_optimize = v,
+            "particlesNewyearPages" => s.particles_newyear_pages = v,
+            "particlesNewyearChrome" => s.particles_newyear_chrome = v,
+            // Новые C/D-переключатели: фокус, пауза, зимний набор.
+            "particlesFocusDim" => s.particles_focus_dim = v,
+            "particlesPauseMinimized" => s.particles_pause_minimized = v,
+            "particlesPauseBattery" => s.particles_pause_battery = v,
+            "winterAuto" => s.winter_auto = v,
+            "winterOn" => s.winter_on = v,
+            "decorSettle" => s.decor_settle = v,
+            "plowOn" => s.plow_on = v,
+            "countdownOn" => s.countdown_on = v,
+            "frostOn" => s.frost_on = v,
+            "fireworksOn" => s.fireworks_on = v,
+            "ntpSettle" => s.ntp_settle = v,
+            "ntpSearchRing" => s.ntp_search_ring = v,
+            "treeOn" => s.tree_on = v,
+            "treeSnow" => s.tree_snow = v,
+            "treeStar" => s.tree_star = v,
+            "treeGifts" => s.tree_gifts = v,
+            "treeGarland" => s.tree_garland = v,
+            "msHoverCards" => s.ms_hover_cards = v,
             "glow" => s.glow = v,
             "anim" => s.anim = v,
             "restore" => s.restore_session = v,
-            "memSaver" => s.memory_saver = v,
+            "memSaver" => {
+                s.memory_saver = v;
+                s.memory_saver_mode = if v { "balanced".to_string() } else { "off".to_string() };
+            }
             "hw" => s.hw_accel = v,
             "bg" => s.bg_limit = v,
             "permNotif" => s.perm_notifications = v,
@@ -3695,6 +5613,8 @@ impl App {
             "permCam" => s.perm_camera = v,
             "permMic" => s.perm_microphone = v,
             "protection" => s.protection_on = v,
+            "youtubeBlockAds" => s.youtube_block_ads = v,
+            "adblockRulesAuto" => s.adblock_rules_auto_update = v,
             "redirectGuard" => s.redirect_guard = v,
             "dlGuard" => s.download_guard = v,
             "tabMetrics" => s.tab_metrics = v,
@@ -3719,22 +5639,66 @@ impl App {
             "aiSave" => s.ai_save = v,
             "mouseGestures" => s.mouse_gestures = v,
             "bookmarksBar" => s.bookmarks_bar = v,
+            "passwordSaveOffer" => s.password_save_offer = v,
+            "passwordAutofill" => s.password_autofill = v,
+            "passwordGenerator" => s.password_generator = v,
+            "passwordPrivateFill" => s.password_private_fill = v,
+            "passwordBreachCheck" => s.password_breach_check = v,
+            "passwordAutofillSingle" => s.password_autofill_single = v,
+            "passwordSubdomains" => s.password_subdomains = v,
+            "userscriptsEnabled" => s.userscripts_enabled = v,
+            "userscriptsPrivate" => s.userscripts_private = v,
+            "userscriptsCookies" => s.userscripts_cookies = v,
+            "userscriptsCatalogSleazy" => s.userscripts_catalog_sleazy = v,
             _ => return,
+        }
+        if matches!(
+            name,
+            "userscriptsEnabled"
+                | "userscriptsPrivate"
+                | "userscriptsCookies"
+                | "userscriptsCatalogSleazy"
+        ) {
+            crate::userscripts::refresh();
+            self.rebuild_inject();
+            self.status = if self.store.settings.userscripts_enabled {
+                "Пользовательские скрипты включены. Перезагрузи страницы, чтобы применить."
+                    .to_string()
+            } else {
+                "Пользовательские скрипты выключены.".to_string()
+            };
         }
         if matches!(name, "hw" | "bg") {
             self.status = "Применится после перезапуска браузера.".to_string();
         }
-        if name == "protection" || name == "mouseGestures" {
-            self.inject = adblock::inject_script(
-                self.store.settings.protection_on,
-                self.store.settings.mouse_gestures,
-            );
+        if name == "protection" || name == "mouseGestures" || name == "youtubeBlockAds" {
+            self.rebuild_inject();
             self.apply_all_site_policies();
+            if name == "youtubeBlockAds" {
+                self.reload_youtube_tabs();
+                self.status = if v {
+                    "Блокировка рекламы на YouTube включена.".to_string()
+                } else {
+                    "Блокировка рекламы на YouTube выключена.".to_string()
+                };
+            }
             if name == "protection" {
+                self.net_guard.store(v, Ordering::Relaxed);
                 self.status = if v {
                     "Защита включена. Реклама и трекеры блокируются.".to_string()
                 } else {
                     "Защита выключена. Сайты будут открываться как есть.".to_string()
+                };
+            }
+        }
+        if name == "adblockRulesAuto" {
+            if v && !self.store.settings.adblock_rules_url.trim().is_empty() {
+                self.adblock_check();
+            } else {
+                self.status = if v {
+                    "Автообновление правил включено.".to_string()
+                } else {
+                    "Автообновление правил выключено.".to_string()
                 };
             }
         }
@@ -3773,23 +5737,58 @@ impl App {
         if matches!(name, "toolbarHidden" | "addressRow" | "bookmarksBar") {
             self.layout();
         }
-        if matches!(name, "snow" | "glow" | "anim") {
+        if matches!(
+            name,
+            "snow" | "particles" | "particlesMixed" | "particlesAutoOptimize"
+                | "particlesNewyearPages" | "particlesFocusDim" | "glow" | "anim"
+                // Эти флаги зашиты в HTML новой вкладки.
+                | "winterAuto" | "winterOn" | "countdownOn" | "frostOn"
+                | "fireworksOn" | "ntpSettle" | "ntpSearchRing"
+                | "treeOn" | "treeSnow" | "treeStar" | "treeGifts" | "treeGarland"
+        ) {
             self.reload_newtabs();
         }
         self.refresh();
     }
 
-    fn set_setting(&mut self, key: &str, v: &Value) {
-        match key {
+    /// Пересобирает внедряемый скрипт для обычных и приватных вкладок.
+    fn rebuild_inject(&mut self) {
+        self.inject = adblock::inject_script(&self.store.settings, &self.store.site_rules);
+        self.inject_private =
+            adblock::inject_script_private(&self.store.settings, &self.store.site_rules);
+    }
+
+    fn set_setting(&mut self, key: &str, v: &Value) {        match key {
             "searchEngine" => {
-                let e = v.as_str().unwrap_or("ddg");
+                let e = v.as_str().unwrap_or("google");
                 self.store.settings.search_engine = match e {
                     "google" => "google",
                     "own" => "own",
                     _ => "ddg",
                 }
                 .to_string();
+                self.store.settings.search_engine_migrated = true;
                 self.status = "Поисковик сохранён.".to_string();
+            }
+            "newtabSearchStyle" => {
+                let style = v.as_str().unwrap_or("chrome");
+                self.store.settings.newtab_search_style = match style {
+                    "orvyn" => "orvyn",
+                    "firefox" => "firefox",
+                    _ => "chrome",
+                }
+                .to_string();
+                self.reload_newtabs();
+            }
+            "adblockRulesUrl" => {
+                let u = v.as_str().unwrap_or("").trim().to_string();
+                self.store.settings.adblock_rules_url =
+                    if u.is_empty() || u.starts_with("https://") || u.starts_with("http://") {
+                        u
+                    } else {
+                        String::new()
+                    };
+                self.status = "Источник правил сохранён.".to_string();
             }
             "homepage" => {
                 self.store.settings.homepage = storage::normalize_home(v.as_str().unwrap_or(""));
@@ -3815,6 +5814,122 @@ impl App {
                 } else {
                     (n as u32).clamp(256, 16384)
                 };
+            }
+            "memorySaverMode" | "msMode" => {
+                let mode = v.as_str().unwrap_or("balanced");
+                let mode = match mode {
+                    "off" | "moderate" | "balanced" | "max" | "auto" | "custom" => mode,
+                    _ => "balanced",
+                };
+                self.store.settings.memory_saver = mode != "off";
+                self.store.settings.memory_saver_mode = mode.to_string();
+                let (f, d) = match mode {
+                    "moderate" => (10, 60),
+                    "balanced" => (5, 30),
+                    "max" => (2, 10),
+                    "off" => (0, 0),
+                    _ => (self.store.settings.freeze_minutes, self.store.settings.discard_minutes),
+                };
+                if f > 0 {
+                    self.store.settings.freeze_minutes = f;
+                    self.store.settings.discard_minutes = d;
+                }
+                self.ms_last_sweep = Instant::now() - Duration::from_secs(60);
+                self.status = match mode {
+                    "off" => "Memory Saver выключен.".to_string(),
+                    "auto" => "Memory Saver: Авто — по свободной памяти и числу вкладок.".to_string(),
+                    "custom" => "Memory Saver: свои пороги.".to_string(),
+                    _ => format!("Memory Saver: режим «{mode}»."),
+                };
+            }
+            "freezeMinutes" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(5);
+                self.store.settings.freeze_minutes = (n as u32).clamp(1, 1440);
+                self.store.settings.discard_minutes = self
+                    .store
+                    .settings
+                    .discard_minutes
+                    .max(self.store.settings.freeze_minutes);
+                self.store.settings.memory_saver_mode = "custom".to_string();
+                self.store.settings.memory_saver = true;
+            }
+            "discardMinutes" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(30);
+                self.store.settings.discard_minutes = (n as u32)
+                    .max(self.store.settings.freeze_minutes.max(1))
+                    .min(1440);
+                self.store.settings.memory_saver_mode = "custom".to_string();
+                self.store.settings.memory_saver = true;
+            }
+            "memoryPressure" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(12);
+                self.store.settings.memory_pressure_pct = (n as u32).clamp(3, 50);
+            }
+            "maxActiveTabs" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0);
+                self.store.settings.max_active_tabs = (n as u32).min(200);
+            }
+            "keepPinned" => self.store.settings.keep_pinned = v.as_bool().unwrap_or(true),
+            "energySaver" => self.store.settings.energy_saver = v.as_bool().unwrap_or(true),
+            "energyThreshold" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(20);
+                self.store.settings.energy_threshold_pct = (n as u32).clamp(5, 50);
+            }
+            "msHoverCards" => self.store.settings.ms_hover_cards = v.as_bool().unwrap_or(true),
+            "minimizeMode" => {
+                let m = v.as_str().unwrap_or("instant");
+                self.store.settings.minimize_mode = match m {
+                    "save" => "save".to_string(),
+                    "max" => "max".to_string(),
+                    _ => "instant".to_string(),
+                };
+                self.minimize_handled = false;
+                self.minimize_probed = false;
+            }
+            "minimizeMinutes" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(5);
+                self.store.settings.minimize_minutes = (n as u32).clamp(1, 120);
+            }
+            "minimizeKeepMedia" => self.store.settings.minimize_keep_media = v.as_bool().unwrap_or(true),
+            "minimizePlaceholder" => self.store.settings.minimize_placeholder = v.as_bool().unwrap_or(true),
+            "msTipDismissed" => self.store.settings.ms_tip_dismissed = v.as_bool().unwrap_or(true),
+            "msExceptionAdd" | "msFastAdd" => {
+                let raw = v.as_str().unwrap_or("");
+                if let Some(h) = storage::clean_site(raw) {
+                    let list = if key == "msExceptionAdd" {
+                        &mut self.store.settings.ms_exceptions
+                    } else {
+                        &mut self.store.settings.ms_fast
+                    };
+                    if !list.contains(&h) {
+                        list.push(h.clone());
+                        list.sort();
+                        list.dedup();
+                    }
+                    self.status = if key == "msExceptionAdd" {
+                        format!("{h} всегда активен.")
+                    } else {
+                        format!("{h} будет выгружаться быстрее.")
+                    };
+                }
+                self.ms_last_sweep = Instant::now() - Duration::from_secs(60);
+            }
+            "msExceptionRemove" | "msFastRemove" => {
+                let raw = v.as_str().unwrap_or("");
+                let h = storage::clean_site(raw).unwrap_or_else(|| raw.to_ascii_lowercase());
+                let list = if key == "msExceptionRemove" {
+                    &mut self.store.settings.ms_exceptions
+                } else {
+                    &mut self.store.settings.ms_fast
+                };
+                list.retain(|x| x != &h);
+                self.ms_last_sweep = Instant::now() - Duration::from_secs(60);
+            }
+            "msResetStats" => {
+                self.store.settings.ms_evicted_total = 0;
+                self.store.settings.ms_freed_total_mb = 0;
+                self.last_freed = 0.0;
+                self.status = "Статистика Memory Saver сброшена.".to_string();
             }
             "autoCleanDays" => {
                 let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(7);
@@ -3899,13 +6014,414 @@ impl App {
                 let w = v.as_str().unwrap_or("none");
                 self.store.settings.wallpaper = match w {
                     "aurora" | "chrome" | "firefox" | "orvyn" | "solid" | "gradient" | "grid"
-                    | "dots" | "paper" | "soft" => w,
+                    | "dots" | "paper" | "soft" | "sunset" | "mountains" | "dunes" | "waves"
+                    | "forest" | "space" | "shapes" => w,
                     _ => "none",
                 }
                 .to_string();
                 self.reload_newtabs();
             }
+            "particlesType" => {
+                let t = v.as_str().unwrap_or("stars");
+                self.store.settings.particles_type = match t {
+                    "stars" | "snow" | "leaves" | "sakura" | "rain" | "firefly" | "sparks"
+                    | "bubbles" | "confetti" | "dust" | "newyear" => t,
+                    _ => "stars",
+                }
+                .to_string();
+                self.store.settings.particles = true;
+                self.store.settings.snow = false;
+                if self.store.settings.particles_type == "newyear" {
+                    self.store.settings.particles_newyear_pages = true;
+                }
+                self.reload_newtabs();
+            }
+            "particlesCount" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(60);
+                self.store.settings.particles_count = (n as u32).clamp(10, 5000);
+                self.reload_newtabs();
+            }
+            "particlesScale" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(100);
+                self.store.settings.particles_scale = (n as u32).clamp(40, 200);
+                self.reload_newtabs();
+            }
+            "particlesSpeed" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(100);
+                self.store.settings.particles_speed = (n as u32).clamp(20, 200);
+                self.reload_newtabs();
+            }
+            "particlesWind" => {
+                let n = v
+                    .as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(0);
+                self.store.settings.particles_wind = (n as i32).clamp(-100, 100);
+                self.reload_newtabs();
+            }
+            "particlesOpacity" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(100);
+                self.store.settings.particles_opacity = (n as u32).clamp(20, 100);
+                self.reload_newtabs();
+            }
+            "particlesTurbulence" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(35);
+                self.store.settings.particles_turbulence = (n as u32).min(100);
+                self.reload_newtabs();
+            }
+            "particlesGravity" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(55);
+                self.store.settings.particles_gravity = (n as u32).min(100);
+                self.reload_newtabs();
+            }
+            "particlesLayers" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(4);
+                self.store.settings.particles_layers = (n as u32).clamp(3, 4);
+                self.reload_newtabs();
+            }
+            "particlesGusts" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(35);
+                self.store.settings.particles_gusts = (n as u32).min(100);
+                self.reload_newtabs();
+            }
+            "particlesFocusDim" => {
+                self.store.settings.particles_focus_dim = v.as_bool().unwrap_or(true);
+                self.reload_newtabs();
+            }
+            "particlesPauseMinimized" => {
+                self.store.settings.particles_pause_minimized = v.as_bool().unwrap_or(true);
+                self.refresh();
+            }
+            "particlesPauseBattery" => {
+                self.store.settings.particles_pause_battery = v.as_bool().unwrap_or(true);
+                self.refresh();
+            }
+            // ---- Зимний набор. Настройки хрома (снег на кромках, гирлянда,
+            // машина) применяются на лету через refresh. Настройки, зашитые в
+            // HTML новой вкладки (отсчёт, иней, салют, снег на поиске),
+            // требуют перезагрузки NTP — их шлём через decor_changed_ntp.
+            "winterAuto" => {
+                self.store.settings.winter_auto = v.as_bool().unwrap_or(true);
+                self.decor_changed_ntp();
+            }
+            "winterOn" => {
+                self.store.settings.winter_on = v.as_bool().unwrap_or(false);
+                self.decor_changed_ntp();
+            }
+            "winterStart" => {
+                if let Some(s) = v.as_str().filter(|x| storage::parse_md(x).is_some()) {
+                    self.store.settings.winter_start = s.to_string();
+                    self.decor_changed_ntp();
+                }
+            }
+            "winterEnd" => {
+                if let Some(s) = v.as_str().filter(|x| storage::parse_md(x).is_some()) {
+                    self.store.settings.winter_end = s.to_string();
+                    self.decor_changed_ntp();
+                }
+            }
+            "decorSettle" => {
+                self.store.settings.decor_settle = v.as_bool().unwrap_or(true);
+                self.decor_changed();
+            }
+            "decorThickness" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(3);
+                self.store.settings.decor_thickness = (n as u32).clamp(1, 6);
+                self.decor_changed();
+            }
+            "decorMelt" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(20);
+                self.store.settings.decor_melt = (n as u32).min(100);
+                self.decor_changed();
+            }
+            "plowOn" => {
+                self.store.settings.plow_on = v.as_bool().unwrap_or(true);
+                self.decor_changed();
+            }
+            "plowInterval" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(90);
+                self.store.settings.plow_interval = (n as u32).clamp(20, 600);
+                self.decor_changed();
+            }
+            "plowSpeed" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(100);
+                self.store.settings.plow_speed = (n as u32).clamp(50, 200);
+                self.decor_changed();
+            }
+            "plowSize" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(100);
+                self.store.settings.plow_size = (n as u32).clamp(60, 140);
+                self.decor_changed();
+            }
+            "plowColor" => {
+                let c = v.as_str().unwrap_or("auto").trim().to_ascii_lowercase();
+                let ok = c == "auto"
+                    || (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
+                self.store.settings.plow_color = if ok { c } else { "auto".to_string() };
+                self.decor_changed();
+            }
+            "garlandMode" => {
+                let m = v.as_str().unwrap_or("off");
+                self.store.settings.garland_mode = match m {
+                    "warm" | "cold" | "multi" => m.to_string(),
+                    _ => "off".to_string(),
+                };
+                self.decor_changed();
+            }
+            "garlandShape" => {
+                let m = v.as_str().unwrap_or("classic");
+                self.store.settings.garland_shape = match m {
+                    "classic" | "star" | "candle" | "snowflake" | "ball" => m.to_string(),
+                    _ => "classic".to_string(),
+                };
+                self.decor_changed();
+            }
+            "garlandAnim" => {
+                let m = v.as_str().unwrap_or("steady");
+                self.store.settings.garland_anim = match m {
+                    "steady" | "blink" | "chase" | "fade" | "random" => m.to_string(),
+                    _ => "steady".to_string(),
+                };
+                self.decor_changed();
+            }
+            "garlandBright" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(55);
+                self.store.settings.garland_bright = (n as u32).clamp(20, 100);
+                self.decor_changed();
+            }
+            "garlandSize" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(100);
+                self.store.settings.garland_size = (n as u32).clamp(60, 160);
+                self.decor_changed();
+            }
+            "garlandStep" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(48);
+                self.store.settings.garland_step = (n as u32).clamp(24, 72);
+                self.decor_changed();
+            }
+            "treePos" => {
+                let p = v.as_str().unwrap_or("right");
+                self.store.settings.tree_pos = match p {
+                    "left" => "left",
+                    _ => "right",
+                }.to_string();
+                self.reload_newtabs();
+            }
+            "treeSize" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(100);
+                self.store.settings.tree_size = (n as u32).clamp(60, 160);
+                self.reload_newtabs();
+            }
+            "treeToys" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(12);
+                self.store.settings.tree_toys = (n as u32).min(24);
+                self.reload_newtabs();
+            }
+            "treeWind" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(35);
+                self.store.settings.tree_wind = (n as u32).min(100);
+                self.reload_newtabs();
+            }
+            "treeColors" => {
+                let c = v.as_str().unwrap_or("multi");
+                self.store.settings.tree_colors = match c {
+                    "warm" | "cold" => c,
+                    _ => "multi",
+                }.to_string();
+                self.reload_newtabs();
+            }
+            "countdownOn" => {
+                self.store.settings.countdown_on = v.as_bool().unwrap_or(true);
+                self.decor_changed_ntp();
+            }
+            "frostOn" => {
+                self.store.settings.frost_on = v.as_bool().unwrap_or(false);
+                self.decor_changed_ntp();
+            }
+            "fireworksOn" => {
+                self.store.settings.fireworks_on = v.as_bool().unwrap_or(true);
+                self.decor_changed_ntp();
+            }
+            "ntpSettle" => {
+                self.store.settings.ntp_settle = v.as_bool().unwrap_or(true);
+                self.decor_changed_ntp();
+            }
+            // Пресеты «Частицы и украшения» (E). Один вызов меняет набор
+            // частиц и зимних украшений; тема и обои не трогаются.
+            "decorPreset" => {
+                let id = v.as_str().unwrap_or("custom");
+                if storage::apply_decor_preset(&mut self.store.settings, id) {
+                    self.status = "Пресет оформления применён.".to_string();
+                    self.decor_changed_ntp();
+                }
+            }
+            // Сброс только зимнего набора: тема, обои, частицы и остальные
+            // настройки оформления остаются как были.
+            "decorReset" => {
+                let d = storage::Settings::default();
+                self.store.settings.winter_auto = d.winter_auto;
+                self.store.settings.winter_start = d.winter_start;
+                self.store.settings.winter_end = d.winter_end;
+                self.store.settings.winter_on = d.winter_on;
+                self.store.settings.decor_settle = d.decor_settle;
+                self.store.settings.decor_thickness = d.decor_thickness;
+                self.store.settings.decor_melt = d.decor_melt;
+                self.store.settings.plow_on = d.plow_on;
+                self.store.settings.plow_interval = d.plow_interval;
+                self.store.settings.plow_speed = d.plow_speed;
+                self.store.settings.plow_size = d.plow_size;
+                self.store.settings.plow_color = d.plow_color;
+                self.store.settings.garland_mode = d.garland_mode;
+                self.store.settings.garland_bright = d.garland_bright;
+                self.store.settings.countdown_on = d.countdown_on;
+                self.store.settings.frost_on = d.frost_on;
+                self.store.settings.fireworks_on = d.fireworks_on;
+                self.store.settings.ntp_settle = d.ntp_settle;
+                self.status = "Зимние украшения сброшены к стандартным.".to_string();
+                self.decor_changed_ntp();
+            }
+            "particlesMixed" => {
+                self.store.settings.particles_mixed = v.as_bool().unwrap_or(true);
+                self.reload_newtabs();
+            }
+            "particlesDir" => {
+                self.store.settings.particles_dir = match v.as_str() {
+                    Some("down") => "down",
+                    Some("up") => "up",
+                    _ => "auto",
+                }
+                .to_string();
+                self.reload_newtabs();
+            }
+            "particlesColorMode" => {
+                self.store.settings.particles_color_mode = match v.as_str() {
+                    Some("single") => "single",
+                    Some("rainbow") => "rainbow",
+                    Some("theme") => "theme",
+                    _ => "auto",
+                }
+                .to_string();
+                self.reload_newtabs();
+            }
+            "particlesReset" => {
+                let d = storage::Settings::default();
+                self.store.settings.particles = d.particles;
+                self.store.settings.snow = d.snow;
+                self.store.settings.particles_type = d.particles_type;
+                self.store.settings.particles_count = d.particles_count;
+                self.store.settings.particles_color = d.particles_color;
+                self.store.settings.particles_color_mode = d.particles_color_mode;
+                self.store.settings.particles_scale = d.particles_scale;
+                self.store.settings.particles_mixed = d.particles_mixed;
+                self.store.settings.particles_speed = d.particles_speed;
+                self.store.settings.particles_wind = d.particles_wind;
+                self.store.settings.particles_dir = d.particles_dir;
+                self.store.settings.particles_opacity = d.particles_opacity;
+                self.store.settings.particles_turbulence = d.particles_turbulence;
+                self.store.settings.particles_gravity = d.particles_gravity;
+                self.store.settings.particles_layers = d.particles_layers;
+                self.store.settings.particles_gusts = d.particles_gusts;
+                self.store.settings.particles_focus_dim = d.particles_focus_dim;
+                self.store.settings.particles_pause_minimized = d.particles_pause_minimized;
+                self.store.settings.particles_pause_battery = d.particles_pause_battery;
+                self.store.settings.particles_auto_optimize = d.particles_auto_optimize;
+                self.store.settings.particles_newyear_color = d.particles_newyear_color.clone();
+                self.store.settings.particles_newyear_pages = d.particles_newyear_pages;
+                self.store.settings.particles_newyear_chrome = d.particles_newyear_chrome;
+                self.status = "Частицы сброшены к стандартным.".to_string();
+                self.reload_newtabs();
+            }
+            "particlesColor" => {
+                let c = v.as_str().unwrap_or("auto").trim().to_ascii_lowercase();
+                self.store.settings.particles_color = if c == "auto"
+                    || (c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()))
+                {
+                    c
+                } else {
+                    "auto".to_string()
+                };
+                self.reload_newtabs();
+            }
+            "particlesNewyearColor" => {
+                let c = v.as_str().unwrap_or("#ff5f6d").trim().to_ascii_lowercase();
+                self.store.settings.particles_newyear_color = if c.len() == 7
+                    && c.starts_with('#')
+                    && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+                {
+                    c
+                } else {
+                    "#ff5f6d".to_string()
+                };
+                self.reload_newtabs();
+            }
+            "particlesAutoOptimize" => {
+                self.store.settings.particles_auto_optimize = v.as_bool().unwrap_or(false);
+                self.reload_newtabs();
+            }
+            "particlesNewyearPages" => {
+                self.store.settings.particles_newyear_pages = v.as_bool().unwrap_or(false);
+                self.reload_newtabs();
+            }
+            "particlesNewyearChrome" => {
+                self.store.settings.particles_newyear_chrome = v.as_bool().unwrap_or(false);
+            }
+            "passwordAutolockMin" => {
+                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(10);
+                self.store.settings.password_autolock_min = (n as u32).min(120);
+            }
+            "userscriptsUpdateMode" => {
+                let mode = v.as_str().unwrap_or("ask");
+                self.store.settings.userscripts_update_mode = match mode {
+                    "auto" => "auto",
+                    "off" => "off",
+                    _ => "ask",
+                }
+                .to_string();
+            }
+            "userscriptsMaxStorageMb" => {
+                let n = v
+                    .as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    .unwrap_or(10);
+                self.store.settings.userscripts_max_storage_mb = (n as u32).clamp(1, 50);
+            }
+            "userscriptsEnabled" => self.store.settings.userscripts_enabled = v.as_bool().unwrap_or(true),
+            "userscriptsPrivate" => self.store.settings.userscripts_private = v.as_bool().unwrap_or(false),
+            "userscriptsCookies" => self.store.settings.userscripts_cookies = v.as_bool().unwrap_or(false),
+            "userscriptsCatalogSleazy" => {
+                self.store.settings.userscripts_catalog_sleazy = v.as_bool().unwrap_or(false)
+            }
             _ => return,
+        }
+        if key.starts_with("userscripts") {
+            crate::userscripts::refresh();
+            self.rebuild_inject();
         }
         storage::save(&self.store);
         self.refresh();
@@ -3966,6 +6482,39 @@ impl App {
         let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE
             | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE;
         unsafe { p2.ClearBrowsingData(kinds, &handler) }.is_ok()
+    }
+
+    /// Перечитывает профили и их запущенные окна. Вызывается при открытии
+    /// панели и после add/edit/delete, а не на каждый рендер.
+    pub(super) fn refresh_profiles_cache(&mut self) {
+        if self.guest {
+            self.profiles_cache = vec![storage::ProfileInfo {
+                id: storage::GUEST_PROFILE_ID.to_string(),
+                name: storage::profile_display_name(storage::GUEST_PROFILE_ID),
+                color: storage::profile_color(storage::GUEST_PROFILE_ID),
+                is_default: false,
+            }];
+            self.profiles_running.clear();
+            return;
+        }
+        self.profiles_cache = storage::list_profiles();
+        self.refresh_profiles_running();
+    }
+
+    /// Проверяет, открыт ли каждый профиль в другом окне. Отдельно от
+    /// refresh_profiles_cache: после смены имени/цвета список окон не меняется.
+    pub(super) fn refresh_profiles_running(&mut self) {
+        if self.guest {
+            self.profiles_running.clear();
+            return;
+        }
+        let running: Vec<String> = self
+            .profiles_cache
+            .iter()
+            .filter(|p| p.id != self.profile_id && crate::instance::is_profile_running(&p.id))
+            .map(|p| p.id.clone())
+            .collect();
+        self.profiles_running = running.into_iter().collect();
     }
 
     /// Запускает подсчёт размера профиля и места сайтов.
@@ -4125,10 +6674,7 @@ impl App {
     fn reset_settings(&mut self) {
         self.store.settings = storage::Settings::default();
         self.store.site_rules.clear();
-        self.inject = adblock::inject_script(
-            self.store.settings.protection_on,
-            self.store.settings.mouse_gestures,
-        );
+        self.rebuild_inject();
         self.guard.set_strict(self.store.settings.redirect_guard);
         self.dl_guard
             .store(self.store.settings.download_guard, Ordering::Relaxed);
@@ -4148,10 +6694,7 @@ impl App {
             self.refresh();
             return;
         }
-        self.inject = adblock::inject_script(
-            self.store.settings.protection_on,
-            self.store.settings.mouse_gestures,
-        );
+        self.rebuild_inject();
         self.guard.set_strict(self.store.settings.redirect_guard);
         self.dl_guard
             .store(self.store.settings.download_guard, Ordering::Relaxed);
@@ -4230,16 +6773,26 @@ fn app_icon() -> Option<Icon> {
     Icon::from_rgba(rgba, info.width, info.height).ok()
 }
 
-pub fn run() {
+pub fn run(profile_id: &str) {
     let started = Instant::now();
+    storage::set_current_profile(profile_id);
     let crashed = storage::begin_run();
     if let Some(m) = &crashed {
         crate::logging::warn(&format!(
-            "найден маркер незавершённого запуска: pid {}, версия {}",
+            "найден маркер незавершённого запуска профиля {profile_id}: pid {}, версия {}",
             m.pid, m.version
         ));
     }
-    let store = storage::load();
+    let store = storage::load_profile(profile_id);
+    // Снимок для кнопки «Восстановить»: после сбоя не открываем вкладки
+    // автоматически, а ждём решения. Копия нужна потому, что периодическое
+    // сохранение сессии может перезаписать store.session до клика.
+    let crash_session = if crashed.is_some() && store.settings.restore_session {
+        store.session.clone()
+    } else {
+        Vec::new()
+    };
+    let crash_active = store.session_active;
     let mut args = browser_args(&store.settings);
     // Отладочный доступ к DevTools протоколу (только если явно попросили).
     if let Ok(port) = std::env::var("ORVYN_CDP_PORT").or_else(|_| std::env::var("ORBIT_CDP_PORT")) {
@@ -4263,11 +6816,14 @@ pub fn run() {
     });
 
     let window = WindowBuilder::new()
-        .with_title(instance::WINDOW_TITLE)
+        .with_title(format!("{} [{}]", instance::WINDOW_TITLE, profile_id))
         .with_decorations(false)
         .with_window_icon(app_icon())
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(720.0, 480.0))
+        // Непрозрачная подложка окна: WM_ERASEBKGND красится цветом темы,
+        // а не системным белым/Mica — иначе при скрытом WebView видна вспышка.
+        .with_background_color(newtab_base_for(&store.settings).0)
         .build(&event_loop)
         .expect("не удалось создать окно");
 
@@ -4285,67 +6841,139 @@ pub fn run() {
         )
     };
 
-    let mut app = App::new(window, proxy, ipc_tx, args, store).expect("не удалось инициализировать браузер");
+    let mut app = App::new(window, proxy, ipc_tx, args, store, profile_id)
+        .expect("не удалось инициализировать браузер");
     app.apply_window_mode();
 
-    let urls: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|a| !a.is_empty() && !a.starts_with('-'))
-        .collect();
+    // Аргументы запуска: --profile <id> — не URL. Раньше значение флага
+    // («default»/«test») попадало в список вкладок и открывалось как адрес.
+    let raw_args: Vec<String> = std::env::args().collect();
+    let mut urls: Vec<String> = Vec::new();
+    let mut ai = 1;
+    while ai < raw_args.len() {
+        let a = &raw_args[ai];
+        if a == "--profile" && ai + 1 < raw_args.len() {
+            ai += 2;
+            continue;
+        }
+        if !a.is_empty() && !a.starts_with('-') {
+            urls.push(a.clone());
+        }
+        ai += 1;
+    }
     if !urls.is_empty() {
         for u in urls {
             app.new_tab(Some(u), false);
         }
         let last = app.tabs.len().saturating_sub(1);
         app.select(last);
+        if !crash_session.is_empty() {
+            app.recovery_session = crash_session;
+            app.recovery_active = crash_active;
+            let recovered = app.recovery_session.len();
+            app.report_crash(recovered);
+        }
+    } else if !crash_session.is_empty() {
+        // Аварийное завершение: не восстанавливаем молча. Открываем пустую
+        // вкладку и спрашиваем; кнопка «Восстановить» загрузит снимок.
+        app.recovery_session = crash_session;
+        app.recovery_active = crash_active;
+        app.new_tab(None, true);
+        let recovered = app.recovery_session.len();
+        app.report_crash(recovered);
     } else if !app.restore_session() {
         app.new_tab(None, true);
-    }
-    let recovered = app.store.session.len();
-    if crashed.is_some() {
-        app.report_crash(recovered);
     }
 
     app.auto_clean_if_due();
     app.auto_warp_if_due();
     app.startup_ms = started.elapsed().as_millis() as u64;
 
+    // Паника внутри цикла событий раньше уходила через tao/wry в Windows
+    // и завершала процесс fail fast (0xc0000409). Теперь ловим её, пишем в лог
+    // и продолжаем работу; после третьей подряд — сохраняем сессию и выходим штатно.
+    let mut panic_count = 0u32;
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(1000));
-        match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                if app.should_warn_close() {
-                    app.show_close_warning();
-                } else {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match event {
+                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                    if app.should_warn_close() {
+                        app.show_close_warning();
+                    } else {
+                        app.save_session();
+                        storage::end_run();
+                        crate::logging::info("штатный выход по закрытию окна");
+                        *control_flow = ControlFlow::Exit;
+                    }
+                }
+                Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                    let sz = app.window.inner_size();
+                    let iconic = unsafe {
+                        IsIconic(windows::Win32::Foundation::HWND(app.window.hwnd() as *mut std::ffi::c_void)).as_bool()
+                    };
+                    let min = iconic || sz.width == 0 || sz.height == 0;
+                    if min {
+                        app.set_minimized(true);
+                    } else {
+                        app.set_minimized(false);
+                        app.layout();
+                        app.sync_maximized();
+                    }
+                }
+                Event::WindowEvent { event: WindowEvent::Focused(false), .. } => {
+                    // Панель не должна «залипать», если окно потеряло фокус.
+                    // Плашку восстановления после сбоя не трогаем: пользователь
+                    // мог просто переключиться в другое окно, а вопрос всё ещё
+                    // ждёт ответа. Иначе кнопка «Восстановить» исчезает навсегда.
+                    if app.panel.is_some() && app.panel.as_deref() != Some("recovered") {
+                        app.panel = None;
+                        app.layout();
+                        app.refresh();
+                    }
+                }
+                Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app.layout(),
+                Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
+                Event::UserEvent(UserEvent::Quit) => {
                     app.save_session();
                     storage::end_run();
-                    crate::logging::info("штатный выход по закрытию окна");
+                    crate::logging::info("штатный выход по команде");
                     *control_flow = ControlFlow::Exit;
                 }
-            }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                app.layout();
-                app.sync_maximized();
-            }
-            Event::WindowEvent { event: WindowEvent::Focused(false), .. } => {
-                // Панель не должна «залипать», если окно потеряло фокус.
-                if app.panel.is_some() {
-                    app.panel = None;
-                    app.layout();
-                    app.refresh();
+                Event::UserEvent(ev) => {
+                    // После Loaded/SearchDone мог измениться loading — сразу применяем
+                    // готовность к показу вкладки, не дожидаясь tick() (до 1 с).
+                    let relayout = matches!(&ev, UserEvent::Loaded { .. } | UserEvent::SearchDone { .. });
+                    app.on_user_event(ev);
+                    if relayout {
+                        app.layout();
+                    }
                 }
+                Event::LoopDestroyed => storage::end_run(),
+                _ => {}
             }
-            Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app.layout(),
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
-            Event::UserEvent(UserEvent::Quit) => {
-                app.save_session();
-                storage::end_run();
-                crate::logging::info("штатный выход по команде");
+        }));
+        if result.is_err() {
+            panic_count += 1;
+            crate::logging::error(&format!(
+                "событие обработано с паникой ({panic_count}/3), fail fast предотвращён"
+            ));
+            if panic_count >= 3 {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    app.save_session();
+                    storage::end_run();
+                }));
+                crate::logging::error("три паники подряд: штатный выход");
                 *control_flow = ControlFlow::Exit;
             }
-            Event::UserEvent(ev) => app.on_user_event(ev),
-            Event::LoopDestroyed => storage::end_run(),
-            _ => {}
+        } else {
+            panic_count = 0;
+        }
+        // Пока в очереди есть вкладки на скрытие, просыпаемся чаще: иначе
+        // старая вкладка до секунды остаётся видимой и продолжает анимации.
+        if !matches!(*control_flow, ControlFlow::Exit) {
+            let wait_ms = if app.hide_after.is_empty() { 1000 } else { 100 };
+            *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(wait_ms));
         }
     });
 }

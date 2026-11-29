@@ -19,7 +19,7 @@ pub struct Release {
     pub size_mb: u64,
 }
 
-/// Сравнивает версии вида «3.0.0» и «v3.0.0-beta» без лишних зависимостей.
+/// Сравнивает версии вида «1.0.0» и «v1.0.1-beta» без лишних зависимостей.
 pub fn is_newer(current: &str, latest: &str) -> bool {
     fn parts(v: &str) -> Vec<u64> {
         v.trim_start_matches(['v', 'V'])
@@ -93,11 +93,11 @@ mod tests {
 
     #[test]
     fn version_compare() {
-        assert!(is_newer("2.2.0", "3.0.0"));
-        assert!(is_newer("2.2.0", "v2.2.1"));
-        assert!(!is_newer("3.0.0", "3.0.0"));
-        assert!(!is_newer("3.0.0", "2.9.9"));
-        assert!(is_newer("3.0.0", "3.0.1-beta"));
-        assert!(!is_newer("3.0.1", "3.0.1-beta"));
+        assert!(is_newer("1.0.0", "1.0.1"));
+        assert!(is_newer("1.0.0", "v1.0.1"));
+        assert!(!is_newer("1.0.0", "1.0.0"));
+        assert!(!is_newer("1.0.0", "0.9.9"));
+        assert!(is_newer("1.0.0", "1.0.1-beta"));
+        assert!(!is_newer("1.0.1", "1.0.1-beta"));
     }
 }

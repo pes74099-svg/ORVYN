@@ -35,14 +35,14 @@ static LOADER_PAYLOAD: &[u8] = include_bytes!("../WebView2Loader.dll");
 const LOADER_NAME: &str = "WebView2Loader.dll";
 
 const APP_NAME: &str = "ORVYN";
-const VERSION: &str = "4.1";
+const VERSION: &str = "1.1";
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 
 /// Прошлые имена: чистим при установке, чтобы не осталось двух копий.
 const OLD_NAMES: [&str; 4] = ["ORBIT", "Endervasya", "RustBrowser", "ORVYN"];
 
 const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ ORVYN
-Версия 2.2.0, редакция от 15 ноября 2026 года
+Версия 1.1, редакция от 28 ноября 2026 года
 
 Пожалуйста, прочитай это соглашение перед установкой и использованием ORVYN. Устанавливая или используя браузер, ты подтверждаешь, что прочитал, понял и принимаешь его условия. Если не согласен — не устанавливай и не используй ORVYN.
 
@@ -123,7 +123,7 @@ const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ
 "#;
 
 const POLICY: &str = r#"ПОЛИТИКА ИСПОЛЬЗОВАНИЯ ORVYN
-Версия 2.2.0, редакция от 15 ноября 2026 года
+Версия 1.1, редакция от 28 ноября 2026 года
 
 1. НАЗНАЧЕНИЕ
 1.1. ORVYN — инструмент для доступа к сайтам и работы в интернете. Эта политика описывает, что можно и нельзя делать при использовании браузера.

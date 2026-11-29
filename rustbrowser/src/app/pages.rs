@@ -10,28 +10,49 @@ impl App {
         let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
         let kind = v["rb"].as_str().unwrap_or("");
         match kind {
+            "gm" => {
+                self.on_gm_message(id, &v);
+                return;
+            }
+            "userscriptPage" => {
+                self.on_userscript_page(id, &v);
+                return;
+            }
             "pointer" => {
-                // Клик по странице при открытом оверлее: закрываем панель и возвращаем
-                // контентный WebView в верхний слой единым проходом layout().
-                if self.panel.is_some() {
-                    self.panel = None;
-                    self.layout();
-                    self.refresh();
-                }
+                // Клик по странице при открытом оверлее: закрываем панель/подсказки
+                // и возвращаем контентный WebView в верхний слой единым проходом layout().
+                self.close_overlays();
+                // Фокус ушёл в страницу — снимаем синюю обводку с омнибокса,
+                // иначе она остаётся висеть, пока пользователь работает с сайтом.
+                let _ = self.chrome.evaluate_script(
+                    "document.activeElement && document.activeElement.blur && document.activeElement.blur();",
+                );
+            }
+            "escape" => {
+                // Escape из контентного WebView (фокус не в chrome).
+                self.close_overlays();
             }
             "fullscreen" => {
                 // Видео вошло/вышло из полноэкранного режима элемента (YouTube F и т.п.).
-                // Скрываем хром-бар и расширяем контент на всё окно — без чёрных рамок.
+                // Скрываем хром-бар, расширяем контент на всё окно и убираем панель
+                // задач через borderless-fullscreen — как в Firefox.
                 let on = v["on"].as_bool().unwrap_or(false);
                 let cur = self.tabs.get(self.active).map(|t| t.id);
                 let change = if on {
                     self.video_fullscreen_tab != cur
                 } else {
-                    self.video_fullscreen_tab.is_some()
+                    self.video_fullscreen_tab == cur
                 };
                 if change {
                     self.video_fullscreen_tab = if on { cur } else { None };
+                    // Сначала укладываем хром/контент, потом меняем режим окна:
+                    // при входе панель уже скрыта, при выходе — уже показана.
                     self.layout();
+                    if on {
+                        self.enter_video_window_fullscreen();
+                    } else {
+                        self.exit_video_window_fullscreen();
+                    }
                     self.refresh();
                 }
             }
@@ -54,6 +75,52 @@ impl App {
                     if self.panel.as_deref() == Some("shield") {
                         self.refresh();
                     }
+                }
+            }
+            "ytad" => {
+                self.yt_blocked = self.yt_blocked.saturating_add(1);
+                if self.last_blocked.elapsed().as_millis() > 250 {
+                    self.last_blocked = Instant::now();
+                    if matches!(self.panel.as_deref(), Some("shield") | Some("adblock")) {
+                        self.refresh();
+                    }
+                }
+            }
+            "msstate" => {
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.ms_media = v["media"].as_bool().unwrap_or(false);
+                    t.ms_form = v["form"].as_bool().unwrap_or(false);
+                    t.ms_focus = v["typing"].as_bool().unwrap_or(false);
+                    t.ms_pip = v["pip"].as_bool().unwrap_or(false);
+                    t.ms_streams = v["streams"].as_u64().unwrap_or(0).min(32) as u32;
+                    let x = v["x"].as_f64().unwrap_or(0.0).max(0.0);
+                    let y = v["y"].as_f64().unwrap_or(0.0).max(0.0);
+                    if x > 0.0 || y > 0.0 {
+                        t.last_scroll = (x, y);
+                    }
+                    if let Some(icon) = v["icon"].as_str() {
+                        if !icon.is_empty() && icon.len() <= 2048 {
+                            t.favicon = icon.to_string();
+                        }
+                    }
+                }
+            }
+            "ready" => {
+                // newtab.html: первый кадр реально отрисован. Только теперь
+                // показываем вкладку — до этого она лежала под старой/фоном.
+                let active = self.tabs.get(self.active).map(|t| t.id) == Some(id);
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.first_load = false;
+                    if !active {
+                        if let Some(wv) = t.webview.as_ref() {
+                            let _ = wv.set_visible(false);
+                            let _ = wv.set_memory_usage_level(MemoryUsageLevel::Low);
+                        }
+                    }
+                }
+                if active {
+                    self.layout();
+                    self.refresh();
                 }
             }
             "heap" => {
@@ -162,6 +229,7 @@ impl App {
                     }
                 }
             }
+            "pw" => self.on_password_message(id, &v),
             "allowbad" => {
                 if let Some(url) = v["url"].as_str() {
                     if let Some(host) = security::host_of(url) {
@@ -179,6 +247,24 @@ impl App {
         }
     }
 
+    /// Закрывает панель и/или список подсказок независимо от того, где фокус.
+    fn close_overlays(&mut self) {
+        let had_panel = self.panel.take().is_some();
+        let had_menu = self.tab_menu.take().is_some();
+        let had_sug = self.suggesting;
+        if had_sug {
+            self.suggesting = false;
+            self.suggest_rect = None;
+            let _ = self
+                .chrome
+                .evaluate_script("window.__orvynHideSug && window.__orvynHideSug();");
+        }
+        if had_panel || had_sug || had_menu {
+            self.layout();
+            self.refresh();
+        }
+    }
+
     pub(super) fn hotkey(&mut self, combo: &str) {
         match combo {
             "ctrl+1" | "ctrl+2" | "ctrl+3" | "ctrl+4" | "ctrl+5" | "ctrl+6" | "ctrl+7" | "ctrl+8" => {
@@ -193,6 +279,12 @@ impl App {
                 }
             }
             "ctrl+t" => self.new_tab(None, true),
+            "shift+escape" => {
+                self.panel = Some("tasks".to_string());
+                self.sample_stats();
+                self.layout();
+                self.refresh();
+            }
             "ctrl+shift+t" => self.reopen_closed(),
             "ctrl+shift+n" => self.new_incognito(),
             "ctrl+w" => {
@@ -246,6 +338,13 @@ impl App {
                     let id = t.id;
                     self.toggle_mute(id);
                 }
+            }
+            // Chrome-стиль: меню профилей доступно и со страницы, не только из тулбара.
+            "ctrl+shift+m" => {
+                self.panel = Some("profile".to_string());
+                self.refresh_profiles_cache();
+                self.layout();
+                self.refresh();
             }
             "ctrl+shift+a" => {
                 self.panel = Some("tabs".to_string());

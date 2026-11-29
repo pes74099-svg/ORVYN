@@ -4,6 +4,8 @@
 
 Лёгкий браузер для Windows на Rust + WebView2. Без Electron и лишних фоновых процессов.
 
+Текущая версия: **1.1**.
+
 - Движок: Microsoft Edge WebView2 (Chromium).
 - Оболочка: Rust, `tao` + `wry`, интерфейс на HTML/CSS/JS.
 - Установщик: отдельный Rust-бинарник, кладёт `ORVYN.exe` и `WebView2Loader.dll` в `%LOCALAPPDATA%\Programs\ORVYN`.

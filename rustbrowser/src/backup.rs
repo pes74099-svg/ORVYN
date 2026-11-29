@@ -69,6 +69,11 @@ mod tests {
             title: "Example".to_string(),
             pinned: false,
             group: "Учёба".to_string(),
+            scroll_x: 0.0,
+            scroll_y: 0.0,
+            nav_history: Vec::new(),
+            nav_pos: 0,
+            favicon: String::new(),
         }]);
         let text = serde_json::to_string(&b).unwrap();
         let back: Backup = serde_json::from_str(&text).unwrap();

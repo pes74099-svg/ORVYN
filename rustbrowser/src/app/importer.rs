@@ -83,8 +83,8 @@ impl App {
 
     /// Импортирует пароли из CSV-файла в открытый сейф.
     pub(super) fn import_passwords_csv(&mut self) {
-        if self.vault.is_none() {
-            self.status = "Сначала открой сейф паролей, потом повтори импорт.".to_string();
+        if self.vault.is_none() && !self.ensure_vault("") {
+            self.status = "Сначала открой хранилище паролей, потом повтори импорт.".to_string();
             self.panel = Some("passwords".to_string());
             self.layout();
             self.refresh();
@@ -119,7 +119,6 @@ impl App {
         let mut added = 0usize;
         let mut updated = 0usize;
         let mut skipped = 0usize;
-        let mut save_error = None;
         if let Some(v) = self.vault.as_mut() {
             for mut row in rows {
                 let origin = vault::normalize_origin(&row.origin);
@@ -144,7 +143,10 @@ impl App {
                     title,
                     username: row.username.trim().chars().take(160).collect(),
                     password: row.password.clone(),
+                    note: String::new(),
+                    created: 0,
                     updated: 0,
+                    last_used: 0,
                 };
                 v.upsert(entry);
                 if existing.is_some() {
@@ -154,11 +156,12 @@ impl App {
                 }
                 row.password.zeroize();
             }
-            save_error = v.save().err();
         }
+        let save_error = self.vault_persist().err();
         self.vault_last_use = Instant::now();
+        self.vault_refresh_meta();
         self.status = match save_error {
-            Some(e) => format!("Пароли импортированы, но сейф не сохранился: {e}"),
+            Some(e) => format!("Пароли импортированы, но хранилище не сохранилось: {e}"),
             None => format!(
                 "Пароли: +{added}, обновлено {updated}, пропущено {skipped}. Удали CSV-файл."
             ),

@@ -361,6 +361,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "живой запрос к поисковому бэкенду, нужен интернет"]
     fn live_search_returns_hits() {
         match search("rust programming language") {
             Ok(hits) => {

@@ -10,10 +10,20 @@ impl App {
             UserEvent::Chrome(raw) => self.on_chrome(&raw),
             UserEvent::Page(id, raw) => self.on_page(id, &raw),
             UserEvent::Loaded { id, url, done } => {
+                // Новая навигация — старые команды меню от прежней страницы
+                // больше не существуют.
+                if !done {
+                    self.gm_menus.remove(&id);
+                }
                 let mut hist = None;
                 let mut incognito = false;
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                    if !url.is_empty() && !url.starts_with("about:blank") {
+                    // Внутренняя страница установки не должна менять адрес на
+                    // отменённый `.user.js` из запоздавшего Loaded.
+                    if !url.is_empty()
+                        && !url.starts_with("about:blank")
+                        && !t.url.starts_with("orvyn://userscript")
+                    {
                         t.url = url.clone();
                     }
                     if url.starts_with("http") {
@@ -23,17 +33,67 @@ impl App {
                     if !done {
                         t.heap_mb = 0.0;
                     }
+
                     incognito = t.incognito;
                     if done {
                         hist = Some((t.url.clone(), t.title.clone()));
                     }
                 }
+                if !done {
+                    // Переход внутри того же сайта не сбрасывает предложение
+                    // сохранить пароль: пузырь покажем уже на новой странице.
+                    if let Some(p) = &self.vault_prompt {
+                        if p.tab_id == id {
+                            let same = security::origin_of(&url)
+                                .map(|o| o.eq_ignore_ascii_case(&p.origin))
+                                .unwrap_or(false);
+                            if !same {
+                                self.vault_prompt = None;
+                            }
+                        }
+                    }
+                }
                 if done {
                     self.apply_site_policy(id);
+                    if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+                        self.probe_tab(i);
+                    }
+                    self.vault_resend_prompt(id);
                 }
                 if let Some((u, ti)) = hist {
                     if !incognito {
                         storage::add_history(&mut self.store, &u, &ti);
+                    }
+                    let mut js = None;
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if u.starts_with("http") {
+                            if let Some(pos) = t.nav_history.iter().rposition(|x| x == &u) {
+                                t.nav_pos = pos;
+                            } else if t.nav_history.get(t.nav_pos) != Some(&u) {
+                                t.nav_history.truncate(t.nav_pos + 1);
+                                t.nav_history.push(u.clone());
+                                if t.nav_history.len() > 50 {
+                                    t.nav_history.remove(0);
+                                }
+                                t.nav_pos = t.nav_history.len().saturating_sub(1);
+                            }
+                        }
+                        if let Some((x, y)) = t.scroll_restore.take() {
+                            if x > 0.0 || y > 0.0 {
+                                js = Some(format!(
+                                    "requestAnimationFrame(function(){{window.scrollTo({x},{y});requestAnimationFrame(function(){{window.scrollTo({x},{y});}});}});"
+                                ));
+                            }
+                        }
+                    }
+                    if let (Some(js), Some(wv)) = (
+                        js,
+                        self.tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .and_then(|t| t.webview.as_ref()),
+                    ) {
+                        let _ = wv.evaluate_script(&js);
                     }
                 }
                 self.refresh();
@@ -57,9 +117,13 @@ impl App {
                 self.refresh();
             }
             UserEvent::NewWindow { url, proxied, incognito } => {
-                let s = &self.store.settings;
-                let music = s.proxy_on && s.proxy_ready() && music::is_music_url(&url);
-                self.new_tab_full(Some(url), true, proxied || music, false, incognito);
+                // Повторная защита: пустой/about:blank popup не открываем.
+                let t = url.trim();
+                if !t.is_empty() && !t.eq_ignore_ascii_case("about:blank") {
+                    let s = &self.store.settings;
+                    let music = s.proxy_on && s.proxy_ready() && music::is_music_url(&url);
+                    self.new_tab_full(Some(url), true, proxied || music, false, incognito);
+                }
             }
             UserEvent::ProxyTest(result) => {
                 self.proxy_status = result;
@@ -99,6 +163,88 @@ impl App {
                 self.refresh();
             }
             UserEvent::Quit => {}
+            UserEvent::Gm { tab_id, payload } => self.gm_deliver(tab_id, &payload),
+            UserEvent::ScriptsChanged => {
+                crate::userscripts::refresh();
+                self.rebuild_inject();
+                self.status = "Скрипты обновлены.".to_string();
+                self.refresh();
+            }
+            UserEvent::UserscriptUrl { id, url } => {
+                self.userscript_install_open(id, url);
+            }
+            UserEvent::UserscriptPageFetched {
+                id,
+                token,
+                url,
+                result,
+            } => {
+                self.userscript_page_fetched(id, token, url, result);
+            }
+            UserEvent::UserscriptFetched(result) => match result {
+                Ok(mut prepared) => {
+                    self.userscript_token = self.userscript_token.wrapping_add(1);
+                    let millis = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0);
+                    let token = format!("{millis:x}-{:x}", self.userscript_token);
+                    if let Some(obj) = prepared.prompt.as_object_mut() {
+                        obj.insert("token".to_string(), json!(token));
+                    }
+                    let prompt = prepared.prompt.clone();
+                    self.pending_userscripts.insert(token, prepared);
+                    let js = format!(
+                        "window.usInstallPrompt && window.usInstallPrompt({prompt});"
+                    );
+                    let _ = self.chrome.evaluate_script(&js);
+                }
+                Err(e) => {
+                    let arg = serde_json::to_string(&e).unwrap_or_else(|_| "\"ошибка\"".into());
+                    let js = format!(
+                        "window.usInstallError && window.usInstallError({arg});"
+                    );
+                    let _ = self.chrome.evaluate_script(&js);
+                }
+            },
+            UserEvent::UserscriptInstalled(result) => {
+                let js = match &result {
+                    Ok(name) => {
+                        self.status = format!("Скрипт «{name}» установлен.");
+                        self.rebuild_inject();
+                        json!({ "ok": true, "name": name })
+                    }
+                    Err(e) => {
+                        self.status = format!("Не удалось установить скрипт: {e}");
+                        json!({ "ok": false, "error": e })
+                    }
+                };
+                self.refresh();
+                self.push_userscripts_installed();
+                let _ = self.chrome.evaluate_script(&format!(
+                    "window.usInstallDone && window.usInstallDone({js});"
+                ));
+            }
+            UserEvent::UserscriptCatalogRefreshed(result) => {
+                let js = match &result {
+                    Ok(n) => {
+                        self.status = if *n > 0 {
+                            format!("Каталог обновлён: добавлено {n}.")
+                        } else {
+                            "Каталог обновлён: новых скриптов нет.".to_string()
+                        };
+                        json!({ "ok": true, "added": n, "meta": crate::userscripts_catalog::meta_json() })
+                    }
+                    Err(e) => {
+                        self.status = e.clone();
+                        json!({ "ok": false, "error": e, "meta": crate::userscripts_catalog::meta_json() })
+                    }
+                };
+                self.refresh();
+                let _ = self.chrome.evaluate_script(&format!(
+                    "window.usCatalogRefresh && window.usCatalogRefresh({js});"
+                ));
+            }
             UserEvent::WarpStatus(label, reason) => {
                 let prev = self.warp_status.clone();
                 if label == "Connected" {
@@ -127,6 +273,30 @@ impl App {
                     }
                 }
                 if self.panel.as_deref() == Some("warp") {
+                    self.refresh();
+                }
+            }
+            UserEvent::VpnProxy(port) => {
+                if self.vpn_proxy_port != port {
+                    self.vpn_proxy_port = port;
+                    // WebView2 фиксирует прокси при создании окружения: обычный reload
+                    // не сменит маршрут. Пересоздаём вкладки в контексте с новым прокси.
+                    let idxs: Vec<usize> = self
+                        .tabs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| t.webview.is_some() && !matches!(&t.kind, TabKind::Search(_)))
+                        .map(|(i, _)| i)
+                        .collect();
+                    for i in idxs {
+                        self.tabs[i].webview = None;
+                        self.ensure_loaded(i);
+                    }
+                    if let Some(p) = port {
+                        self.prepare_vpn_ctx(p);
+                    } else {
+                        self.vpn_context = None;
+                    }
                     self.refresh();
                 }
             }
@@ -185,6 +355,28 @@ impl App {
                 }
                 self.refresh();
             }
+            UserEvent::Breach(res) => {
+                self.vault_breach_busy = false;
+                match res {
+                    Ok(list) => {
+                        self.vault_breach = list;
+                        self.vault_breach_error.clear();
+                        self.status = if self.vault_breach.is_empty() {
+                            "Проверка утечек: совпадений не найдено.".to_string()
+                        } else {
+                            format!(
+                                "Проверка утечек: найдено {} паролей в известных утечках.",
+                                self.vault_breach.len()
+                            )
+                        };
+                    }
+                    Err(e) => {
+                        self.vault_breach_error = e.clone();
+                        self.status = e;
+                    }
+                }
+                self.refresh();
+            }
             UserEvent::Update(res) => {
                 self.update_checking = false;
                 if let Ok(r) = &res {
@@ -195,8 +387,24 @@ impl App {
                 self.update_result = Some(res);
                 self.refresh();
             }
-            UserEvent::BadSite { id, url, reason } => {
-                let light = self.store.settings.light();
+            UserEvent::RulesUpdated(res) => {
+                self.adblock_busy = false;
+                match res {
+                    Ok(r) => {
+                        self.adblock_error.clear();
+                        self.status = format!("Правила блокировки обновлены: {}.", r.version);
+                        self.rebuild_inject();
+                        self.reload_youtube_tabs();
+                    }
+                    Err(e) => {
+                        self.adblock_error = e.clone();
+                        adblock::set_last_error(&e);
+                        self.status = format!("Правила не обновлены: {e}");
+                    }
+                }
+                self.refresh();
+            }
+            UserEvent::BadSite { id, url, reason } => {                let light = self.store.settings.light();
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     t.url = url.clone();
                     t.title = "Опасный сайт".to_string();
@@ -208,6 +416,49 @@ impl App {
                 }
                 self.panel = None;
                 self.layout();
+                self.refresh();
+            }
+            UserEvent::ProcessFailed { id, kind } => {
+                log_err(&format!("WebView2 process failed: id={id} kind={kind}"));
+                // 1 — renderer, 3 — frame renderer: страницу можно перезагрузить.
+                let reload = matches!(kind, 1 | 3);
+                let mut title = None;
+                let mut wv_reload = false;
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    if reload {
+                        t.loading = true;
+                        wv_reload = t.webview.is_some();
+                    } else {
+                        t.loading = false;
+                        title = Some("Страница недоступна".to_string());
+                    }
+                }
+                if wv_reload {
+                    if let Some(wv) = self.tabs.iter().find(|t| t.id == id).and_then(|t| t.webview.as_ref()) {
+                        let _ = wv.reload();
+                    }
+                    self.status = "Процесс страницы упал — перезагружаю вкладку.".to_string();
+                } else if let Some(ti) = title {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.title = ti;
+                    }
+                    self.status = format!("Процесс WebView2 завершился (код {kind}). Перезагрузи вкладку.");
+                }
+                self.refresh();
+            }
+            UserEvent::Frozen { id, ok } => {
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.freeze_pending = false;
+                    t.frozen = ok;
+                    if !ok {
+                        t.ms_block = "WebView2 не разрешил заморозку".to_string();
+                    } else {
+                        t.ms_block.clear();
+                    }
+                }
+                if ok {
+                    crate::logging::warn("Memory Saver: вкладка заморожена (TrySuspend).");
+                }
                 self.refresh();
             }
             UserEvent::SearchDone { id, q, html } => {
@@ -224,7 +475,7 @@ impl App {
             }
             UserEvent::Download(msg) => {
                 match msg {
-                    downloads::Msg::Started { id, url, path } => {
+                    downloads::Msg::Started { id, url, path, tab } => {
                         let name = std::path::Path::new(&path)
                             .file_name()
                             .map(|s| s.to_string_lossy().to_string())
@@ -241,10 +492,18 @@ impl App {
                             speed: 0,
                             state: "progress".to_string(),
                             reason: String::new(),
+                            tab,
+                            created: storage::now(),
+                            finished: 0,
                         });
+                        // Панель НЕ открываем автоматически: в ORVYN панель — оверлей
+                        // поверх страницы (в отличие от немодального bubble Chrome),
+                        // и автопоказ мешал бы кликам по странице. Статус показывает
+                        // кольцо прогресса на кнопке загрузок.
                         self.refresh_downloads(true);
+                        downloads::save_downloads(&self.dl_entries());
                     }
-                    downloads::Msg::Danger { id, url, path, reason } => {
+                    downloads::Msg::Danger { id, url, path, reason, tab } => {
                         if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
                             d.state = "blocked".to_string();
                             d.speed = 0;
@@ -267,17 +526,28 @@ impl App {
                                 speed: 0,
                                 state: "blocked".to_string(),
                                 reason,
+                                tab,
+                                created: storage::now(),
+                                finished: 0,
                             });
                         }
                         self.refresh_downloads(true);
                     }
                     downloads::Msg::Progress { id, bytes, total, speed, state } => {
                         let mut done = false;
+                        let mut persisted = false;
                         if let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) {
+                            let before = d.state.clone();
                             d.bytes = bytes;
                             d.total = total;
                             if speed > 0 {
-                                d.speed = speed;
+                                // Сглаживаем всплески/просадки, чтобы цифра в панели
+                                // показывала устойчивую скорость, а не скачки по 100 мс.
+                                d.speed = if d.speed > 0 {
+                                    (d.speed.saturating_mul(3).saturating_add(speed)) / 4
+                                } else {
+                                    speed
+                                };
                             }
                             if state == "completed" {
                                 d.state = "completed".to_string();
@@ -285,31 +555,70 @@ impl App {
                                 if total > 0 {
                                     d.bytes = total as u64;
                                 }
+                                if before != "completed" {
+                                    d.finished = storage::now();
+                                }
                                 done = true;
+                                persisted = before != "completed";
                             } else if state == "paused" {
                                 if d.state != "blocked" {
                                     d.state = "paused".to_string();
                                 }
                                 d.speed = 0;
+                                persisted = before != "paused";
                             } else if state == "canceled" {
                                 d.state = "canceled".to_string();
                                 d.speed = 0;
+                                if before != "canceled" {
+                                    d.finished = storage::now();
+                                }
                                 done = true;
+                                persisted = before != "canceled";
                             } else if state == "interrupted" {
                                 d.state = "interrupted".to_string();
                                 d.speed = 0;
+                                if before != "interrupted" {
+                                    d.finished = storage::now();
+                                }
                                 done = true;
-                            } else if d.state != "paused" && d.state != "blocked" {
+                                persisted = before != "interrupted";
+                            } else if d.state != "paused" && d.state != "blocked"
+                                && d.state != "completed" && d.state != "canceled"
+                                && d.state != "interrupted" {
                                 d.state = "progress".to_string();
                             }
                         }
-                        if done {
+                        if done && (state == "completed" || state == "canceled") {
                             downloads::forget(id);
+                        }
+                        if persisted {
+                            downloads::save_downloads(&self.dl_entries());
                         }
                         self.refresh_downloads(done);
                     }
                 }
             }
         }
+    }
+
+    /// Сериализуемая копия текущего списка загрузок для сохранения на диск.
+    pub(super) fn dl_entries(&self) -> Vec<downloads::DlEntry> {
+        self.downloads
+            .iter()
+            .map(|d| downloads::DlEntry {
+                id: d.id,
+                url: d.url.clone(),
+                name: d.name.clone(),
+                path: d.path.clone(),
+                bytes: d.bytes,
+                total: d.total,
+                speed: d.speed,
+                state: d.state.clone(),
+                reason: d.reason.clone(),
+                tab: d.tab,
+                created: d.created,
+                finished: d.finished,
+            })
+            .collect()
     }
 }

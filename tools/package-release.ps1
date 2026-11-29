@@ -7,7 +7,7 @@
 # Steps:
 #   1. build browser and installer (release);
 #   2. put WebView2Loader.dll next to ORVYN.exe (Windows needs it to start the exe);
-#   3. refresh C:\orbit\releases\ORVYN-2.2.0 and both ZIPs;
+#   3. refresh C:\orbit\releases\ORVYN-<version> and both ZIPs;
 #   4. write SHA-256 sums.
 #
 # Nothing is uploaded anywhere; no paid services involved.
@@ -19,12 +19,13 @@ param(
 $ErrorActionPreference = "Stop"
 
 $root = "C:\orbit"
-$version = "4.1"
+$version = "1.1"
 $rel = Join-Path $root "releases\ORVYN-$version"
 $browserDir = Join-Path $root "rustbrowser"
 $setupDir = Join-Path $root "rustbrowser-setup"
 $browserTarget = "D:\build\rustbrowser"
 $setupTarget = "D:\build\orbit-setup"
+$target = "x86_64-pc-windows-gnu"
 
 $env:PATH = "D:\mingw\mingw64\bin;D:\Rust\rustup\toolchains\stable-x86_64-pc-windows-gnu\bin;$env:PATH"
 $env:RUSTUP_HOME = "D:\Rust\rustup"
@@ -46,7 +47,7 @@ Step "Tests"
 if (-not $SkipTests) {
     Push-Location $browserDir
     try {
-        cargo test --target-dir $browserTarget
+        cargo test --target $target --target-dir $browserTarget
         if ($LASTEXITCODE -ne 0) { throw "tests failed" }
     }
     finally { Pop-Location }
@@ -55,23 +56,23 @@ if (-not $SkipTests) {
 Step "Build browser"
 Push-Location $browserDir
 try {
-    cargo build --release --target-dir $browserTarget
+    cargo build --release --target $target --target-dir $browserTarget
     if ($LASTEXITCODE -ne 0) { throw "browser build failed" }
 }
 finally { Pop-Location }
 
-$browserExe = Join-Path $browserTarget "release\orvyn.exe"
+$browserExe = Join-Path $browserTarget "$target\release\orvyn.exe"
 Copy-Item $browserExe (Join-Path $setupDir "browser.exe") -Force
 
 Step "Build installer"
 Push-Location $setupDir
 try {
-    cargo build --release --target-dir $setupTarget
+    cargo build --release --target $target --target-dir $setupTarget
     if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
 }
 finally { Pop-Location }
 
-$setupExe = Join-Path $setupTarget "release\OrvynSetup.exe"
+$setupExe = Join-Path $setupTarget "$target\release\OrvynSetup.exe"
 
 Step "Assemble release folder"
 New-Item -ItemType Directory -Force $rel | Out-Null

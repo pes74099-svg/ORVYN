@@ -8,11 +8,11 @@ GitHub-аккаунт не нужен: работаем локально, изм
 ```cmd
 git clone orvyn.bundle orvyn
 cd orvyn
-git checkout 4.0-dev
+git checkout main
 copy ..\patch.cmd .
 ```
 
-Появится папка `orvyn` с исходниками. Ветка `main` — релизная, её не трогаем.
+Появится папка `orvyn` с исходниками. Ветка `main` — актуальная (версия `1.0`); работай в своей ветке и не пушь в `main`.
 
 ## 2. Своя ветка на каждую задачу
 
@@ -64,7 +64,7 @@ patch.cmd
 ## 6. Как владелец применяет патч
 
 ```cmd
-git checkout 4.0-dev
+git checkout main
 git checkout -b review/tester-1
 git am changes.patch        :: или: git apply changes.patch
 cargo test

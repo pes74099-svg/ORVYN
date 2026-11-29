@@ -1,11 +1,20 @@
-﻿# ORVYN 3.0 Upgrade
+﻿# ORVYN 1.0 Upgrade
 
 ## Status
-- Phase: Audit + targeted implementation in progress (downloads UX pass 1)
-- Date: 2026-11-22
+- Phase: 1.0 polish complete (downloads, profiles, rendering, packaging)
+- Date: 2026-11-28
 - Branch: `main`
 - Workspace: `C:\orbit`
-- Note: `agents.md` and `ORVYN_3_UPGRADE.md` were untracked in worktree; user asked to continue ORVYN 3.0 from current stage.
+- Note: `agents.md` and `ORVYN_1.0_UPGRADE.md` are the project audit/status docs; the current version is `1.1`.
+
+## ORVYN 1.1
+
+- Userscripts: Greasy Fork catalog inside the extensions panel (bundled snapshot, search, sort, tags, cards, install/page), installed list with toggle/remove, install prompt with permissions and warnings.
+- Direct `.user.js` links open an internal ORVYN install page instead of downloading: code is fetched by Rust, checked, shown with permissions and source, installed only after an explicit click; updates show a line diff and require confirmation when permissions grow.
+- Per-site scripts: the extensions button shows how many scripts are active on the current page; the panel lists matching scripts, lets you toggle them and run `GM_registerMenuCommand` commands.
+- WebView2 never downloads `.user.js` files itself: the resource filter answers 204 and only ORVYN/1.1 fetches the code.
+- Version 1.1 across browser, installer, window title, user agents and packaging.
+- Verified: 83 unit tests, UI JS check, install/update/cancel/404 pages, catalog install/remove, per-site list/toggle/menu, light/dark install page, restart persistence.
 
 ## 1. Project Discovery
 
@@ -181,7 +190,7 @@
 - `rustbrowser/src/app/download_ui.rs` - added `clear_done` action to remove completed/canceled/interrupted downloads and forget COM ops.
 - `rustbrowser/src/app.rs` - accepted `ui_style=firefox` in chrome body class handling (existing uncommitted change in worktree).
 - `rustbrowser/src/storage.rs` - kept/sanitized `firefox` ui style + test coverage (existing uncommitted change in worktree).
-- `agents.md`, `ORVYN_3_UPGRADE.md`, `for-tester/*` - untracked docs/artifacts present in worktree; not product code.
+- `agents.md`, `ORVYN_1.0_UPGRADE.md`, `for-tester/*` - untracked docs/artifacts present in worktree; not product code.
 
 **Verification**
 - `node tools/check-ui-js.js` - PASS (ui.html + newtab.html).
@@ -197,7 +206,7 @@
 **Files changed**
 - ustbrowser/assets/ui.html - motion polish follow-up: tab enter animation (.tab-enter/	abIn, 150ms, reduced-motion/noanim guarded, only for newly created tabs after first render), omnisug drop animation, pbtn/btn/item/sg/addtab/home-card transitions, loading pulse easing tweak. No blocking delays.
 - ustbrowser/src/app.rs - chrome WebView transparent; active content WebView remains visible while panel overlay is open (Firefox-like overlay). Layout comment clarifies intent.
-- ORVYN_3_UPGRADE.md - updated status.
+- ORVYN_1.0_UPGRADE.md - updated status.
 
 **Verification**
 - 
@@ -285,7 +294,7 @@ ode tools/check-ui-js.js - PASS.
 **WebView2 / engine assessment (honest)**
 - Current: Tao+Wry+WebView2 (Edge Chromium). Supports modern CSS animations, transitions, backdrop-filter, transforms; "no animations" reports are likely implementation/tuning gaps, not a hard WebView2 limit.
 - Alternatives considered (not migrated): **CEF (Chromium Embedded Framework)** gives more embedding control but higher RAM/disk/update/packaging cost and major migration risk; **WebKitGTK/WKWebView** not natural on Windows; **Servo/Ladybird** immature for production browser embedding. Migration would violate "no rewrite / preserve stability" unless a separate spike proves clear ROI.
-- Recommendation: keep WebView2 for ORVYN 3.0; continue polishing motion/visuals inside existing UI; only start engine spike if a concrete WebView2 blocker is proven.
+- Recommendation: keep WebView2 for ORVYN 1.0; continue polishing motion/visuals inside existing UI; only start engine spike if a concrete WebView2 blocker is proven.
 
 **Verification (pending build)**
 - 
@@ -300,7 +309,7 @@ oanim: panel close ended hidden; getComputedStyle(...).animationName still repor
 - Tab-enter smoke was interrupted by process cleanup before readout; earlier smokes showed tab count increase and CSS rule present. Inconclusive this run.
 
 **Final status**
-- WebView2 remains default/recommended for ORVYN 3.0. CEF considered only as separate spike due migration/RAM/packaging cost.
+- WebView2 remains default/recommended for ORVYN 1.0. CEF considered only as separate spike due migration/RAM/packaging cost.
 - No version bump, no secrets, no duplicate subsystems, existing features preserved.
 
 ### 2026-11-22 - Stage 6 (final stabilization / acceptance pass)
@@ -349,7 +358,7 @@ one (computed/CSS artifact possible) - visual manual confirmation needed.
 - Full settings duplication/placement audit and full regression suite.
 
 **Engine note**
-- Stay on WebView2 for ORVYN 3.0. CEF can be evaluated later as separate spike (more control, likely higher RAM/disk/packaging/update cost; migration risk).
+- Stay on WebView2 for ORVYN 1.0. CEF can be evaluated later as separate spike (more control, likely higher RAM/disk/packaging/update cost; migration risk).
 ### 2026-11-22 - Stage 7 (downloads clear_done UI reliability + final report pass)
 
 **Fix (existing downloads subsystem only)**
@@ -362,7 +371,7 @@ one (computed/CSS artifact possible) - visual manual confirmation needed.
 - Per-tab full WebView2 RAM/CPU attribution: not available reliably from current APIs; monitor reports app/WebView2 process totals and JS heap only when available.
 
 **Engine recommendation**
-- Keep WebView2 for 3.0 stability. CEF is the realistic "more control, possibly more RAM" option for a later isolated spike; migration cost/risk is high.
+- Keep WebView2 for 1.0 stability. CEF is the realistic "more control, possibly more RAM" option for a later isolated spike; migration cost/risk is high.
 
 **Verification**
 - 
@@ -472,7 +481,7 @@ ode tools/check-ui-js.js - PASS.
 - ustbrowser/src/app/state.rs - UI state fields (downloads/closed tabs/panel-related).
 - ustbrowser/src/downloads.rs - download guard/logging support.
 - ustbrowser/src/storage.rs - settings defaults/compatibility.
-- ORVYN_3_UPGRADE.md - audit, stage log, verification, caveats, final report.
+- ORVYN_1.0_UPGRADE.md - audit, stage log, verification, caveats, final report.
 
 ### 2026-11-22 - Stage 12 (settings/newtab visual interaction speed pass)
 
@@ -968,6 +977,101 @@ ode tools/check-ui-js.js PASS.
 - Поля ввода pform: цвет и фокус следуют теме
 - Сообщения ai-msg: цвет и граница следуют теме
 - Предупреждения warnbox: цвет следует теме amber
+
+### 2026-11-27 - Handoff: downloads/speed/menu + WARP notes
+
+**Что зафиксировано для следующего чата**
+- Версия: `1.0`; сборка и упаковка только на `D:`.
+- WARP работает в `proxy` mode (`127.0.0.1:40000`), вкладки используют отдельный WebContext; обычный прокси — fallback.
+- Загрузки: убран лаг UI, прогресс обновляется и при закрытой панели, зависшие записи `progress/paused/blocked` чистятся при старте, скорость сглаживается EMA.
+- Меню загрузок упрощено до Chrome-стиля: в панели и бабле только `Закрыть`, `Пауза/Продолжить/Разрешить/Повторить`, `Отменить`, `Открыть`; поиск и кнопки `Ссылка`, `Папка`, `Показать в папке`, `Убрать`, `Очистить завершённые` убраны.
+- Настройки вернули к ширине `352px` после неудачного расширения.
+
+**Проверки**
+- `node tools/check-ui-js.js` - PASS.
+- `cargo test --target-dir D:\build\rustbrowser` - PASS (54 passed, 0 failed, 1 ignored).
+- `cargo build --release --target-dir D:\build\rustbrowser` - PASS.
+- Установщик: `C:\orbit\releases\ORVYN-1.0\OrvynSetup-1.0.exe`; ZIP: `C:\orbit\releases\ORVYN-Setup-1.0.zip`.
+
+**Скорость**
+- Искусственного лимита в коде нет. Через WARP в тесте ~2.2-2.8 МБ/с, без WARP ~4 МБ/с.
+- Если жалоба повторится: проверять WARP/сеть/сервер, а не добавлять фейковые цифры.
+
+### 2026-11-28 - Chrome-like pass: recovery, wallpapers, countdown, TSF safety
+
+**Что изменено**
+- Восстановление после краха: снимок сессии хранится отдельно (`recovery_session`), при старте открывается одна новая вкладка и плашка «Восстановить страницы?»; кнопка реально возвращает вкладки, плашка не исчезает при потере фокуса окна. В `ui.html` добавлена ветка `restoreSession`, которой раньше не было.
+- `ctfmon.exe` Fail Fast: перед закрытием/выгрузкой/заморозкой вкладки снимается фокус (`DEFOCUS_JS`), WebView уничтожается отложенно (`retire_webview`/`pending_destroy`), без `EmptyWorkingSet` на живом TSF-контексте.
+- Основные кнопки (`.pbtn.primary`, «Сохранить» на новой вкладке) — сплошной циановый акцент без градиента.
+- 7 новых обоев новой вкладки (`sunset`, `mountains`, `dunes`, `waves`, `forest`, `space`, `shapes`) с вариантами dark/light/amoled; все на CSS, без внешних картинок.
+- Анимации вкладок/меню/плиток приближены к Chrome: только opacity/transform, без пересчёта геометрии и `will-change` на повторяющихся элементах.
+- Отсчёт до Нового года: реальные календарные дни без сегодняшнего (28.11.2026 — 33 дня, 30.12 — 1 день); исправлен прежний off-by-one, показывавший 34.
+
+**Проверки**
+- `node tools/check-ui-js.js` — PASS (ui.html + newtab.html).
+- `cargo test --target x86_64-pc-windows-gnu --target-dir D:\build\rustbrowser` — PASS (60 passed, 0 failed, 1 ignored).
+- `cargo build --release --target x86_64-pc-windows-gnu --target-dir D:\build\rustbrowser` — PASS (12 pre-existing warnings, включая недостижимый дубль `discardTab`; работает новый обработчик с `discard_tab_ms`).
+- E2E восстановления: после `kill -Force` плашка `recovery:3`, «Восстановить» даёт 3 вкладки, статус «Восстановлено вкладок: 3.».
+- ctfmon: фокус + IME-ввод, переключение, закрытие сфокусированной вкладки, выгрузка — в журнале Application нет событий ctfmon/WerFault/ORVYN.
+- Визуально: 7 тёмных обоев + light/amoled, скриншоты `D:\build\ref\E4`.
+
+**Релиз**
+- `C:\orbit\releases\ORVYN-1.0\ORVYN.exe` + `WebView2Loader.dll`; SHA-256 `f5981feb71080f00246c55dce2df7c4c317bd4296926c66a29975a99e8056208`; запуск из папки релиза проверен, отсчёт на новой вкладке — 33 дня.
+- ZIP: `C:\orbit\releases\ORVYN-1.0.zip`, `C:\orbit\releases\ORVYN-Setup-1.0.zip`.
+
+### 2026-11-28 - Chrome-like profiles: cache, running guard, guest mode
+
+**Что изменено**
+- Список профилей кэшируется в `App` (`profiles_cache`) и обновляется при открытии панели/после add-edit-delete. Раньше `state()` дважды за рендер читал `profiles.json` и обходил `profiles/` с диска.
+- Проверка «профиль открыт в другом окне» через именованный мьютекс (`instance::is_profile_running`): удаление такого профиля блокируется и в Rust, и в UI; удаление папки теперь проверяет ошибку и не теряет метаданные при блокировке файлов.
+- Гостевой режим (`--guest`): временная папка `%TEMP%\orvyn-guest-<pid>-<time>`, туда уходят store, session, SQLite, сейф, загрузки, userscripts и логи. При штатном выходе папка удаляется, при падении её подчищает следующий запуск гостя. В гостевом окне профили недоступны.
+- Панель профилей: карточка текущего профиля, отметка «Открыт в другом окне» с заблокированной кнопкой удаления, отдельный ряд «Гостевой режим», экран гостя с кнопками «Открыть обычный профиль» и «Закрыть гостя».
+- `Ctrl+Shift+M` открывает профили и из chrome-слоя, и со страницы (через существующий инжект горячих клавиш).
+- Аватар профиля обновляется на каждом рендере, а не только при смене skin: переименование/цвет теперь видны сразу.
+
+**Проверки**
+- `node tools/check-ui-js.js` — PASS.
+- `cargo test` / `cargo build --release` — см. итоговую запись ниже.
+
+### 2026-11-28 - Firefox-style downloads panel and library
+
+**Что изменено**
+- Панель загрузок переделана по образцу Firefox: компактный список без заголовка, у строки один значок типа файла 32×32, имя, тонкий прогресс и одна кнопка действия 32×32. Убраны лишние кнопки «Пауза/Продолжить/Открыть/Ссылка/Убрать». Действия: активная/пауза — отменить (×), придержано — разрешить (щит), завершено — показать в папке, отменено/ошибка — повторить.
+- Клик по строке — действие по умолчанию: активная — пауза, пауза/придержано — продолжить, завершено — открыть файл, отменено/ошибка — повторить. Подсказка действия показывается в строке статуса при наведении.
+- Режим библиотеки «Все загрузки»: широкая панель 560 px, поиск по имени/URL, кнопки «Папка загрузок» и «Очистить загрузки», пустое состояние. Статусы как в библиотеке Firefox: завершённые — «размер · сайт · время», отменённые — «Отменено · сайт · время»; в компактной панели — «Завершено · размер».
+- Нижний Chrome-бабл загрузок больше не открывается автоматически: прогресс виден кольцом на кнопке загрузок, как в Firefox. Опасные загрузки по-прежнему требуют подтверждения.
+- `DlEntry`/`DownloadItem` получили `created`/`finished`; старый `downloads.json` совместим (`#[serde(default)]`, старым завершённым записям время окончания подставляется из времени старта).
+- Исправлена коллизия id: после чтения сохранённого списка счётчик продолжается с максимального id, иначе новая загрузка могла получить id старой записи и кнопка управляла бы чужим файлом.
+- «Повторить» после отмены честно открывает исходную ссылку в новой вкладке, если WebView2 уже не может возобновить операцию; панель при этом остаётся открытой, как в Firefox.
+
+**Проверки**
+- `node tools/check-ui-js.js` — PASS (ui.html + newtab.html).
+- `cargo test --target x86_64-pc-windows-gnu --target-dir D:\build\rustbrowser` — PASS (62 passed, 0 failed, 1 ignored).
+- `cargo build --release --target x86_64-pc-windows-gnu --target-dir D:\build\rustbrowser` — PASS.
+- Живой E2E на упакованном `ORVYN.exe` (CDP, окно за пределами экрана): завершённая и активная загрузки, пауза/продолжение кликом по строке, отмена кнопкой, повтор через новую вкладку, библиотека, поиск, очистка, пустые состояния. Скриншоты: `dl-panel.png`, `dl-paused.png`, `dl-library.png`, `dl-library-empty.png`.
+- Проверено: нижний Chrome-бабл не появляется; панель 470 px, библиотека 560 px; id загрузок уникальны; старый `downloads.json` читается.
+
+**Релиз**
+- `C:\orbit\releases\ORVYN-1.0\ORVYN.exe`, SHA-256 `6d49ec7e94dc22fb176d3c50a9adac915ba4015b0cb190ada24cca9bcbec606d`; `WebView2Loader.dll` рядом.
+- `OrvynSetup-1.0.exe` SHA-256 `a2d80a88a2e35345c7fba0940a4c57db331dbe72b855d1685f1963341a83dd52`.
+- ZIP: `ORVYN-1.0.zip` (7276e8526d7096cad610808d0fa2948087383d514e692197c9607d475439efec), `ORVYN-Setup-1.0.zip` (9b82ac758086ddd18975157c7e293cd02e2b84a99e1fd3ec0ac60fde778c617b).
+
+### 2026-11-28 - Нормализация версии 1.0
+
+**Что изменено**
+- Журнал переименован в `ORVYN_1.0_UPGRADE.md`; ссылки в `agents.md`, `docs/STAGE2B_PROMPT.md`, `.opencode/skills/orvyn-workflow/SKILL.md` обновлены.
+- Убраны упоминания прежних версий из документов, тестов, комментариев и установщика; везде указана версия `1.0`.
+- Текст соглашения и политики установщика теперь «Версия 1.0, редакция от 28 ноября 2026 года».
+- `for-tester/README.md` переведён на ветку `main`; `tools/README.md` — на пути релиза `ORVYN-1.0`.
+- Тесты сравнения версий в `update.rs` переведены на 1.0-примеры.
+- Удалены старые тестовые сборки, профили и файлы: старые копии в `D:\build`, старые скриншоты/логи, тестовые профили в `%APPDATA%\Orvyn\profiles`, старый бета-установщик и тестовые `.bin` в `Downloads`.
+- Установленная копия в `%LOCALAPPDATA%\Programs\ORVYN` обновлена до текущего релиза 1.0.
+
+**Проверки**
+- `node tools/check-ui-js.js` — PASS.
+- `cargo test` в составе `package-release.ps1` — PASS (62 passed, 0 failed, 1 ignored).
+- `cargo build --release` и упаковка — PASS.
+- `ORVYN.exe` и `OrvynSetup-1.0.exe` пересобраны; хеши выше.
 
 
 

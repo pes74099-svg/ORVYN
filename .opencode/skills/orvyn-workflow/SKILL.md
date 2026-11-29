@@ -9,7 +9,7 @@ Use this skill whenever you change, build, test, diagnose, or package ORVYN.
 
 ## Ground truth
 
-- Read `AGENTS.md` first, then `ORVYN_3_UPGRADE.md` for status and change log.
+- Read `AGENTS.md` first, then `ORVYN_1.0_UPGRADE.md` for status and change log.
 - Stack: Rust 2021, `tao 0.37`, `wry 0.57` (WebView2 on Windows). UI is plain HTML/CSS/JS in `rustbrowser/assets/ui.html`.
 - Do **not** bump versions in `Cargo.toml`, setup, or packaging scripts unless explicitly asked.
 - Use `D:` for toolchains/build artifacts; don't install large deps on `C:`.

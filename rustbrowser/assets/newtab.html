@@ -5,7 +5,9 @@
 <title>Новая вкладка</title>
 <style>
   :root { --accent: {{ACCENT}}; --accent2: {{ACCENT2}}; --ok: #5be3a5;
-          --bg: #070a10; --text: #e9eefb; --muted: #7c89a4; }
+          --bg: #070a10; --text: #e9eefb; --muted: #7c89a4;
+          --ease-out: cubic-bezier(0.4, 0, 0.2, 1);
+          --ease-in: cubic-bezier(0.4, 0, 1, 1); }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font-family: {{FONT}}; }
   body {
@@ -65,20 +67,210 @@
       linear-gradient(180deg, #0a1120, var(--bg) 70%);
   }
 
-  /* ---------- чистые обои для светлой темы ---------- */
-  body.light { background: linear-gradient(180deg, #ffffff, #f4f7fb 60%); color: #1b2436; }
-  body.light .brand { background: linear-gradient(180deg, #24344c, #16233a); }
-  body.light .search input { background: rgba(255,255,255,.94); border-color: #d8e2ef; color: #1b2436; }
-  body.light .search input::placeholder { color: #8794ab; }
-  body.light .tile { background: rgba(255,255,255,.9); border-color: #dfe7f2; color: #43516a; }
-  body.light .tile:hover { background: #fff; border-color: #c6d5e8; color: #101a2b; box-shadow: 0 16px 36px rgba(30,50,80,.12); }
-  body.light .date { color: #6b7a93; }
-  body.light .clock { background: linear-gradient(180deg, #1d2c44 18%, #5c7294); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  body.light .wordmark { color: #33465f; }
-  body.light .hint { color: #7b89a0; }
-  body.light .hint b { color: #4a5a74; }
-  body.light .sign { color: #a9b6c9; }
-  body.light .glow { opacity: .35; }
+  /* --- пейзажные обои: только CSS-градиенты, без внешних картинок ---
+     Слои статичные, поэтому не грузят GPU во время работы. Цвета задаются
+     переменными: светлая и AMOLED-темы переопределяют только их. */
+
+  /* Закат: тёплое небо, диск у горизонта и блики на воде. */
+  body.wall-sunset {
+    --wp-sky-1: #141126; --wp-sky-2: #3a2140; --wp-sky-3: #a3545c;
+    --wp-sun: #ffd9a0; --wp-sea: #0a0a12; --wp-sea-2: #06060b;
+    --wp-glint: rgba(255, 217, 160, .16);
+    background: linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 44%,
+                var(--wp-sky-3) 74%, var(--wp-sea) 74.2%, var(--wp-sea-2) 100%);
+  }
+  body.wall-sunset::before {
+    content: ""; position: fixed; left: 84%; top: 74%; width: min(42vmin, 340px);
+    aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+    z-index: 0; pointer-events: none; opacity: .9;
+    background: radial-gradient(circle, var(--wp-sun) 0 34%,
+                color-mix(in srgb, var(--wp-sun) 30%, transparent) 56%, transparent 70%);
+  }
+  body.wall-sunset::after {
+    content: ""; position: fixed; left: 0; right: 0; top: 74%; bottom: 0;
+    z-index: 0; pointer-events: none;
+    background:
+      repeating-linear-gradient(180deg, var(--wp-glint) 0 1px, transparent 1px 14px),
+      linear-gradient(180deg, color-mix(in srgb, var(--wp-sea) 74%, transparent),
+                      var(--wp-sea) 46%, var(--wp-sea-2) 100%);
+  }
+
+  /* Горы: два слоя силуэтов с дымкой у подножия. */
+  body.wall-mountains {
+    --wp-sky-1: #08111c; --wp-sky-2: #122536; --wp-ground: #0a1219;
+    --wp-mtn-far: #22384c; --wp-mtn-far-2: #14212e;
+    --wp-mtn-near: #0a131c; --wp-mtn-near-2: #05090d;
+    --wp-haze: rgba(120, 180, 220, .10);
+    background:
+      radial-gradient(120% 55% at 50% 62%, var(--wp-haze), transparent 62%),
+      linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 58%, var(--wp-ground) 100%);
+  }
+  body.wall-mountains::before {
+    content: ""; position: fixed; left: -4%; right: -4%; bottom: 0; height: 54vh;
+    z-index: 0; pointer-events: none; opacity: .7;
+    background: linear-gradient(180deg, var(--wp-mtn-far), var(--wp-mtn-far-2));
+    clip-path: polygon(0 100%, 0 64%, 7% 46%, 14% 60%, 22% 30%, 30% 57%, 38% 38%,
+      47% 62%, 55% 32%, 63% 58%, 72% 40%, 80% 61%, 88% 45%, 95% 60%, 100% 52%, 100% 100%);
+  }
+  body.wall-mountains::after {
+    content: ""; position: fixed; left: -6%; right: -6%; bottom: 0; height: 38vh;
+    z-index: 0; pointer-events: none;
+    background: linear-gradient(180deg, var(--wp-mtn-near), var(--wp-mtn-near-2));
+    clip-path: polygon(0 100%, 0 72%, 9% 52%, 17% 70%, 27% 44%, 36% 68%, 46% 50%,
+      56% 72%, 66% 48%, 76% 70%, 86% 54%, 94% 68%, 100% 58%, 100% 100%);
+  }
+
+  /* Дюны: плавные тёплые волны песка. */
+  body.wall-dunes {
+    --wp-dune-sky: #1c1422; --wp-dune-mid: #4a2a28;
+    --wp-dune-1: #b5764a; --wp-dune-2: #7a4630; --wp-dune-3: #2f1a14;
+    background: linear-gradient(180deg, var(--wp-dune-sky) 0%, var(--wp-dune-mid) 46%,
+                var(--wp-dune-mid) 72%, var(--wp-dune-1) 78%, var(--wp-dune-3) 100%);
+  }
+  body.wall-dunes::before {
+    content: ""; position: fixed; left: -35%; bottom: -24vh; width: 170%; height: 50vh;
+    z-index: 0; pointer-events: none; opacity: .85;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    background: linear-gradient(180deg,
+                color-mix(in srgb, var(--wp-dune-1) 80%, #fff), var(--wp-dune-2));
+  }
+  body.wall-dunes::after {
+    content: ""; position: fixed; left: -22%; bottom: -30vh; width: 144%; height: 50vh;
+    z-index: 0; pointer-events: none; opacity: .95;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    background: linear-gradient(180deg, var(--wp-dune-2), var(--wp-dune-3));
+  }
+
+  /* Волны: спокойное море с тонкими гребнями. */
+  body.wall-waves {
+    --wp-wave-1: #061a24; --wp-wave-2: #0a2a38; --wp-wave-3: #06141c;
+    --wp-wave-line: rgba(120, 230, 255, .18);
+    background: linear-gradient(180deg, #04121a 0%, var(--wp-wave-1) 42%, var(--wp-wave-2) 100%);
+  }
+  body.wall-waves::before {
+    content: ""; position: fixed; left: -25%; right: -25%; bottom: -26vh; height: 58vh;
+    z-index: 0; pointer-events: none; opacity: .9;
+    border-radius: 48% 52% 0 0 / 100% 100% 0 0;
+    background:
+      repeating-radial-gradient(120% 90% at 50% 118%, transparent 0 22px,
+        var(--wp-wave-line) 22px 23px, transparent 23px 44px),
+      linear-gradient(180deg,
+        color-mix(in srgb, var(--wp-wave-2) 70%, transparent), var(--wp-wave-1));
+  }
+  body.wall-waves::after {
+    content: ""; position: fixed; left: -30%; right: -30%; bottom: -34vh; height: 48vh;
+    z-index: 0; pointer-events: none; opacity: .9;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    background: linear-gradient(180deg,
+                color-mix(in srgb, var(--wp-wave-3) 80%, transparent), var(--wp-wave-3));
+  }
+
+  /* Лес: ярус хвойных силуэтов в утренней дымке. */
+  body.wall-forest {
+    --wp-forest-sky: #0a1512; --wp-ground: #050b09;
+    --wp-forest-far: #173128; --wp-forest-far-2: #0c1b15;
+    --wp-forest-near: #08110e; --wp-forest-near-2: #030806;
+    --wp-mist: rgba(140, 200, 170, .10);
+    background:
+      radial-gradient(120% 52% at 50% 62%, var(--wp-mist), transparent 62%),
+      linear-gradient(180deg, #0b1a18 0%, var(--wp-forest-sky) 55%, var(--wp-ground) 100%);
+  }
+  body.wall-forest::before {
+    content: ""; position: fixed; left: -2%; right: -2%; bottom: 0; height: 44vh;
+    z-index: 0; pointer-events: none; opacity: .75;
+    background: linear-gradient(180deg, var(--wp-forest-far), var(--wp-forest-far-2));
+    clip-path: polygon(0 100%, 0 82%, 2% 74%, 3% 82%, 5% 62%, 7% 82%, 9% 68%, 11% 82%,
+      13% 56%, 15% 82%, 17% 70%, 19% 82%, 21% 60%, 23% 82%, 25% 72%, 27% 82%, 29% 58%,
+      31% 82%, 33% 70%, 35% 82%, 37% 62%, 39% 82%, 41% 74%, 43% 82%, 45% 58%, 47% 82%,
+      49% 70%, 51% 82%, 53% 62%, 55% 82%, 57% 74%, 59% 82%, 61% 58%, 63% 82%, 65% 70%,
+      67% 82%, 69% 62%, 71% 82%, 73% 74%, 75% 82%, 77% 58%, 79% 82%, 81% 70%, 83% 82%,
+      85% 62%, 87% 82%, 89% 74%, 91% 82%, 93% 60%, 95% 82%, 97% 72%, 99% 82%, 100% 78%, 100% 100%);
+  }
+  body.wall-forest::after {
+    content: ""; position: fixed; left: -3%; right: -3%; bottom: 0; height: 30vh;
+    z-index: 0; pointer-events: none;
+    background: linear-gradient(180deg, var(--wp-forest-near), var(--wp-forest-near-2));
+    clip-path: polygon(0 100%, 0 86%, 3% 78%, 5% 86%, 8% 68%, 11% 86%, 14% 76%, 17% 86%,
+      20% 64%, 23% 86%, 26% 78%, 29% 86%, 32% 66%, 35% 86%, 38% 76%, 41% 86%, 44% 62%,
+      47% 86%, 50% 78%, 53% 86%, 56% 66%, 59% 86%, 62% 76%, 65% 86%, 68% 64%, 71% 86%,
+      74% 78%, 77% 86%, 80% 66%, 83% 86%, 86% 76%, 89% 86%, 92% 62%, 95% 86%, 98% 78%,
+      100% 86%, 100% 100%);
+  }
+
+  /* Космос: звёздное поле и две туманности. */
+  body.wall-space {
+    --wp-space: #05060d; --wp-nebula-1: rgba(92, 60, 180, .22);
+    --wp-nebula-2: rgba(30, 120, 180, .16); --wp-star: #ffffff;
+    background:
+      radial-gradient(900px 600px at 72% 18%, var(--wp-nebula-1), transparent 62%),
+      radial-gradient(760px 520px at 18% 74%, var(--wp-nebula-2), transparent 62%),
+      linear-gradient(180deg, #070912, var(--wp-space));
+  }
+  body.wall-space::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .7;
+    background-image:
+      radial-gradient(1.4px 1.4px at 12% 18%, var(--wp-star), transparent),
+      radial-gradient(1.2px 1.2px at 28% 8%, var(--wp-star), transparent),
+      radial-gradient(1.6px 1.6px at 41% 26%, var(--wp-star), transparent),
+      radial-gradient(1.1px 1.1px at 57% 12%, var(--wp-star), transparent),
+      radial-gradient(1.5px 1.5px at 73% 31%, var(--wp-star), transparent),
+      radial-gradient(1.2px 1.2px at 88% 9%, var(--wp-star), transparent),
+      radial-gradient(1.3px 1.3px at 7% 46%, var(--wp-star), transparent),
+      radial-gradient(1.7px 1.7px at 22% 58%, var(--wp-star), transparent),
+      radial-gradient(1.1px 1.1px at 36% 72%, var(--wp-star), transparent),
+      radial-gradient(1.4px 1.4px at 52% 44%, var(--wp-star), transparent),
+      radial-gradient(1.2px 1.2px at 68% 63%, var(--wp-star), transparent),
+      radial-gradient(1.6px 1.6px at 83% 77%, var(--wp-star), transparent),
+      radial-gradient(1.1px 1.1px at 94% 52%, var(--wp-star), transparent),
+      radial-gradient(1.3px 1.3px at 16% 88%, var(--wp-star), transparent),
+      radial-gradient(1.5px 1.5px at 47% 92%, var(--wp-star), transparent),
+      radial-gradient(1.2px 1.2px at 62% 86%, var(--wp-star), transparent),
+      radial-gradient(1.4px 1.4px at 78% 95%, var(--wp-star), transparent),
+      radial-gradient(1.1px 1.1px at 33% 36%, var(--wp-star), transparent),
+      radial-gradient(1.3px 1.3px at 90% 38%, var(--wp-star), transparent),
+      radial-gradient(1.2px 1.2px at 4% 68%, var(--wp-star), transparent);
+  }
+
+  /* Геометрия: большие мягкие круги и кольцо в акцентных цветах. */
+  body.wall-shapes {
+    --wp-shape-bg: #0b1018; --wp-shape-top: #101a26;
+    --wp-shape-1: color-mix(in srgb, var(--accent) 20%, transparent);
+    --wp-shape-2: color-mix(in srgb, var(--accent2) 18%, transparent);
+    background: radial-gradient(120% 90% at 50% 0%, var(--wp-shape-top), var(--wp-shape-bg) 70%);
+  }
+  body.wall-shapes::before {
+    content: ""; position: fixed; width: 52vmax; height: 52vmax; left: -14vmax; top: -20vmax;
+    z-index: 0; pointer-events: none; border-radius: 50%;
+    background: radial-gradient(circle at 40% 40%, var(--wp-shape-1), transparent 68%);
+  }
+  body.wall-shapes::after {
+    content: ""; position: fixed; width: 44vmax; height: 44vmax; right: -16vmax; bottom: -18vmax;
+    z-index: 0; pointer-events: none; border-radius: 50%;
+    border: 2px solid var(--wp-shape-2);
+    background: radial-gradient(circle at 50% 50%, transparent 62%,
+                color-mix(in srgb, var(--accent2) 7%, transparent) 63%);
+  }
+
+  /* Светлая тема в духе Chrome: белый фон, нейтральный текст, синий акцент. */
+  body.light { background: #ffffff; color: #202124; --bg: #ffffff; --text: #202124; --muted: #5f6368; }
+  body.light .nycd { color: #5f6368; }
+  body.light .nycd b { color: #202124; }
+  body.light .nycd .nf { color: #1a73e8; }
+  body.light .brand { background: linear-gradient(180deg, #3c4043, #202124); }
+  body.light .search input { background: #f1f3f4; border-color: transparent; color: #202124; }
+  body.light .search input:hover { background: #e8eaed; }
+  body.light .search input:focus { background: #fff; border-color: #1a73e8;
+    box-shadow: 0 1px 6px rgba(32,33,36,.18), 0 0 0 1px #1a73e8; }
+  body.light .search input::placeholder { color: #5f6368; }
+  body.light .tile { background: rgba(241,243,244,.85); border-color: transparent; color: #3c4043; }
+  body.light .tile:hover { background: #fff; border-color: #dadce0; color: #202124; }
+  body.light .date { color: #5f6368; }
+  body.light .clock { background: linear-gradient(180deg, #3c4043 18%, #5f6368); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  body.light .wordmark { color: #202124; }
+  body.light .hint { color: #5f6368; }
+  body.light .hint b { color: #202124; }
+  body.light .sign { color: #9aa0a6; }
+  body.light .glow { opacity: .3; }
 
   body.light.wall-solid { background: #ffffff; }
   body.light.wall-gradient { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, #ffffff), #ffffff); }
@@ -115,6 +307,58 @@
       radial-gradient(700px 400px at 10% -6%, rgba(47,125,216,.08), transparent 60%),
       radial-gradient(700px 400px at 92% 2%, rgba(107,114,226,.06), transparent 60%),
       linear-gradient(180deg, #ffffff, #f4f7fb 70%);
+  }
+
+  /* Светлые варианты пейзажных обоев: те же слои, мягкая пастель. */
+  body.light.wall-sunset {
+    --wp-sky-1: #fdf6ee; --wp-sky-2: #ffe3cf; --wp-sky-3: #ffc9a8;
+    --wp-sun: #fff0b8; --wp-sea: #e8eef6; --wp-sea-2: #dfe8f2;
+    --wp-glint: rgba(255, 180, 120, .22);
+    background: linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 44%,
+                var(--wp-sky-3) 74%, var(--wp-sea) 74.2%, var(--wp-sea-2) 100%);
+  }
+  body.light.wall-mountains {
+    --wp-sky-1: #eef6ff; --wp-sky-2: #d8e9fa; --wp-ground: #c3d8ea;
+    --wp-mtn-far: #b9cfe4; --wp-mtn-far-2: #a9c2d9;
+    --wp-mtn-near: #7f9bb8; --wp-mtn-near-2: #6c88a6;
+    --wp-haze: rgba(255, 255, 255, .55);
+    background:
+      radial-gradient(120% 55% at 50% 62%, var(--wp-haze), transparent 62%),
+      linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 58%, var(--wp-ground) 100%);
+  }
+  body.light.wall-dunes {
+    --wp-dune-sky: #fdf1e4; --wp-dune-mid: #f6dcc0;
+    --wp-dune-1: #f0c99a; --wp-dune-2: #d9a874; --wp-dune-3: #a87a52;
+    background: linear-gradient(180deg, var(--wp-dune-sky) 0%, var(--wp-dune-mid) 46%,
+                var(--wp-dune-mid) 72%, var(--wp-dune-1) 78%, var(--wp-dune-3) 100%);
+  }
+  body.light.wall-waves {
+    --wp-wave-1: #e8f6fb; --wp-wave-2: #cfeaf4; --wp-wave-3: #b7dceb;
+    --wp-wave-line: rgba(40, 130, 170, .16);
+    background: linear-gradient(180deg, #f4fbfe 0%, var(--wp-wave-1) 42%, var(--wp-wave-2) 100%);
+  }
+  body.light.wall-forest {
+    --wp-forest-sky: #eaf2ec; --wp-ground: #dce9e1;
+    --wp-forest-far: #cfe0d6; --wp-forest-far-2: #b8cec1;
+    --wp-forest-near: #8fae9f; --wp-forest-near-2: #7d9c8d;
+    --wp-mist: rgba(255, 255, 255, .6);
+    background:
+      radial-gradient(120% 52% at 50% 62%, var(--wp-mist), transparent 62%),
+      linear-gradient(180deg, #f2f8f4 0%, var(--wp-forest-sky) 55%, var(--wp-ground) 100%);
+  }
+  body.light.wall-space {
+    --wp-space: #eef3fb; --wp-nebula-1: rgba(120, 100, 220, .10);
+    --wp-nebula-2: rgba(60, 140, 200, .08); --wp-star: rgba(70, 90, 130, .55);
+    background:
+      radial-gradient(900px 600px at 72% 18%, var(--wp-nebula-1), transparent 62%),
+      radial-gradient(760px 520px at 18% 74%, var(--wp-nebula-2), transparent 62%),
+      linear-gradient(180deg, #f7faff, var(--wp-space));
+  }
+  body.light.wall-shapes {
+    --wp-shape-bg: #f7f9fc; --wp-shape-top: #ffffff;
+    --wp-shape-1: color-mix(in srgb, var(--accent) 10%, transparent);
+    --wp-shape-2: color-mix(in srgb, var(--accent2) 12%, transparent);
+    background: radial-gradient(120% 90% at 50% 0%, var(--wp-shape-top), var(--wp-shape-bg) 70%);
   }
 
   /* ---------- чистые обои для AMOLED ---------- */
@@ -156,16 +400,190 @@
       #000000;
   }
 
+  /* AMOLED: те же пейзажи, но с настоящим чёрным вместо тёмно-синего. */
+  body.amoled.wall-sunset {
+    --wp-sky-1: #050408; --wp-sky-2: #1a0f18; --wp-sky-3: #5c2a32;
+    --wp-sun: #ffcf8a; --wp-sea: #000000; --wp-sea-2: #000000;
+    --wp-glint: rgba(255, 207, 138, .10);
+    background: linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 44%,
+                var(--wp-sky-3) 74%, var(--wp-sea) 74.2%, var(--wp-sea-2) 100%);
+  }
+  body.amoled.wall-mountains {
+    --wp-sky-1: #000000; --wp-sky-2: #071018; --wp-ground: #000000;
+    --wp-mtn-far: #101d28; --wp-mtn-far-2: #070d12;
+    --wp-mtn-near: #030608; --wp-mtn-near-2: #000000;
+    --wp-haze: rgba(80, 140, 180, .07);
+    background:
+      radial-gradient(120% 55% at 50% 62%, var(--wp-haze), transparent 62%),
+      linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 58%, var(--wp-ground) 100%);
+  }
+  body.amoled.wall-dunes {
+    --wp-dune-sky: #0a070d; --wp-dune-mid: #24120e;
+    --wp-dune-1: #7a4a30; --wp-dune-2: #4a2a1e; --wp-dune-3: #120a08;
+    background: linear-gradient(180deg, var(--wp-dune-sky) 0%, var(--wp-dune-mid) 46%,
+                var(--wp-dune-mid) 72%, var(--wp-dune-1) 78%, var(--wp-dune-3) 100%);
+  }
+  body.amoled.wall-waves {
+    --wp-wave-1: #02080c; --wp-wave-2: #04141c; --wp-wave-3: #000000;
+    --wp-wave-line: rgba(90, 190, 220, .12);
+    background: linear-gradient(180deg, #000000 0%, var(--wp-wave-1) 42%, var(--wp-wave-2) 100%);
+  }
+  body.amoled.wall-forest {
+    --wp-forest-sky: #020604; --wp-ground: #000000;
+    --wp-forest-far: #0a1a13; --wp-forest-far-2: #040a07;
+    --wp-forest-near: #010402; --wp-forest-near-2: #000000;
+    --wp-mist: rgba(90, 150, 120, .06);
+    background:
+      radial-gradient(120% 52% at 50% 62%, var(--wp-mist), transparent 62%),
+      linear-gradient(180deg, #000000 0%, var(--wp-forest-sky) 55%, var(--wp-ground) 100%);
+  }
+  body.amoled.wall-space {
+    --wp-space: #000000; --wp-nebula-1: rgba(80, 50, 160, .16);
+    --wp-nebula-2: rgba(20, 90, 140, .12); --wp-star: #ffffff;
+    background:
+      radial-gradient(900px 600px at 72% 18%, var(--wp-nebula-1), transparent 62%),
+      radial-gradient(760px 520px at 18% 74%, var(--wp-nebula-2), transparent 62%),
+      linear-gradient(180deg, #000000, var(--wp-space));
+  }
+  body.amoled.wall-shapes {
+    --wp-shape-bg: #000000; --wp-shape-top: #060a10;
+    --wp-shape-1: color-mix(in srgb, var(--accent) 12%, transparent);
+    --wp-shape-2: color-mix(in srgb, var(--accent2) 12%, transparent);
+    background: radial-gradient(120% 90% at 50% 0%, var(--wp-shape-top), var(--wp-shape-bg) 70%);
+  }
+
   /* ---------- общие элементы ---------- */
   body.noanim *, body.noanim *::before, body.noanim *::after { transition: none !important; animation: none !important; }
 
-  /* ---------- снег и частицы (включаются в настройках) ---------- */
-  #snowCanvas, #particlesCanvas {
+  /* ---------- единая система частиц: один canvas, Path2D, offscreen-спрайты ---------- */
+  #particleCanvas {
     position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none;
-    z-index: 0; display: none;
+    z-index: 1; display: none; contain: paint layout;
   }
-  body.snow-on #snowCanvas { display: block; }
-  body.particles-on #particlesCanvas { display: block; }
+  body.particles-on #particleCanvas { display: block; }
+
+  /* ---------- зимние украшения новой вкладки ----------
+     Снег лежит на верхних кромках поиска и плиток (отдельный canvas выше
+     контента, но ловит только пиксели 1–3 px и не мешает кликам). Иней —
+     статичные градиенты по углам. Салют — canvas ниже контента. */
+  #ntpSnow {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    z-index: 2; pointer-events: none; display: none; contain: strict;
+  }
+  body.ntp-settle #ntpSnow { display: block; }
+  #frost {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    opacity: 0; transition: opacity .5s ease;
+    background:
+      radial-gradient(340px 230px at 0 0, rgba(198,228,255,.20), transparent 70%),
+      radial-gradient(340px 230px at 100% 0, rgba(198,228,255,.16), transparent 70%),
+      radial-gradient(300px 210px at 0 100%, rgba(198,228,255,.11), transparent 72%),
+      radial-gradient(300px 210px at 100% 100%, rgba(198,228,255,.11), transparent 72%);
+  }
+  body.frost-on #frost { opacity: 1; }
+  body.light #frost {
+    background:
+      radial-gradient(340px 230px at 0 0, rgba(128,168,214,.13), transparent 70%),
+      radial-gradient(340px 230px at 100% 0, rgba(128,168,214,.10), transparent 70%),
+      radial-gradient(300px 210px at 0 100%, rgba(128,168,214,.07), transparent 72%),
+      radial-gradient(300px 210px at 100% 100%, rgba(128,168,214,.07), transparent 72%);
+  }
+  /* Лёгкий морозный кант на поле поиска: прозрачный в центре, чтобы текст
+     и каретка оставались чистыми. */
+  body.frost-on .search::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 21px;
+    pointer-events: none; opacity: .6;
+    background:
+      linear-gradient(180deg, rgba(220,240,255,.55), transparent 20%),
+      linear-gradient(0deg, rgba(220,240,255,.30), transparent 18%),
+      linear-gradient(90deg, rgba(220,240,255,.20), transparent 12%),
+      linear-gradient(270deg, rgba(220,240,255,.20), transparent 12%);
+    box-shadow: inset 0 0 18px rgba(190,225,255,.18);
+  }
+  body.light.frost-on .search::after { opacity: .45; }
+  #fw {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    z-index: 1; pointer-events: none; display: none; contain: strict;
+  }
+  body.fw-on #fw { display: block; }
+  .fw-off {
+    position: fixed; right: 16px; bottom: 70px; z-index: 50; display: none;
+    padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.14); background: rgba(10,16,26,.55);
+    color: rgba(230,240,255,.8); font: inherit; font-size: 11.5px;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  body.fw-on .fw-off { display: block; }
+  body.light .fw-off { border-color: rgba(20,40,70,.15); background: rgba(255,255,255,.7); color: #34465f; }
+  /* Строка отсчёта до Нового года. */
+  .nycd {
+    position: relative; z-index: 1; margin-top: 8px; display: none;
+    align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted);
+    letter-spacing: .05em;
+  }
+  body.nycd-on .nycd { display: inline-flex; }
+  .nycd b { color: var(--text); font-weight: 600; }
+  .nycd .nf { color: #cfe9ff; font-size: 11px; }
+
+  /* ---------- ёлка в углу новой вкладки ---------- */
+  #nytree {
+    position: fixed; bottom: 0; right: 10px; width: calc(220px * var(--tree-scale, 1));
+    height: calc(330px * var(--tree-scale, 1)); z-index: 1; display: none;
+    pointer-events: none; opacity: .97; transform-origin: 50% 100%;
+  }
+  body.nytree-on #nytree { display: block; }
+  body.nytree-left #nytree { right: auto; left: 10px; }
+  /* Кнопка «Настроить» живёт в правом нижнем углу — ёлку поднимаем выше. */
+  body.style-chrome #nytree { bottom: 74px; right: 14px;
+    width: calc(210px * var(--tree-scale, 1)); height: calc(297px * var(--tree-scale, 1)); }
+  body.style-chrome.nytree-left #nytree { bottom: 0; }
+  /* Тень рисуем статичным эллипсом, а не filter: drop-shadow на анимируемом
+     SVG — иначе браузер пересчитывает фильтр каждый кадр и ёлка подтормаживает. */
+  body.style-chrome #nytree::after {
+    content: ""; position: absolute; left: 10%; right: 10%; bottom: 4px; height: 20px;
+    z-index: -1; border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,.38), transparent 70%);
+  }
+  #nytree svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #nytree .tree-sway {
+    transform-origin: 120px 340px;
+    animation: treeSway 7.2s ease-in-out infinite alternate;
+  }
+  #nytree .orn {
+    transform-box: fill-box; transform-origin: 50% 0%;
+    animation: toySway 5.2s ease-in-out infinite alternate;
+    pointer-events: auto; cursor: pointer;
+  }
+  #nytree .orn:nth-of-type(2n) { animation-duration: 6.3s; animation-delay: -1.3s; }
+  #nytree .orn:nth-of-type(3n) { animation-duration: 4.7s; animation-delay: -.7s; }
+  #nytree .orn.ring { animation: toyRing .7s ease-out; }
+  #nytree .tl {
+    animation: twinkle 2.8s ease-in-out infinite;
+    transform-box: fill-box; transform-origin: center;
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: .45; }
+    50% { opacity: 1; }
+  }
+  @keyframes treeSway {
+    from { transform: rotate(calc(var(--tree-amp, .7deg) * -1)); }
+    to { transform: rotate(var(--tree-amp, .7deg)); }
+  }
+  @keyframes toySway {
+    from { transform: rotate(calc(var(--toy-amp, 3deg) * -1)); }
+    to { transform: rotate(var(--toy-amp, 3deg)); }
+  }
+  @keyframes toyRing {
+    0% { transform: rotate(0) scale(1); }
+    30% { transform: rotate(0) scale(1.35); }
+    62% { transform: rotate(0) scale(1.08); }
+    100% { transform: rotate(0) scale(1); }
+  }
+  body.noanim #nytree .tree-sway, body.noanim #nytree .orn, body.noanim #nytree .tl { animation: none; }
+  @media (max-width: 1080px) { #nytree { display: none !important; } }
+  @media (prefers-reduced-motion: reduce) {
+    #nytree .tree-sway, #nytree .orn, #nytree .tl { animation: none; }
+  }
 
   .wrap { position: relative; z-index: 1; display: flex; flex-direction: column;
           align-items: center; width: 100%; }
@@ -190,28 +608,36 @@
     width: 100%; height: 58px; padding: 0 58px 0 22px; border-radius: 18px;
     background: rgba(13,18,27,.9); border: 1px solid #1d2738; color: #e9eefb;
     font-size: 15px; outline: none;
-    transition: border-color .18s, box-shadow .18s, background .18s;
+    transition: border-color .1s var(--ease-out), box-shadow .1s var(--ease-out), background .1s var(--ease-out);
   }
   .search input::placeholder { color: #58657e; }
   .search input:focus { border-color: rgba(79,209,255,.55); background: rgba(15,21,31,.98);
                         box-shadow: 0 0 0 4px rgba(79,209,255,.12), 0 20px 54px rgba(0,0,0,.38); }
   .search .go { position: absolute; right: 9px; top: 9px; width: 40px; height: 40px;
                 border: 0; border-radius: 13px; background: linear-gradient(135deg, var(--accent), var(--accent2));
-                display: grid; place-items: center; cursor: pointer; transition: transform .14s, filter .14s;
+                display: grid; place-items: center; cursor: pointer;
+                transition: transform .12s var(--ease-out), opacity .12s var(--ease-out);
                 box-shadow: 0 6px 20px rgba(79,209,255,.22); }
-  .search .go:hover { transform: scale(1.06); filter: brightness(1.08); }
+  .search .go:hover { transform: scale(1.03); opacity: .94; }
   .search .go svg { width: 18px; height: 18px; fill: none; stroke: #051018; stroke-width: 2.2; stroke-linecap: round; }
 
-  .tiles { margin-top: clamp(26px, 4.4vh, 44px); display: grid; grid-template-columns: repeat(6, 100px);
-           gap: 13px; justify-content: center; }
-  .tile { height: 100px; border-radius: 18px; background: rgba(15,20,29,.82); border: 1px solid #192231;
+  .tiles { margin-top: clamp(26px, 4.4vh, 44px); display: flex; flex-wrap: wrap;
+           justify-content: center; gap: 13px; }
+  .tile { width: 100px; height: 100px; border-radius: 18px; background: rgba(15,20,29,.82); border: 1px solid #192231;
           display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-          text-decoration: none; color: #b6c2d8; font-size: 12px;
-          transition: transform .16s ease, background .16s, border-color .16s, box-shadow .16s; }
-  .tile:hover { transform: translateY(-4px); background: rgba(25,32,45,.96); border-color: #2b3a52;
-                color: #fff; box-shadow: 0 16px 36px rgba(0,0,0,.4); }
+          text-decoration: none; color: #b6c2d8; font-size: 12px; position: relative;
+          transition: background .12s var(--ease-out), border-color .12s var(--ease-out), color .12s var(--ease-out); }
+  /* Как в Chrome: ярлык подсвечивается, но не «прыгает» и не пересчитывает
+     большую тень на каждом кадре — так hover не лагает на слабых GPU. */
+  .tile:hover { background: rgba(25,32,45,.96); border-color: #2b3a52; color: #fff; }
+  .tile .tile-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+                     width: 100%; height: 100%; border-radius: inherit; color: inherit; text-decoration: none; }
+  .tile .ttl { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tile-menu { display: none; }
   .tile .logo { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
-                font-size: 16px; font-weight: 700; color: #051018; }
+                font-size: 16px; font-weight: 700; color: #051018; position: relative; overflow: hidden; }
+  .tile .logo .fav { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px;
+                     transform: translate(-50%, -50%); object-fit: contain; z-index: 1; }
   .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
   .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
   .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
@@ -233,8 +659,9 @@
   .sign { position: relative; z-index: 1; margin-top: 14px; font-size: 10px; letter-spacing: .3em;
           text-transform: uppercase; color: #2c3850; padding-left: .3em; }
 
-  .editlink { margin-top: 16px; padding: 7px 14px; border-radius: 999px; border: 1px solid transparent;
-              background: transparent; color: #7c89a4; font: inherit; font-size: 12px; cursor: pointer; }
+  .editlink { margin-top: 12px; padding: 7px 14px; border-radius: 999px; border: 1px solid transparent;
+              background: transparent; color: #7c89a4; font: inherit; font-size: 12px; cursor: pointer;
+              transition: background .1s var(--ease-out), color .1s var(--ease-out); }
   .editlink:hover { background: rgba(255,255,255,.06); color: #c7d2e5; }
   body.light .editlink { color: #6b7a93; }
   body.light .editlink:hover { background: rgba(20,40,70,.06); color: #24344c; }
@@ -242,6 +669,39 @@
   body.style-chrome .editlink:hover { background: #f1f3f4; color: #202124; }
   body.style-chrome.dark .editlink, body.style-chrome.amoled .editlink { color: #9aa0a6; }
   body.style-chrome.dark .editlink:hover, body.style-chrome.amoled .editlink:hover { background: #303134; color: #e8eaed; }
+
+  /* Меню плитки и диалог ярлыка — геометрия по замерам chrome://newtab. */
+  .tmenu { position: fixed; z-index: 60; min-width: 152px; padding: 6px 0; border-radius: 4px;
+           background: #292a2d; color: #e8eaed; box-shadow: 0 2px 6px rgba(0,0,0,.4);
+           font-size: 13px; line-height: 20px; }
+  .tmenu button { display: block; width: 100%; height: 36px; padding: 0 16px; border: 0; background: transparent;
+                  color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+  .tmenu button:hover, .tmenu button:focus-visible { background: rgba(255,255,255,.08); outline: none; }
+  body.light .tmenu { background: #fff; color: #202124; box-shadow: 0 2px 6px rgba(60,64,67,.3); }
+  body.light .tmenu button:hover, body.light .tmenu button:focus-visible { background: #f1f3f4; }
+
+  .sdlg { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px;
+          background: rgba(0,0,0,.5); }
+  .sdlg.hidden { display: none; }
+  .sdcard { width: min(512px, 100%); border-radius: 8px; background: #292a2d; color: #e8eaed;
+            padding: 20px 20px 16px; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+  body.light .sdcard { background: #fff; color: #202124; box-shadow: 0 8px 28px rgba(60,64,67,.3); }
+  .sdcard h3 { margin: 0 0 18px; font-size: 16px; font-weight: 500; }
+  .sdcard label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 500; color: #9aa0a6; }
+  body.light .sdcard label { color: #5f6368; }
+  .sdcard input { width: 100%; height: 40px; margin-bottom: 16px; padding: 0 12px; border-radius: 4px;
+                  border: 1px solid transparent; background: #35363a; color: inherit; font: inherit; font-size: 14px; outline: none; }
+  .sdcard input:focus { border-color: #8ab4f8; }
+  body.light .sdcard input { background: #f1f3f4; }
+  body.light .sdcard input:focus { border-color: #1a73e8; }
+  .sdact { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .sdact button { height: 36px; padding: 0 16px; border-radius: 18px; font: inherit; font-size: 14px; cursor: pointer; }
+  .sdact .cancel { border: 1px solid #8ab4f8; background: transparent; color: #8ab4f8; }
+  .sdact .cancel:hover { background: rgba(138,180,248,.1); }
+  .sdact .ok { border: 0; background: #c2e7ff; color: #001d35; }
+  .sdact .ok:hover { background: #b3dcf8; }
+  body.light .sdact .cancel { border-color: #1a73e8; color: #1a73e8; }
+  body.light .sdact .ok { background: #1a73e8; color: #fff; }
 
   #tileEditor { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55);
                 display: grid; place-items: center; padding: 20px; }
@@ -255,7 +715,11 @@
   .tehead button { width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
   .tehead button:hover { background: rgba(255,255,255,.08); }
   body.light .tehead button:hover { background: #f1f3f4; }
-  .terow { display: grid; grid-template-columns: 30px 1fr 1.4fr 30px; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .terow { display: grid; grid-template-columns: 18px 30px 1fr 1.4fr 30px; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .terow.dragging { opacity: .6; }
+  .tile.dragging { opacity: .5; }
+  .tile.drop-target { background: rgba(255,255,255,.1); }
+  .terow .tehandle { cursor: grab; color: #6d7b96; font-size: 13px; text-align: center; user-select: none; }
   .terow .teicon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
                    background: rgba(79,209,255,.12); color: var(--accent); font-size: 12px; font-weight: 700; }
   .terow input { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid #243047;
@@ -272,16 +736,18 @@
   body.light .tefoot button { background: #f8fafc; border-color: #dbe3ef; }
   body.light .tefoot button:hover { background: #eef3f9; }
   .tefoot .primary { background: var(--accent); border-color: var(--accent); color: #051018; font-weight: 600; }
-  .tefoot .primary:hover { filter: brightness(1.08); background: var(--accent); }
+  body.light .tefoot .primary { color: #fff; }
+  .tefoot .primary:hover { background: color-mix(in srgb, var(--accent) 90%, #fff);
+                           border-color: color-mix(in srgb, var(--accent) 90%, #fff); }
   .tenote { margin-top: 10px; font-size: 11.5px; color: #6d7b96; }
   body.light .tenote { color: #6b7a93; }
-  .tiles .empty { grid-column: 1 / -1; text-align: center; color: #6d7b96; font-size: 12.5px; padding: 18px; }
+  .tiles .empty { flex: 1 1 100%; text-align: center; color: #6d7b96; font-size: 12.5px; padding: 18px; }
 
   /* --- Chrome-стиль новой вкладки: без часов и снега, как в браузере Chrome --- */
   .tile.extra, .cust { display: none; }
   body.style-chrome {
     color: #202124;
-    padding: clamp(34px, 8vh, 88px) 24px 46px;
+    padding: clamp(36px, 7.5vh, 80px) 24px 56px;
   }
   body.style-chrome.dark, body.style-chrome.amoled { color: #e8eaed; }
   /* Плоский фон Chrome — только когда обои не выбраны. */
@@ -290,44 +756,118 @@
   body.style-chrome #fx, body.style-chrome .glow, body.style-chrome .badge,
   body.style-chrome .hint, body.style-chrome .sign,
   body.style-chrome .clock, body.style-chrome .date { display: none; }
-  body.style-chrome .orb { width: 74px; height: 74px; margin-bottom: 8px; }
-  body.style-chrome .wordmark { font-size: 30px; font-weight: 700; letter-spacing: .16em;
-                                text-transform: none; color: #202124; margin-bottom: 26px; padding-left: .16em; }
+  body.style-chrome .orb { width: 66px; height: 66px; margin-bottom: 10px; }
+  body.style-chrome .wordmark { font-size: 28px; font-weight: 700; letter-spacing: .18em;
+                                text-transform: none; color: #202124; margin-bottom: 22px; padding-left: .18em; }
   body.style-chrome.dark .wordmark, body.style-chrome.amoled .wordmark { color: #e8eaed; }
-  body.style-chrome .search { max-width: 584px; margin-top: 0; }
-  body.style-chrome .search input {
-    height: 46px; border-radius: 24px; padding: 0 52px 0 50px; font-size: 15px;
-    background: #fff; border: 1px solid #dfe1e5; color: #202124; box-shadow: none;
+  /* Отсчёт до Нового года — отдельная аккуратная «пилюля», а не строка над поиском. */
+  body.style-chrome .nycd {
+    margin: 0 0 14px; padding: 5px 12px; border-radius: 999px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07);
+    color: #9aa0a6; font-size: 12px; letter-spacing: .02em; gap: 6px;
   }
-  body.style-chrome .search input:hover { box-shadow: 0 1px 6px rgba(32,33,36,.18); border-color: transparent; }
-  body.style-chrome .search input:focus { background: #fff; border-color: transparent;
-                                          box-shadow: 0 1px 6px rgba(32,33,36,.24); }
-  body.style-chrome .search input::placeholder { color: #80868b; }
-  body.style-chrome .search .go { left: 16px; right: auto; top: 13px; width: 22px; height: 22px;
-                                  background: transparent; box-shadow: none; cursor: default; }
-  body.style-chrome .search .go:hover { transform: none; filter: none; }
-  body.style-chrome .search .go svg { width: 18px; height: 18px; stroke: #9aa0a6; stroke-width: 2; }
-  body.style-chrome.dark .search input, body.style-chrome.amoled .search input {
-    background: #303134; border-color: #5f6368; color: #e8eaed;
+  body.style-chrome.light .nycd { background: #f8f9fa; border-color: #dadce0; color: #5f6368; }
+  body.style-chrome.dark .nycd b, body.style-chrome.amoled .nycd b { color: #e8eaed; }
+  body.style-chrome.light .nycd b { color: #202124; }
+  body.search-chrome .search { width: min(640px, calc(100vw - 48px)); max-width: none; margin-top: 0; }
+  body.search-chrome .search input {
+    height: 52px; border-radius: 26px; padding: 0 56px 0 52px; font-size: 16px;
+    background: #fff; border: 1px solid transparent; color: #202124; box-shadow: none;
+    transition: background .1s var(--ease-out), border-color .1s var(--ease-out), box-shadow .1s var(--ease-out);
   }
-  body.style-chrome.dark .search input:focus, body.style-chrome.amoled .search input:focus {
-    background: #303134; border-color: transparent;
+  body.search-chrome .search input:hover { box-shadow: 0 1px 6px rgba(32,33,36,.18); border-color: transparent; }
+  body.search-chrome .search input:focus { background: #fff; border-color: transparent;
+                                           box-shadow: 0 1px 6px rgba(32,33,36,.24); }
+  body.search-chrome .search input::placeholder { color: #80868b; }
+  body.search-chrome .search .go { left: 16px; right: auto; top: 14px; width: 24px; height: 24px;
+                                   background: transparent; box-shadow: none; cursor: default; }
+  body.search-chrome .search .go:hover { transform: none; filter: none; }
+  body.search-chrome .search .go svg { width: 24px; height: 24px; stroke: #9aa0a6; stroke-width: 2; }
+  body.search-chrome.dark .search input, body.search-chrome.amoled .search input {
+    background: #fff; border-color: transparent; color: #202124;
   }
-  body.style-chrome .tiles { grid-template-columns: repeat(8, 112px); gap: 2px; margin-top: 30px; }
+  /* Тёмная тема Chrome: строка поиска с заметной рамкой, а не сливается с фоном. */
+  body.search-chrome:not(.light) .search input {
+    background: #202124 !important; border-color: #5f6368 !important; color: #e8eaed !important;
+  }
+  body.search-chrome:not(.light) .search input:hover { background: #303134 !important; border-color: #5f6368 !important; }
+  body.search-chrome:not(.light) .search input:focus {
+    background: #202124 !important; border-color: #5f6368 !important;
+    box-shadow: 0 1px 6px rgba(0,0,0,.35) !important;
+  }
+  /* Опция «синяя рамка»: по умолчанию выключена, как в Chrome. */
+  body.search-chrome:not(.light).search-ring .search input:focus {
+    border-color: #8ab4f8 !important; box-shadow: 0 0 0 1px #8ab4f8 !important;
+  }
+  body.search-chrome:not(.light) .search input::placeholder { color: #9aa0a6 !important; }
+  body.search-chrome.light .search input { background: #f1f3f4; color: #202124; }
+  body.search-chrome.dark .search input:focus, body.search-chrome.amoled .search input:focus {
+    background: #202124; border-color: #5f6368;
+  }
+  body.search-chrome.light.search-ring .search input:focus {
+    border-color: #1a73e8; box-shadow: 0 0 0 1px #1a73e8;
+  }
+  body.style-chrome .tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 0; margin-top: 24px;
+                             max-width: 640px; padding: 0 12px 4px; }
   body.style-chrome .tile {
-    height: 100px; border: 0; border-radius: 8px; background: transparent;
-    color: #202124; font-size: 13px; gap: 10px; padding: 10px 4px;
+    width: 112px; height: 112px; border: 0; border-radius: 8px; background: transparent;
+    color: #e8eaed; font-size: 13px; gap: 6px; padding: 16px 0 0; justify-content: flex-start; transform: none;
+    transition: background .15s var(--ease-out), color .15s var(--ease-out);
   }
-  body.style-chrome .tile:hover { background: #f1f3f4; border: 0; transform: none; box-shadow: none; color: #202124; }
-  body.style-chrome .tile .logo { width: 56px; height: 56px; border-radius: 50%; font-size: 18px; }
-  body.style-chrome.dark .tile, body.style-chrome.amoled .tile { color: #e8eaed; }
-  body.style-chrome.dark .tile:hover, body.style-chrome.amoled .tile:hover { background: #303134; color: #e8eaed; }
-  body.style-chrome .tile.extra { display: flex; }
+  body.style-chrome .tile:hover { background: rgba(255,255,255,.06); border: 0; transform: none; box-shadow: none; color: #e8eaed; }
+  body.style-chrome.light .tile { color: #202124; }
+  body.style-chrome.light .tile:hover { background: #f1f3f4; color: #202124; }
+  body.style-chrome .tile .tile-link { gap: 6px; justify-content: flex-start; padding-top: 0; }
+  body.style-chrome .tile .logo { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%; font-size: 18px;
+                                  background: var(--tint, #2a2b2f); color: #e8eaed;
+                                  box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  body.style-chrome.light .tile .logo { background: var(--tint, #f1f3f4); color: #3c4043;
+                                        box-shadow: inset 0 0 0 1px rgba(60,64,67,.08); }
+  body.style-chrome .tile .logo .fav { width: 24px; height: 24px; }
+  body.style-chrome .tile .logo .ltr { color: inherit; font-size: 18px; font-weight: 500; }
+  /* Зимний блик на ярлыках: мягкая морозная шапка внутри кружка, а не
+     белые обрывки над прозрачной плиткой. */
+  body.style-chrome.ntp-settle .tile .logo::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255,.20), rgba(255,255,255,0) 44%);
+  }
+  body.style-chrome.light.ntp-settle .tile .logo::after {
+    background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 48%);
+  }
+  body.style-chrome #particleCanvas { opacity: .62; }
+  body.style-chrome.light #particleCanvas { opacity: .4; }
+  body.style-chrome .tile .ttl {
+    width: 118px; flex: 0 0 auto; margin: 0 -3px; max-width: none; height: 36px;
+    font-size: 13px; line-height: 16px;
+    padding: 2px 8px; border-radius: 18px; white-space: normal; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; -webkit-box-align: center;
+    text-align: center;
+  }
+  body.style-chrome .tile-menu {
+    display: grid; place-items: center; position: absolute; top: 4px; right: 2px; width: 28px; height: 28px;
+    padding: 0; border: 0; border-radius: 50%; background: transparent; color: #5f6368; cursor: pointer;
+    opacity: 0; pointer-events: none; transition: opacity .1s ease-in-out .4s, background .1s;
+  }
+  body.style-chrome .tile:hover .tile-menu, body.style-chrome .tile:focus-within .tile-menu,
+  body.style-chrome .tile.menu-open .tile-menu { opacity: 1; pointer-events: auto; }
+  body.style-chrome .tile-menu:hover { background: rgba(60,64,67,.12); }
+  body.style-chrome .tile-menu svg { width: 18px; height: 18px; fill: currentColor; }
+  body.style-chrome.dark .tile-menu, body.style-chrome.amoled .tile-menu { color: #9aa0a6; }
+  body.style-chrome.dark .tile-menu:hover, body.style-chrome.amoled .tile-menu:hover { background: rgba(255,255,255,.1); }
+  body.style-chrome .tile.add { display: flex; color: #9aa0a6; }
+  body.style-chrome.dark .tile.add, body.style-chrome.amoled .tile.add { color: #9aa0a6; }
+  body.style-chrome.light .tile.add { color: #5f6368; }
+  body.style-chrome .tile.add .tile-link { cursor: pointer; border: 0; background: transparent; font: inherit; color: inherit; }
+  body.style-chrome .tile.add .logo { font-size: 24px; font-weight: 400; background: #2a2b2f;
+                                      box-shadow: inset 0 0 0 1px #3c4043; }
+  body.style-chrome.light .tile.add .logo { background: #f1f3f4; box-shadow: inset 0 0 0 1px #dadce0; }
+  body.style-chrome .tile.add svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; }
   body.style-chrome .cust {
     display: inline-flex; align-items: center; gap: 8px; position: fixed; right: 20px; bottom: 18px;
     height: 40px; padding: 0 16px 0 12px; border-radius: 20px; border: 1px solid #dadce0;
     background: #fff; color: #3c4043; font: inherit; font-size: 13px; cursor: pointer;
     box-shadow: 0 1px 3px rgba(60,64,67,.16);
+    transition: background .1s var(--ease-out), border-color .1s var(--ease-out), box-shadow .1s var(--ease-out);
   }
   body.style-chrome .cust:hover { background: #f8f9fa; }
   body.style-chrome .cust svg { width: 18px; height: 18px; fill: none; stroke: #5f6368; stroke-width: 1.6; }
@@ -335,15 +875,12 @@
     background: #202124; border-color: #5f6368; color: #e8eaed;
   }
   body.style-chrome.dark .cust:hover, body.style-chrome.amoled .cust:hover { background: #303134; }
-  @media (max-width: 980px) { body.style-chrome .tiles { grid-template-columns: repeat(4, 108px); } }
-  @media (max-width: 520px) { body.style-chrome .tiles { grid-template-columns: repeat(3, 96px); } }
-
-  @media (max-width: 760px) { .tiles { grid-template-columns: repeat(3, 94px); } }
-  @media (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 94px); } }
+  @media (max-width: 760px) { .tile { width: 94px; } }
   @media (max-height: 650px) {
     .orb { width: 58px; height: 58px; margin-bottom: 12px; }
     .tiles { display: none; }
     .hint { display: none; }
+    body.style-chrome .tiles { display: flex; }
   }
   @media (max-height: 520px) {
     .badge, .date { display: none; }
@@ -352,10 +889,10 @@
   }
   /* Chrome-стиль в светлой теме: убираем карточки у ярлыков. */
   body.light.style-chrome .tile { background: transparent; border: 0; color: #202124; }
-  body.light.style-chrome .tile:hover { background: #f1f3f4; color: #202124; }
-  body.light.style-chrome .search input { box-shadow: none; }
-  body.light.style-chrome .search input:focus { box-shadow: 0 1px 6px rgba(32,33,36,.24); }
-  body.light.style-chrome .search input:hover { box-shadow: 0 1px 6px rgba(32,33,36,.18); }
+  body.light.style-chrome .tile:hover { background: #f0f4f9; color: #202124; }
+  body.light.search-chrome .search input { background: #fff; box-shadow: none; }
+  body.light.search-chrome .search input:hover { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.18); }
+  body.light.search-chrome .search input:focus { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.24); }
 
   /* Firefox-стиль: логотип и поиск по центру, ярлыки в строку снизу */
   body.style-firefox .orb, body.style-firefox .wordmark { display: none !important; }
@@ -364,9 +901,9 @@
   body.style-firefox .editlink { display: none !important; }
 
   body.style-firefox .wrap { margin-top: 60px; }
-  body.style-firefox .search { margin-top: 30px; width: 100%; max-width: 700px; }
-  body.style-firefox .search input { height: 48px; border-radius: 24px; padding: 0 50px 0 22px; font-size: 15px; }
-  body.style-firefox .search .go { right: 12px; top: 6px; width: 40px; height: 40px; border-radius: 20px; }
+  body.search-firefox .search { margin-top: 30px; width: 100%; max-width: 700px; }
+  body.search-firefox .search input { height: 48px; border-radius: 24px; padding: 0 50px 0 22px; font-size: 15px; }
+  body.search-firefox .search .go { right: 12px; top: 6px; width: 40px; height: 40px; border-radius: 20px; }
 
   body.style-firefox .tiles { display: flex; flex-wrap: nowrap; gap: 16px; justify-content: center; margin-top: 30px; padding-bottom: 40px; }
   body.style-firefox .tile { width: 72px; height: 76px; flex-direction: column; align-items: center; gap: 6px; background: #2a2a35; border: 1px solid #3a3a47; border-radius: 10px; color: #e8eaed; font-size: 11px; text-decoration: none; transition: background .12s, border-color .12s; overflow: hidden; }
@@ -381,7 +918,7 @@
   body.style-firefox .tile .t6 { background: linear-gradient(135deg,#ff8fd6,#a97bff); }
   body.style-firefox .tile .t7 { background: linear-gradient(135deg,#ff6b6b,#ffb35a); }
   body.style-firefox .tile .t8 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
-  body.style-firefox .tile > *:not(.logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+  body.style-firefox .tile .ttl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
   body.style-firefox .light .tile { background: #f1f3f4; border: 1px solid #dadce0; color: #202124; }
   body.style-firefox .light .tile:hover { background: #e8f0fe; border-color: #dadce0; }
   body.style-firefox .light .tile .logo { background: linear-gradient(135deg,#4285f4,#34a853); }
@@ -390,9 +927,12 @@
   body.style-firefox .amoled .tile:hover { background: #1a1a1a; border-color: #333333; }
 </style>
 </head>
-<body class="{{THEME}} {{WALL}} {{STYLE}}">
-  <canvas id="snowCanvas"></canvas>
-  <canvas id="particlesCanvas"></canvas>
+<body class="{{THEME}} {{WALL}} {{STYLE}} {{SEARCH_STYLE}}">
+  <canvas id="particleCanvas" aria-hidden="true"></canvas>
+  <div id="frost" aria-hidden="true"></div>
+  <canvas id="fw" aria-hidden="true"></canvas>
+  <canvas id="ntpSnow" aria-hidden="true"></canvas>
+  <div id="nytree" aria-hidden="true"></div>
   <div class="wrap">
     <div class="orb">
       <svg viewBox="0 0 78 78">
@@ -410,6 +950,7 @@
 
     <div class="clock" id="clock">--:--</div>
     <div class="date" id="date"></div>
+    <div class="nycd" id="nycd"><span class="nf">❄</span><span id="nycdText"></span></div>
 
     <form class="search" id="sf" autocomplete="off">
       <input id="q" placeholder="Поиск или адрес сайта" autofocus>
@@ -431,6 +972,7 @@
     <span><b>Ctrl+Tab</b> переключение</span>
   </div>
   <div class="sign">ORVYN</div>
+  <button class="fw-off" id="fwOff" type="button">Не показывать</button>
   <button class="cust" id="cust" type="button">
     <svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
     Настроить ORVYN
@@ -452,146 +994,831 @@
 
 <script>
 (function () {
-  const SNOW = {{SNOW}};
   const PARTICLES = {{PARTICLES}};
   const GLOW = {{GLOW}};
   const ANIM = {{ANIM}};
+  const PARTICLES_TYPE = "{{PARTICLES_TYPE}}";
+  const PARTICLES_COUNT = {{PARTICLES_COUNT}};
+  const PARTICLES_COLOR = "{{PARTICLES_COLOR}}";
+  const PARTICLES_COLOR_MODE = "{{PARTICLES_COLOR_MODE}}";
+  const PARTICLES_NEWYEAR_COLOR = "{{PARTICLES_NEWYEAR_COLOR}}";
+  const PARTICLES_AUTOOPT = {{PARTICLES_AUTOOPT}};
+  const PARTICLES_SCALE = {{PARTICLES_SCALE}};
+  const PARTICLES_MIXED = {{PARTICLES_MIXED}};
+  const PARTICLES_SPEED = {{PARTICLES_SPEED}};
+  const PARTICLES_WIND = {{PARTICLES_WIND}};
+  const PARTICLES_DIR = "{{PARTICLES_DIR}}";
+  const PARTICLES_OPACITY = {{PARTICLES_OPACITY}};
+  const PARTICLES_TURB = {{PARTICLES_TURB}};
+  const PARTICLES_GRAVITY = {{PARTICLES_GRAVITY}};
+  const PARTICLES_LAYERS = {{PARTICLES_LAYERS}};
+  const PARTICLES_GUSTS = {{PARTICLES_GUSTS}};
+  const PARTICLES_FOCUS_DIM = {{PARTICLES_FOCUS_DIM}};
+  // Зимний набор: Rust уже решил, активен ли сезон по локальной дате.
+  // Здесь только рисуем, никаких повторных проверок календаря.
+  const WINTER_ACTIVE = {{WINTER_ACTIVE}};
+  const NTP_SETTLE = {{NTP_SETTLE}};
+  const NTP_SEARCH_RING = {{NTP_SEARCH_RING}};
+  const COUNTDOWN_ON = {{COUNTDOWN_ON}};
+  const FROST_ON = {{FROST_ON}};
+  const FIREWORKS_ON = {{FIREWORKS_ON}};
+  const TREE_ON = {{TREE_ON}};
+  const TREE_POS = "{{TREE_POS}}";
+  const TREE_SIZE = {{TREE_SIZE}};
+  const TREE_TOYS = {{TREE_TOYS}};
+  const TREE_SNOW = {{TREE_SNOW}};
+  const TREE_STAR = {{TREE_STAR}};
+  const TREE_GIFTS = {{TREE_GIFTS}};
+  const TREE_WIND = {{TREE_WIND}};
+  const TREE_GARLAND = {{TREE_GARLAND}};
+  const TREE_COLORS = "{{TREE_COLORS}}";
   let SHORTCUTS = {{SHORTCUTS}};
   const GRADS = ["t1", "t2", "t4", "t3", "t5", "t6", "t7", "t8"];
   if (!ANIM) document.body.classList.add("noanim");
 
-  /* ---------- качественный снег ---------- */
+  /* ---------- частицы: один canvas, спрайты с градиентами, пул, RAF по dt ---------- */
   (function () {
-    if (!SNOW || document.body.classList.contains("noanim")) return;
-    document.body.classList.add("snow-on");
-    const cv = document.getElementById("snowCanvas");
-    const ctx = cv.getContext("2d");
-    let w, h, flakes = [], raf = 0, running = false, last = 0;
-    const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-
-    function resize() {
-      w = cv.clientWidth; h = cv.clientHeight;
-      cv.width = Math.floor(w * DPR); cv.height = Math.floor(h * DPR);
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      const n = Math.min(120, Math.max(40, Math.round((w * h) / 20000)));
-      flakes = Array.from({ length: n }, () => ({
-        x: Math.random() * w, y: Math.random() * h,
-        r: Math.random() * 2 + 0.5,
-        s: Math.random() * 0.6 + 0.15,
-        d: Math.random() * Math.PI * 2,
-        o: Math.random() * 0.6 + 0.2
-      }));
+    const cv = document.getElementById("particleCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d", { alpha: true });
+    const mq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const TYPES = ["stars", "snow", "leaves", "sakura", "rain", "firefly", "sparks", "bubbles", "confetti", "dust", "newyear"];
+    const type = TYPES.indexOf(PARTICLES_TYPE) >= 0 ? PARTICLES_TYPE : "stars";
+    const DPR = Math.min(window.devicePixelRatio || 1, 2);
+    const LIGHT = document.body.classList.contains("light");
+    const MAX = 5000;
+    let count = Math.max(10, Math.min(MAX, Number(PARTICLES_COUNT) || 60));
+    // Спокойный снегопад: на новой вкладке снежинки не должны превращаться
+    // в плотную белую завесу поверх ярлыков и поиска.
+    if (type === "snow") count = Math.max(10, Math.round(count * 0.6));
+    const speedScale = Math.max(20, Math.min(200, Number(PARTICLES_SPEED) || 100)) / 100;
+    const sizeScale = Math.max(40, Math.min(200, Number(PARTICLES_SCALE) || 100)) / 100;
+    const alphaScale = Math.max(20, Math.min(100, Number(PARTICLES_OPACITY) || 100)) / 100;
+    const wind = Math.max(-100, Math.min(100, Number(PARTICLES_WIND) || 0)) * 0.005;
+    // Физика и глубина: значения из настроек, с безопасными границами.
+    const TURB = Math.max(0, Math.min(100, Number(PARTICLES_TURB) || 0));
+    const GRAV = Math.max(0, Math.min(100, Number(PARTICLES_GRAVITY) || 0));
+    const LAYERS = Math.max(3, Math.min(4, Number(PARTICLES_LAYERS) || 4));
+    const GUSTS = Math.max(0, Math.min(100, Number(PARTICLES_GUSTS) || 0));
+    const FOCUS_DIM = !!PARTICLES_FOCUS_DIM;
+    const FALLING = type === "snow" || type === "leaves" || type === "sakura" || type === "rain"
+      || type === "confetti" || type === "newyear";
+    const RISING = type === "firefly" || type === "sparks" || type === "bubbles";
+    const SPRITE = 128; // спрайты в 2x для DPR
+    let w = 0, h = 0, raf = 0, running = false, last = 0, pausedBySettings = false;
+    let particles = [];
+    let splashes = [];
+    let activeCount = count;
+    let fpsAvg = 0;
+    let lastTune = 0;
+    let lastFrameMs = 0;
+    let dim = 1, dimTarget = 1;
+    let hz = 60, hzN = 0, hzSum = 0;
+    let gustNow = 0;
+    let focusDim = false, videoDim = false;
+    function updateDimTarget() {
+      dimTarget = FOCUS_DIM && (focusDim || videoDim) ? 0.14 : 1;
     }
 
-    function frame(now) {
-      if (!running) return;
-      const dt = Math.min(40, now - last); last = now;
-      ctx.clearRect(0, 0, w, h);
-      for (const f of flakes) {
-        f.d += 0.008;
-        f.y += f.s * dt * 0.05;
-        f.x += Math.sin(f.d) * 0.4;
-        if (f.y > h + 4) { f.y = -4; f.x = Math.random() * w; }
-        if (f.x < -4) f.x = w + 4; else if (f.x > w + 4) f.x = -4;
-        ctx.beginPath();
-        ctx.fillStyle = "rgba(235,240,250," + f.o + ")";
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
+    // Гладкий value-noise: поле вихрей для турбулентности и порывов ветра.
+    const perm = new Uint8Array(512);
+    (function () {
+      const p = [];
+      for (let i = 0; i < 256; i++) p[i] = i;
+      let s = 1337;
+      for (let i = 255; i > 0; i--) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const j = s % (i + 1);
+        const t = p[i]; p[i] = p[j]; p[j] = t;
       }
-      raf = requestAnimationFrame(frame);
+      for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+    })();
+    function vnoise(x, y) {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = x - xi, yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const X = xi & 255, Y = yi & 255;
+      const a = perm[(perm[X] + Y) & 255] / 255;
+      const b = perm[(perm[(X + 1) & 255] + Y) & 255] / 255;
+      const c = perm[(perm[X] + Y + 1) & 255] / 255;
+      const d = perm[(perm[(X + 1) & 255] + Y + 1) & 255] / 255;
+      const n1 = a + (b - a) * u, n2 = c + (d - c) * u;
+      return (n1 + (n2 - n1) * v) * 2 - 1;
+    }
+    function curlX(x, y, t) { return vnoise(x * 0.0021 + t * 0.05, y * 0.0021) * 0.85; }
+    function curlY(x, y, t) { return -vnoise(x * 0.0021 + 31.7, y * 0.0021 - t * 0.042) * 0.85; }
+
+    function hex2rgb(h) {
+      h = String(h || "").replace("#", "");
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = parseInt(h, 16);
+      if (!isFinite(n)) return [255, 255, 255];
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function mixHex(a, b, t) {
+      const A = hex2rgb(a), B = hex2rgb(b);
+      return "#" + A.map((v, i) => {
+        const x = Math.round(v + (B[i] - v) * t);
+        return (x < 16 ? "0" : "") + x.toString(16);
+      }).join("");
+    }
+    function rgba(c, a) {
+      const v = hex2rgb(c);
+      return "rgba(" + v[0] + "," + v[1] + "," + v[2] + "," + a + ")";
+    }
+    function hslHex(h, s, l) {
+      h = ((h % 360) + 360) % 360;
+      s /= 100; l /= 100;
+      const a = s * Math.min(l, 1 - l);
+      const f = (n) => {
+        const k = (n + h / 30) % 12;
+        const c = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+        return Math.round(255 * c).toString(16).padStart(2, "0");
+      };
+      return "#" + f(0) + f(8) + f(4);
     }
 
-    function start() {
-      if (running) return;
-      running = true; last = performance.now();
-      raf = requestAnimationFrame(frame);
+    const PALETTES = {
+      stars: ["#fff6dc", "#e8f4ff", "#ffe2a8"],
+      snow: ["#ffffff", "#dff4ff", "#cfe9ff"],
+      leaves: ["#8bd17c", "#d8b45a", "#c97b4a", "#a3d977"],
+      sakura: ["#ffc4dd", "#ffb3d1", "#ffd9e8"],
+      rain: ["#a8d8ff", "#cfe8ff"],
+      firefly: ["#ffe28a", "#c8ff9a", "#ffd166"],
+      sparks: ["#ffd166", "#ff9f45", "#ff6b6b"],
+      bubbles: ["#9fe8ff", "#c9b8ff", "#a8f0d8"],
+      confetti: ["#ff6b81", "#ffd166", "#5be3a5", "#4fd1ff", "#b69cff"],
+      dust: ["#d8c7a8", "#cfd8e8", "#e8dcc8"],
+      newyear: ["#ff5f6d", "#ffd166", "#ffffff"]
+    };
+    const custom = /^#[0-9a-f]{6}$/i.test(PARTICLES_COLOR) ? PARTICLES_COLOR.toLowerCase() : "#8fd3ff";
+    const nyCustom = /^#[0-9a-f]{6}$/i.test(PARTICLES_NEWYEAR_COLOR)
+      ? PARTICLES_NEWYEAR_COLOR.toLowerCase() : "#ff5f6d";
+    let palette;
+    if (type === "newyear") {
+      // Новогодний цвет задаётся отдельно и не зависит от общего режима цвета.
+      palette = [nyCustom, mixHex(nyCustom, "#ffffff", 0.38), mixHex(nyCustom, "#ffe9a8", 0.42)];
+    } else if (PARTICLES_COLOR_MODE === "single") {
+      palette = [custom, mixHex(custom, "#ffffff", 0.42), mixHex(custom, "#000000", 0.22)];
+    } else if (PARTICLES_COLOR_MODE === "rainbow") {
+      palette = [];
+      for (let i = 0; i < 8; i++) palette.push(hslHex(i * 45, 86, 64));
+    } else if (PARTICLES_COLOR_MODE === "theme") {
+      const css = getComputedStyle(document.body);
+      const a = (css.getPropertyValue("--accent") || "").trim();
+      const b = (css.getPropertyValue("--accent2") || "").trim();
+      const hexOk = (x) => /^#[0-9a-f]{6}$/i.test(x);
+      const aa = hexOk(a) ? a : "#4fd1ff";
+      const bb = hexOk(b) ? b : "#8b7cff";
+      palette = [aa, bb, mixHex(aa, "#ffffff", 0.35), mixHex(bb, "#ffffff", 0.25)];
+    } else {
+      palette = PALETTES[type] || PALETTES.stars;
     }
-    function stop() {
-      running = false; cancelAnimationFrame(raf);
+    // На светлой теме белые снежинки/звёзды исчезают на белом — даём им
+    // холодный голубовато-серый оттенок вместо чистого белого.
+    if (LIGHT && PARTICLES_COLOR_MODE === "auto") {
+      if (type === "snow") palette = ["#9fb9d8", "#b7cee7", "#87a6c9"];
+      else if (type === "rain") palette = ["#7fa6c9", "#9dbfdd"];
+      else if (type === "stars" || type === "dust") palette = ["#8aa4c2", "#a9c0db", "#71889f"];
     }
 
-    resize();
-    addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", () => { document.hidden ? stop() : start(); });
-    start();
-  })();
+    const spriteCache = Object.create(null);
+    function spriteFor(color, variant, kind, blurred) {
+      const key = type + "|" + color + "|" + variant + "|" + (kind || "") + "|" + (blurred ? 1 : 0);
+      if (spriteCache[key]) return spriteCache[key];
+      const c = document.createElement("canvas");
+      c.width = SPRITE;
+      c.height = SPRITE;
+      const g = c.getContext("2d");
+      // Геометрия спрайта задана в 64-unit пространстве, canvas — 2x для DPR.
+      g.scale(2, 2);
+      g.translate(SPRITE / 4, SPRITE / 4);
+      if (blurred) g.filter = "blur(1.1px)";
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      const light = mixHex(color, "#ffffff", 0.35);
+      const dark = mixHex(color, "#000000", 0.3);
 
-  /* ---------- частицы (как в майнкрафте/из жизни) ---------- */
-  (function () {
-    if (!PARTICLES || document.body.classList.contains("noanim")) return;
-    document.body.classList.add("particles-on");
-    const cv = document.getElementById("particlesCanvas");
-    const ctx = cv.getContext("2d");
-    let w, h, particles = [], raf = 0, running = false, last = 0;
-    const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-    const types = ["dot", "square", "leaf", "spark"];
+      if (type === "snow") {
+        const R = 15 + variant * 2;
+        g.strokeStyle = rgba(color, 0.92);
+        g.lineWidth = 1.5;
+        for (let i = 0; i < 6; i++) {
+          g.save();
+          g.rotate(i * Math.PI / 3);
+          g.beginPath();
+          g.moveTo(0, 0);
+          g.lineTo(0, -R);
+          for (const t of [0.52, 0.76]) {
+            const y = -R * t;
+            const l = 3.4 * (1 - t) + 1.5;
+            g.moveTo(0, y);
+            g.lineTo(l, y + l * 0.9);
+            g.moveTo(0, y);
+            g.lineTo(-l, y + l * 0.9);
+          }
+          g.stroke();
+          g.restore();
+        }
+        g.fillStyle = rgba("#ffffff", 0.9);
+        g.beginPath(); g.arc(0, 0, 2.1, 0, Math.PI * 2); g.fill();
+      } else if (type === "leaves") {
+        const R = 14 + variant * 2;
+        const grd = g.createLinearGradient(0, -R, 0, R);
+        grd.addColorStop(0, rgba(light, 0.96));
+        grd.addColorStop(0.55, rgba(color, 0.93));
+        grd.addColorStop(1, rgba(dark, 0.9));
+        g.fillStyle = grd;
+        const p = new Path2D();
+        p.moveTo(0, -R);
+        p.quadraticCurveTo(R * 0.78, 0, 0, R);
+        p.quadraticCurveTo(-R * 0.78, 0, 0, -R);
+        g.fill(p);
+        g.strokeStyle = rgba(dark, 0.55);
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(0, -R * 0.82);
+        g.lineTo(0, R * 0.82);
+        g.stroke();
+      } else if (type === "sakura") {
+        const R = 13 + variant * 2;
+        const grd = g.createLinearGradient(0, -R, 0, R);
+        grd.addColorStop(0, rgba(light, 0.98));
+        grd.addColorStop(0.5, rgba(color, 0.95));
+        grd.addColorStop(1, rgba(mixHex(color, "#ffffff", 0.15), 0.9));
+        g.fillStyle = grd;
+        const p = new Path2D();
+        p.moveTo(0, -R);
+        p.bezierCurveTo(R * 0.8, -R * 0.5, R * 0.86, R * 0.42, R * 0.22, R * 0.86);
+        p.lineTo(0, R * 0.6);
+        p.lineTo(-R * 0.22, R * 0.86);
+        p.bezierCurveTo(-R * 0.86, R * 0.42, -R * 0.8, -R * 0.5, 0, -R);
+        g.fill(p);
+        g.strokeStyle = rgba("#ffffff", 0.32);
+        g.lineWidth = 0.9;
+        g.beginPath(); g.moveTo(0, -R * 0.8); g.lineTo(0, R * 0.45); g.stroke();
+      } else if (type === "rain") {
+        const grd = g.createLinearGradient(0, -20, 0, 20);
+        grd.addColorStop(0, rgba(color, 0));
+        grd.addColorStop(0.3, rgba(color, 0.12));
+        grd.addColorStop(0.75, rgba(color, 0.88));
+        grd.addColorStop(1, rgba(color, 0));
+        g.strokeStyle = grd;
+        g.lineWidth = 1.35 + variant * 0.28;
+        g.beginPath(); g.moveTo(0, -20); g.lineTo(0, 20); g.stroke();
+      } else if (type === "firefly") {
+        const R = 18 + variant * 2;
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, R);
+        grd.addColorStop(0, "rgba(255,255,255,0.98)");
+        grd.addColorStop(0.16, rgba(color, 0.96));
+        grd.addColorStop(0.52, rgba(color, 0.34));
+        grd.addColorStop(1, rgba(color, 0));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+      } else if (type === "sparks") {
+        const R = 12 + variant * 2;
+        const grd = g.createLinearGradient(0, -R, 0, R);
+        grd.addColorStop(0, rgba(color, 0));
+        grd.addColorStop(0.4, rgba(color, 0.9));
+        grd.addColorStop(0.58, "rgba(255,255,255,0.96)");
+        grd.addColorStop(1, rgba(color, 0));
+        g.fillStyle = grd;
+        g.beginPath();
+        g.moveTo(0, -R);
+        g.lineTo(2.1, 0);
+        g.lineTo(0, R);
+        g.lineTo(-2.1, 0);
+        g.closePath();
+        g.fill();
+      } else if (type === "bubbles") {
+        const R = 15 + variant * 2;
+        const grd = g.createRadialGradient(-R * 0.35, -R * 0.35, R * 0.1, 0, 0, R);
+        grd.addColorStop(0, rgba("#ffffff", 0.42));
+        grd.addColorStop(0.42, rgba(color, 0.06));
+        grd.addColorStop(0.82, rgba(color, 0.2));
+        grd.addColorStop(1, rgba(color, 0.78));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = rgba(color, 0.8);
+        g.lineWidth = 1.1;
+        g.stroke();
+        g.fillStyle = rgba("#ffffff", 0.75);
+        g.beginPath(); g.arc(-R * 0.36, -R * 0.36, R * 0.15, 0, Math.PI * 2); g.fill();
+      } else if (type === "confetti") {
+        const ww = 33 + variant * 4;
+        const hh = 15 + variant * 2;
+        const grd = g.createLinearGradient(-ww / 2, -hh / 2, ww / 2, hh / 2);
+        grd.addColorStop(0, rgba(light, 0.98));
+        grd.addColorStop(1, rgba(color, 0.92));
+        g.fillStyle = grd;
+        g.fillRect(-ww / 2, -hh / 2, ww, hh);
+        g.strokeStyle = rgba(dark, 0.45);
+        g.lineWidth = 0.7;
+        g.strokeRect(-ww / 2, -hh / 2, ww, hh);
+      } else if (type === "dust") {
+        const R = 8 + variant * 2;
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, R);
+        grd.addColorStop(0, rgba(color, 0.9));
+        grd.addColorStop(0.5, rgba(color, 0.32));
+        grd.addColorStop(1, rgba(color, 0));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+      } else if (type === "newyear" && kind === "tree") {
+        const R = 21 + variant * 2;
+        const green = mixHex(color, "#1f8a52", 0.74);
+        const greenDark = mixHex(green, "#0d3b26", 0.34);
+        g.fillStyle = rgba(mixHex(greenDark, "#6b4a2a", 0.6), 0.98);
+        g.fillRect(-R * 0.1, R * 0.66, R * 0.2, R * 0.34);
+        const cone = (top, bottom, half) => {
+          g.beginPath();
+          g.moveTo(0, top); g.lineTo(half, bottom); g.lineTo(-half, bottom);
+          g.closePath(); g.fill();
+        };
+        g.fillStyle = rgba(greenDark, 0.98);
+        cone(-R * 0.96, R * 0.12, R * 0.68);
+        g.fillStyle = rgba(green, 0.98);
+        cone(-R * 0.6, R * 0.42, R * 0.86);
+        g.fillStyle = rgba(light, 0.42);
+        cone(-R * 0.52, R * 0.36, R * 0.22);
+        g.fillStyle = rgba("#ffe9a8", 0.98);
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = -Math.PI / 2 + i * Math.PI / 5;
+          const rr = i % 2 ? R * 0.12 : R * 0.3;
+          const x = Math.cos(ang) * rr, y = Math.sin(ang) * rr;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.closePath(); g.fill();
+        g.fillStyle = rgba("#ffd166", 0.95);
+        [[-R * 0.36, R * 0.08], [R * 0.34, R * 0.2], [-R * 0.2, R * 0.48], [R * 0.18, R * 0.54]]
+          .forEach(([x, y]) => {
+            g.beginPath(); g.arc(x, y, Math.max(1, R * 0.07), 0, Math.PI * 2); g.fill();
+          });
+      } else if (type === "newyear" && kind === "star") {
+        const R = 15 + variant * 2;
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, R * 1.5);
+        grd.addColorStop(0, "rgba(255,255,255,0.98)");
+        grd.addColorStop(0.3, rgba(color, 0.88));
+        grd.addColorStop(1, rgba(color, 0));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R * 1.5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = rgba("#ffffff", 0.95);
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const ang = -Math.PI / 2 + i * Math.PI / 5;
+          const rr = i % 2 ? R * 0.42 : R;
+          const x = Math.cos(ang) * rr, y = Math.sin(ang) * rr;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.closePath(); g.fill();
+      } else if (type === "newyear") {
+        const R = 15 + variant * 2;
+        const grd = g.createRadialGradient(-R * 0.3, -R * 0.34, R * 0.08, 0, 0, R);
+        grd.addColorStop(0, rgba("#ffffff", 0.94));
+        grd.addColorStop(0.24, rgba(light, 0.98));
+        grd.addColorStop(0.72, rgba(color, 0.96));
+        grd.addColorStop(1, rgba(dark, 0.94));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
+        g.fillStyle = rgba(mixHex(color, "#ffe9a8", 0.55), 0.95);
+        g.fillRect(-R * 0.28, -R * 1.2, R * 0.56, R * 0.3);
+        g.strokeStyle = rgba("#ffffff", 0.72);
+        g.lineWidth = 1;
+        g.beginPath(); g.arc(-R * 0.3, -R * 0.34, R * 0.16, Math.PI, Math.PI * 1.7); g.stroke();
+      } else {
+        const R = 10 + variant * 2;
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, R * 1.7);
+        grd.addColorStop(0, rgba("#ffffff", 0.96));
+        grd.addColorStop(0.24, rgba(color, 0.9));
+        grd.addColorStop(0.62, rgba(color, 0.35));
+        grd.addColorStop(1, rgba(color, 0));
+        g.fillStyle = grd;
+        g.beginPath(); g.arc(0, 0, R * 1.7, 0, Math.PI * 2); g.fill();
+        if (variant !== 1) {
+          g.strokeStyle = rgba(color, 0.62);
+          g.lineWidth = 1.1;
+          g.beginPath();
+          g.moveTo(-R * 1.5, 0); g.lineTo(R * 1.5, 0);
+          g.moveTo(0, -R * 1.5); g.lineTo(0, R * 1.5);
+          g.stroke();
+        }
+      }
+      spriteCache[key] = c;
+      return c;
+    }
+
+    function spawn(p, initial) {
+      p.x = Math.random() * w;
+      p.y = initial || (!RISING && !FALLING) ? Math.random() * h : (RISING ? h + 12 : -12);
+      // 3–4 слоя глубины: дальние мельче, медленнее, прозрачнее и размытее.
+      p.layer = Math.floor(Math.random() * LAYERS);
+      const lf = LAYERS > 1 ? p.layer / (LAYERS - 1) : 1;
+      p.depth = 0.4 + lf * 0.95;
+      p.blurred = p.layer === 0 && LAYERS > 3;
+      p.variant = Math.floor(Math.random() * 3);
+      p.color = palette[Math.floor(Math.random() * palette.length)];
+      p.sizeMul = 0.75 + Math.random() * 0.6;
+      p.speedMul = 0.8 + Math.random() * 0.5;
+      p.mass = 0.6 + Math.random() * 0.9;
+      p.size = 2.4 + Math.random() * 3.2;
+      p.age = 0;
+      p.life = 240 + Math.random() * 480;
+      p.rot = Math.random() * Math.PI * 2;
+      p.spin = (Math.random() - 0.5) * 0.04;
+      p.phase = Math.random() * Math.PI * 2;
+      p.sway = 0.6 + Math.random() * 1.1;
+      p.flip = Math.random() * Math.PI * 2;
+      p.flipSpeed = (0.01 + Math.random() * 0.022) * (Math.random() < 0.5 ? -1 : 1);
+      p.alpha = Math.min(0.85, (0.28 + Math.random() * 0.5) * (0.72 + p.depth * 0.28));
+      p.dx = 0; p.dy = 0; p.dvy = 0;
+
+      if (type === "rain") {
+        p.vx = -1.1 + Math.random() * 0.5; p.vy = 9 + Math.random() * 5;
+        p.size = 8 + Math.random() * 4; p.spin = 0; p.rot = -0.18;
+      } else if (type === "snow") {
+        p.vx = -0.3 + Math.random() * 0.6; p.vy = 0.7 + Math.random() * 1.3;
+        p.size = 2.1 + Math.random() * 1.7;
+      } else if (type === "leaves") {
+        p.vx = -0.5 + Math.random() * 0.9; p.vy = 0.8 + Math.random() * 1.2;
+        p.size = 4 + Math.random() * 3;
+      } else if (type === "sakura") {
+        p.vx = -0.35 + Math.random() * 0.7; p.vy = 0.5 + Math.random() * 0.9;
+        p.size = 3.4 + Math.random() * 2.4;
+      } else if (type === "firefly") {
+        p.vx = -0.35 + Math.random() * 0.7; p.vy = -0.25 + Math.random() * 0.5;
+        p.size = 2.8 + Math.random() * 2;
+      } else if (type === "sparks") {
+        p.vx = -0.3 + Math.random() * 0.6; p.vy = -(1.2 + Math.random() * 2.2);
+        p.size = 3 + Math.random() * 2;
+      } else if (type === "bubbles") {
+        p.vx = -0.2 + Math.random() * 0.4; p.vy = -(0.4 + Math.random() * 0.9);
+        p.size = 4 + Math.random() * 4;
+      } else if (type === "confetti") {
+        p.vx = -0.5 + Math.random() * 1.0; p.vy = 1.0 + Math.random() * 1.5;
+        p.size = 3.4 + Math.random() * 2.8;
+      } else if (type === "dust") {
+        p.vx = -0.12 + Math.random() * 0.24; p.vy = -0.1 + Math.random() * 0.2;
+        p.size = 1.2 + Math.random() * 1.6;
+      } else if (type === "newyear") {
+        p.vx = -0.28 + Math.random() * 0.56; p.vy = 0.55 + Math.random() * 0.95;
+        p.size = 3.2 + Math.random() * 2.4;
+        p.spin = (Math.random() - 0.5) * 0.02;
+      } else {
+        p.vx = -0.12 + Math.random() * 0.24; p.vy = -0.12 + Math.random() * 0.24;
+        p.size = 2.2 + Math.random() * 2.4;
+      }
+      if (!PARTICLES_MIXED) p.size = type === "rain" ? 10 : (type === "dust" ? 2 : 4.5);
+      p.size *= sizeScale;
+      p.vx *= p.depth * speedScale;
+      p.vy *= p.depth * speedScale;
+      if (PARTICLES_DIR === "down") p.vy = Math.abs(p.vy);
+      else if (PARTICLES_DIR === "up") p.vy = -Math.abs(p.vy);
+      p.alpha = Math.min(1, p.alpha * alphaScale);
+      if (FALLING) p.life = 1e9;
+      else if (type === "bubbles") p.life = 5000 + Math.random() * 4000;
+      else if (type === "firefly") p.life = 3000 + Math.random() * 3000;
+      else if (type === "sparks") p.life = 1200 + Math.random() * 1800;
+      else p.life = 2500 + Math.random() * 3500;
+      p.kind = "ball";
+      if (type === "newyear") {
+        const r = Math.random();
+        p.kind = r < 0.3 ? "tree" : (r < 0.5 ? "star" : "ball");
+      }
+      p.sprite = spriteFor(p.color, p.variant, p.kind, p.blurred);
+    }
+
+    function build() {
+      particles = [];
+      for (let i = 0; i < count; i++) {
+        const p = {};
+        spawn(p, true);
+        particles.push(p);
+      }
+      // Дальние слои рисуем первыми — ближние перекрывают их.
+      particles.sort((a, b) => a.depth - b.depth);
+      activeCount = count;
+      fpsAvg = 0;
+      lastTune = performance.now();
+    }
 
     function resize() {
-      w = cv.clientWidth; h = cv.clientHeight;
-      cv.width = Math.floor(w * DPR); cv.height = Math.floor(h * DPR);
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-      const n = Math.min(60, Math.max(20, Math.round((w * h) / 30000)));
-      particles = Array.from({ length: n }, () => ({
-        x: Math.random() * w, y: Math.random() * h,
-        vx: (Math.random() - 0.5) * 0.8,
-        vy: (Math.random() - 0.5) * 0.8,
-        r: Math.random() * 3 + 1,
-        type: types[Math.floor(Math.random() * types.length)],
-        color: `hsl(${Math.random() * 60 + 180}, 70%, 60%)`,
-        life: Math.random() * 100 + 50,
-        age: 0
-      }));
+      const cw = cv.clientWidth;
+      const ch = cv.clientHeight;
+      if (cw < 2 || ch < 2) return;
+      w = cw;
+      h = ch;
+      cv.width = Math.floor(w * DPR);
+      cv.height = Math.floor(h * DPR);
+      build();
     }
 
-    function frame(now) {
-      if (!running) return;
-      const dt = Math.min(40, now - last); last = now;
+    const MAX_SPLASH = 90;
+    function addSplash(x) {
+      if (splashes.length >= MAX_SPLASH) return;
+      splashes.push({
+        x: x + (Math.random() - 0.5) * 4,
+        y: h - 1 - Math.random() * 4,
+        r: 1.2 + Math.random() * 2,
+        age: 0,
+        life: 200 + Math.random() * 260
+      });
+    }
+
+    function draw() {
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      for (const p of particles) {
-        p.age++;
-        p.x += p.vx * dt * 0.04;
-        p.y += p.vy * dt * 0.04;
-        if (p.age > p.life) {
-          p.x = Math.random() * w; p.y = Math.random() * h;
-          p.age = 0; p.life = Math.random() * 100 + 50;
+      for (let i = 0; i < activeCount; i++) {
+        const p = particles[i];
+        if (!p) continue;
+        if (p.x < -p.size * 3 || p.x > w + p.size * 3) continue;
+        let a = p.alpha * dim;
+        if (type === "stars" || type === "firefly" || type === "sparks" || type === "newyear") {
+          a *= 0.52 + 0.48 * Math.sin(p.age * 0.003 + p.phase);
         }
-        ctx.save();
-        ctx.globalAlpha = 1 - p.age / p.life;
-        ctx.fillStyle = p.color;
-        if (p.type === "dot") {
-          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-        } else if (p.type === "square") {
-          ctx.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
-        } else if (p.type === "leaf") {
+        if (type === "firefly" || type === "sparks") {
+          a *= Math.min(1, (p.life - p.age) / 500);
+        }
+        // Мягкое появление сверху и растворение у боковых краёв.
+        if (FALLING && p.y < 22) a *= Math.max(0, (p.y + 14) / 36);
+        const edge = Math.min(p.x + 24, w + 24 - p.x);
+        if (edge < 36) a *= Math.max(0, edge / 36);
+        // На светлом фоне мягкое свечение почти не видно — немного усиливаем.
+        if (LIGHT && (type === "stars" || type === "dust" || type === "snow" || type === "rain")) a *= 1.4;
+        if (a <= 0.008) continue;
+        ctx.globalAlpha = a > 1 ? 1 : a;
+        let fx = 1, fy = 1, rot = p.rot;
+        if (type === "rain") {
+          // Штрих ориентируем по фактическому вектору скорости (ветер учитывается).
+          const vx = p.vx + (wind + gustNow) * p.depth + p.dx;
+          const vy = p.vy + p.dy;
+          const sp = Math.sqrt(vx * vx + vy * vy) || 1;
+          rot = Math.atan2(-vx, Math.max(0.001, vy));
+          fy = 1 + Math.min(1.6, sp * 0.09);
+          // Мягкое размытие движения: полупрозрачный удлинённый след.
+          // На больших количествах второй проход слишком дорог — там
+          // плотность сама даёт ощущение смаза.
+          if (activeCount <= 600) {
+            const cos2 = Math.cos(rot), sin2 = Math.sin(rot);
+            const fy2 = fy * 1.9;
+            ctx.globalAlpha = (a > 1 ? 1 : a) * 0.3;
+            ctx.setTransform(DPR * cos2, DPR * sin2, -DPR * sin2 * fy2, DPR * cos2 * fy2, p.x * DPR, p.y * DPR);
+            ctx.drawImage(p.sprite, -p.size, -p.size, p.size * 2, p.size * 2);
+            ctx.globalAlpha = a > 1 ? 1 : a;
+          }
+        } else if (type === "leaves" || type === "sakura" || type === "confetti") {
+          fx = 0.25 + 0.75 * Math.abs(Math.cos(p.flip));
+        } else if (type === "bubbles") {
+          fx = fy = 1 + 0.035 * Math.sin(p.age * 0.004 + p.phase);
+        }
+        const cos = Math.cos(rot), sin = Math.sin(rot);
+        ctx.setTransform(DPR * cos * fx, DPR * sin * fx, -DPR * sin * fy, DPR * cos * fy, p.x * DPR, p.y * DPR);
+        ctx.drawImage(p.sprite, -p.size, -p.size, p.size * 2, p.size * 2);
+      }
+      // Крошечные брызги от дождя у нижней кромки.
+      if (splashes.length) {
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        ctx.strokeStyle = palette[0];
+        ctx.lineWidth = 0.9;
+        for (let i = 0; i < splashes.length; i++) {
+          const s = splashes[i];
+          const t = 1 - s.age / s.life;
+          if (t <= 0) continue;
+          ctx.globalAlpha = t * 0.38 * dim;
+          const rw = s.r + (1 - t) * 3.2;
           ctx.beginPath();
-          ctx.ellipse(p.x, p.y, p.r * 1.5, p.r, Math.sin(p.age * 0.1), 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillRect(p.x - p.r/2, p.y - p.r/2, p.r, p.r);
+          ctx.ellipse(s.x, s.y, rw, rw * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        ctx.restore();
+        ctx.globalAlpha = 1;
       }
-      raf = requestAnimationFrame(frame);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+
+    function step(now) {
+      if (!running) return;
+      const t0 = performance.now();
+      const rawDt = now - last;
+      let dt = rawDt;
+      if (!(dt > 0)) dt = 5.7;
+      dt = Math.min(dt, 40);
+      last = now;
+      const k = dt / 16.7;
+      // Реальная частота кадров: автооптимизация ниже опирается на неё, а не на 60.
+      if (rawDt > 0) {
+        hzSum += rawDt; hzN++;
+        if (hzN >= 40) { hz = 1000 / (hzSum / hzN); hzSum = 0; hzN = 0; }
+      }
+      dim += (dimTarget - dim) * Math.min(1, 0.09 * k);
+      if (!particles.length) {
+        resize();
+        if (!particles.length) { raf = requestAnimationFrame(step); return; }
+      }
+      const tSec = now * 0.001;
+      // Плавные порывы ветра: медленный шум поверх постоянного ветра.
+      gustNow = GUSTS ? vnoise(tSec * 0.22, 3.1) * (GUSTS / 100) * 0.9 : 0;
+      const dragK = Math.min(0.9, 0.055 * k);
+      for (let i = 0; i < activeCount; i++) {
+        const p = particles[i];
+        if (!p) continue;
+        p.age += dt;
+        p.rot += p.spin * k;
+        p.flip += p.flipSpeed * k;
+        let ax = 0, ay = 0;
+        if (TURB > 0) {
+          ax = curlX(p.x + p.y * 0.17, p.y, tSec) * TURB * 0.00042;
+          ay = curlY(p.x - p.y * 0.13, p.y, tSec) * TURB * 0.0003;
+        }
+        p.dx = p.dx * (1 - dragK) + ax * k;
+        p.dy = p.dy * (1 - dragK) + ay * k;
+        if (FALLING) {
+          p.dvy += GRAV * 0.00022 * k;
+          if (p.dvy > (type === "rain" ? 0.25 : 0.5)) p.dvy = type === "rain" ? 0.25 : 0.5;
+        }
+        let vx = p.vx + (wind + gustNow) * p.depth + p.dx;
+        let vy = p.vy + p.dy + p.dvy;
+        if (type === "snow") {
+          vx += Math.sin(p.age * 0.0011 * p.sway + p.phase) * 0.22 * p.depth;
+        } else if (type === "leaves" || type === "sakura") {
+          // Парение: поперечный снос и подъём/спуск в такт перевороту.
+          vx += Math.sin(p.flip * 0.9 + p.phase) * 0.42 * p.depth;
+          vy += Math.cos(p.flip * 1.25 + p.phase) * 0.26 * p.depth;
+          p.rot += Math.sin(p.age * 0.0018 + p.phase) * 0.01 * k;
+        } else if (type === "confetti") {
+          vx += Math.sin(p.age * 0.0016 * p.sway + p.phase) * 0.4 * p.depth;
+          vy += Math.sin(p.flip) * 0.14;
+        } else if (type === "firefly") {
+          vx += Math.sin(p.age * 0.0009 + p.phase) * 0.22;
+          vy += Math.cos(p.age * 0.0011 + p.phase * 1.3) * 0.16;
+        } else if (type === "bubbles") {
+          vx += Math.sin(p.age * 0.001 * p.sway + p.phase) * 0.18 * p.depth;
+        } else if (type === "sparks") {
+          vx += Math.sin(p.age * 0.0022 + p.phase) * 0.3;
+        } else if (type === "newyear") {
+          vx += Math.sin(p.age * 0.0011 * p.sway + p.phase) * 0.35 * p.depth;
+          p.rot += Math.sin(p.age * 0.0015 + p.phase) * 0.006 * k;
+        } else if (type === "rain") {
+          vx = p.vx + (wind + gustNow) * p.depth * 1.6 + p.dx;
+        }
+        p.x += vx * k;
+        p.y += vy * k;
+        if (type === "rain" && p.y >= h - 2) {
+          if (Math.random() < 0.3) addSplash(p.x);
+          spawn(p, false);
+          continue;
+        }
+        if (p.x < -30) p.x = w + 30;
+        else if (p.x > w + 30) p.x = -30;
+        if (p.y < -60 || p.y > h + 40 || p.age > p.life) spawn(p, false);
+      }
+      if (splashes.length) {
+        let j = 0;
+        for (let i = 0; i < splashes.length; i++) {
+          const s = splashes[i];
+          s.age += dt;
+          if (s.age < s.life) splashes[j++] = s;
+        }
+        splashes.length = j;
+      }
+      // Автоснижение количества — только по явному переключателю.
+      if (PARTICLES_AUTOOPT && rawDt > 0) {
+        const fps = 1000 / rawDt;
+        fpsAvg = fpsAvg ? fpsAvg * 0.9 + fps * 0.1 : fps;
+        const lowHz = Math.min(50, hz * 0.55);
+        if (now - lastTune > 1000) {
+          lastTune = now;
+          if (fpsAvg < lowHz && activeCount > 30) {
+            activeCount = Math.max(30, Math.floor(activeCount * 0.85));
+          } else if (fpsAvg > hz * 0.9 && activeCount < count) {
+            const want = Math.min(count, activeCount + Math.max(5, Math.floor(count * 0.05)));
+            for (let i = activeCount; i < want; i++) {
+              if (!particles[i]) particles[i] = {};
+              spawn(particles[i], true);
+            }
+            activeCount = want;
+          }
+        }
+      } else if (rawDt > 0) {
+        const fps = 1000 / rawDt;
+        fpsAvg = fpsAvg ? fpsAvg * 0.9 + fps * 0.1 : fps;
+      }
+      draw();
+      const cost = performance.now() - t0;
+      lastFrameMs = lastFrameMs ? lastFrameMs * 0.9 + cost * 0.1 : cost;
+      raf = requestAnimationFrame(step);
     }
 
     function start() {
       if (running) return;
-      running = true; last = performance.now();
-      raf = requestAnimationFrame(frame);
+      running = true;
+      last = performance.now();
+      raf = requestAnimationFrame(step);
     }
+
     function stop() {
-      running = false; cancelAnimationFrame(raf);
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
     }
 
-    resize();
-    addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", () => { document.hidden ? stop() : start(); });
-    start();
-  })();
+    function sync() {
+      const on = !!PARTICLES && !document.body.classList.contains("noanim")
+        && !(mq && mq.matches) && !pausedBySettings;
+      document.body.classList.toggle("particles-on", on);
+      if (on) {
+        if (cv.clientWidth !== w || cv.clientHeight !== h) resize();
+        start();
+      } else {
+        stop();
+      }
+    }
 
-  const ipc = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
+    addEventListener("resize", resize, { passive: true });
+    document.addEventListener("visibilitychange", sync);
+    // Пауза только по настройке: окно может терять фокус, частицы продолжают идти.
+    window.__orvynPauseParticles = function (on) {
+      pausedBySettings = !!on;
+      sync();
+    };
+    // Мягкое приглушение без остановки: ввод в строке поиска / полноэкранное видео.
+    window.__orvynParticlesDim = function (on) {
+      videoDim = !!on;
+      updateDimTarget();
+    };
+    window.__orvynParticlesStats = function () {
+      return {
+        type: type, running: running, count: count, active: activeCount,
+        fps: Math.round(fpsAvg * 10) / 10,
+        frameMs: Math.round(lastFrameMs * 100) / 100,
+        hz: Math.round(hz * 10) / 10,
+        dpr: DPR, layers: LAYERS, dim: Math.round(dim * 100) / 100,
+        blends: particles.length, w: w, h: h
+      };
+    };
+    // Тестовый/служебный хук количества: досоздаёт пул без перезагрузки страницы.
+    window.__orvynParticlesCount = function (n) {
+      n = Math.max(10, Math.min(MAX, Number(n) | 0));
+      count = n;
+      while (particles.length < count) {
+        const p = {};
+        spawn(p, true);
+        particles.push(p);
+      }
+      particles.sort((a, b) => a.depth - b.depth);
+      activeCount = count;
+      return count;
+    };
+    const sq = document.getElementById("q");
+    if (sq) {
+      // Приглушаем только когда в строке реально есть введённый текст,
+      // а не при автодобавленном фокусе пустого поиска.
+      const syncTyping = function () {
+        focusDim = !!sq.value;
+        updateDimTarget();
+      };
+      sq.addEventListener("input", syncTyping);
+      sq.addEventListener("focus", syncTyping);
+      sq.addEventListener("blur", function () {
+        focusDim = false;
+        updateDimTarget();
+      });
+    }
+    if (mq) {
+      if (mq.addEventListener) mq.addEventListener("change", sync);
+      else if (mq.addListener) mq.addListener(sync);
+    }
+    // canvas измеряем только в sync(): до этого clientHeight равен 0.
+    requestAnimationFrame(function () { sync(); });
+  })();  const ipc = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
   const q = document.getElementById("q");
   const sf = document.getElementById("sf");
+
+  // Готовность к показу: ждём реальный первый кадр (FCP + двойной rAF).
+  // Rust показывает WebView2 только после этого сообщения, поэтому пустой
+  // документ (#121212) не успевает мелькнуть при открытии вкладки.
+  (function () {
+    let sent = false;
+    let frames = 0;
+    function send() {
+      if (sent) return;
+      sent = true;
+      ipc({ rb: "ready" });
+    }
+    function wait() {
+      if (sent) return;
+      let fcp = false;
+      try { fcp = performance.getEntriesByName("first-contentful-paint").length > 0; }
+      catch (e) { fcp = true; }
+      frames++;
+      if (fcp || frames > 180) {
+        requestAnimationFrame(function () { requestAnimationFrame(send); });
+      } else {
+        requestAnimationFrame(wait);
+      }
+    }
+    if (document.readyState === "complete") requestAnimationFrame(wait);
+    else addEventListener("load", function () { requestAnimationFrame(wait); }, { once: true });
+  })();
 
   function escHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -615,52 +1842,244 @@
       return (String(s.title || "?").charAt(0) || "?").toUpperCase();
     }
   }
+  function tileHue(s) {
+    const host = (() => {
+      try { return new URL(s.url, location.href).hostname.replace(/^www\./, ""); }
+      catch (e) { return String(s.title || "orvyn"); }
+    })();
+    let h = 2166136261;
+    for (let i = 0; i < host.length; i++) { h ^= host.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return Math.abs(h) % 360;
+  }
+  function tileIcon(s, i) {
+    const grad = GRADS[i % GRADS.length];
+    const chrome = document.body.classList.contains("style-chrome");
+    const light = document.body.classList.contains("light");
+    // В стиле Chrome не заливаем кружки кислотным брендовым цветом: только
+    // очень спокойный тон, поверх которого нормально читается favicon.
+    const tint = chrome
+      ? ' style="--tint:hsl(' + tileHue(s) + ',' + (light ? '32%, 91%' : '24%, 25%') + ')"'
+      : "";
+    if (s.url === "#music") return '<span class="logo ' + grad + '"' + tint + '>♪</span>';
+    let img = "";
+    try {
+      const u = new URL(s.url, location.href);
+      if (u.protocol === "http:" || u.protocol === "https:") {
+        // Сайт отдаёт свой favicon; WebView2 кэширует его между перезагрузками.
+        img = '<img class="fav" src="' + escHtml(u.origin + "/favicon.ico") + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">';
+      }
+    } catch (e) {}
+    return '<span class="logo ' + grad + '"' + tint + '>' + img + '<span class="ltr">' + escHtml(tileLetter(s)) + '</span></span>';
+  }
   function renderTiles() {
     const box = document.getElementById("tiles");
     if (!box) return;
-    if (!SHORTCUTS.length) {
+    const chrome = document.body.classList.contains("style-chrome");
+    const MAX = 10;
+    const items = SHORTCUTS.slice(0, MAX);
+    if (!items.length && !chrome) {
       box.innerHTML = '<div class="empty">Нет ярлыков — нажми «Изменить ярлыки».</div>';
       return;
     }
-    box.innerHTML = SHORTCUTS.map((s, i) =>
-      '<a class="tile' + (s.url === "#music" ? " music" : "") + '" href="' + escHtml(s.url) + '" data-i="' + i + '">' +
-        '<span class="logo ' + GRADS[i % GRADS.length] + '">' + escHtml(tileLetter(s)) + '</span>' +
-        escHtml(s.title || s.url) + '</a>'
+    const dots = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
+    let h = items.map((s, i) =>
+      '<div class="tile' + (s.url === "#music" ? " music" : "") + '" data-i="' + i + '" draggable="' + (chrome ? "true" : "false") + '">' +
+        '<a class="tile-link" href="' + escHtml(s.url) + '" data-i="' + i + '">' +
+          tileIcon(s, i) + '<span class="ttl">' + escHtml(s.title || s.url) + '</span></a>' +
+        '<button class="tile-menu" type="button" data-menu="' + i + '" title="Действия" aria-label="Действия">' + dots + '</button>' +
+      '</div>'
     ).join("");
+    if (chrome) {
+      h += '<div class="tile add" id="tileAdd">' +
+        '<button class="tile-link" type="button" id="tileAddBtn" title="Добавить ярлык">' +
+          '<span class="logo"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>' +
+          '<span class="ttl">Новый ярлык</span></button></div>';
+    }
+    box.innerHTML = h;
   }
+
+  /* Меню плитки: один узел на странице, закрывается по клику вне и Escape. */
+  let tmenu = null;
+  function closeTileMenu() {
+    if (tmenu) { tmenu.remove(); tmenu = null; }
+    document.querySelectorAll(".tile.menu-open").forEach((t) => t.classList.remove("menu-open"));
+  }
+  function openTileMenu(btn, i) {
+    closeTileMenu();
+    const s = SHORTCUTS[i];
+    if (!s) return;
+    tmenu = document.createElement("div");
+    tmenu.className = "tmenu";
+    tmenu.setAttribute("role", "menu");
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Изменить ярлык";
+    edit.onclick = () => { closeTileMenu(); openShortcutDialog(i); };
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Удалить";
+    del.onclick = () => {
+      closeTileMenu();
+      const items = SHORTCUTS.slice();
+      items.splice(i, 1);
+      saveShortcuts(items);
+    };
+    tmenu.append(edit, del);
+    document.body.appendChild(tmenu);
+    const b = btn.getBoundingClientRect();
+    const mw = tmenu.offsetWidth, mh = tmenu.offsetHeight;
+    let left = b.right + 14 - mw;
+    let top = b.top - 2;
+    if (top + mh > innerHeight - 8) top = Math.max(8, b.bottom + 4 - mh);
+    left = Math.max(8, Math.min(innerWidth - mw - 8, left));
+    tmenu.style.left = Math.round(left) + "px";
+    tmenu.style.top = Math.round(top) + "px";
+    btn.closest(".tile").classList.add("menu-open");
+  }
+
+  /* Диалог «Добавить/Изменить ярлык» — как в Chrome: имя, URL, Отмена/Готово. */
+  let sdlg = null;
+  function openShortcutDialog(i) {
+    closeTileMenu();
+    const editing = typeof i === "number" && i >= 0;
+    const s = editing ? SHORTCUTS[i] : { title: "", url: "" };
+    if (sdlg) sdlg.remove();
+    sdlg = document.createElement("div");
+    sdlg.className = "sdlg";
+    sdlg.innerHTML =
+      '<div class="sdcard" role="dialog" aria-modal="true">' +
+        '<h3>' + (editing ? "Изменить ярлык" : "Добавить ярлык") + '</h3>' +
+        '<label for="sdName">Название</label><input id="sdName" maxlength="80" spellcheck="false" value="' + escHtml(s.title || "") + '">' +
+        '<label for="sdUrl">URL</label><input id="sdUrl" maxlength="2000" spellcheck="false" value="' + escHtml(s.url || "") + '">' +
+        '<div class="sdact"><button class="cancel" type="button">Отмена</button><button class="ok" type="button">Готово</button></div>' +
+      '</div>';
+    document.body.appendChild(sdlg);
+    const nameEl = sdlg.querySelector("#sdName");
+    const urlEl = sdlg.querySelector("#sdUrl");
+    const close = () => { if (sdlg) { sdlg.remove(); sdlg = null; } };
+    sdlg.querySelector(".cancel").onclick = close;
+    sdlg.addEventListener("mousedown", (e) => { if (e.target === sdlg) close(); });
+    sdlg.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    sdlg.querySelector(".ok").onclick = () => {
+      let url = urlEl.value.trim();
+      if (!url) { urlEl.focus(); return; }
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url) && url[0] !== "#") url = "https://" + url;
+      const items = SHORTCUTS.slice();
+      const item = { title: nameEl.value.trim() || url.replace(/^https?:\/\//, "").replace(/\/$/, ""), url };
+      if (editing) items[i] = item;
+      else {
+        if (items.length >= 10) items.splice(9, 1);
+        items.push(item);
+      }
+      close();
+      saveShortcuts(items);
+    };
+    setTimeout(() => (editing ? nameEl : nameEl).focus(), 0);
+  }
+
+  function saveShortcuts(items) {
+    SHORTCUTS = items.slice(0, 10);
+    renderTiles();
+    ipc({ rb: "shortcuts", items: SHORTCUTS });
+  }
+
+  renderTiles();
 
   const tilesBox = document.getElementById("tiles");
   if (tilesBox) {
     tilesBox.addEventListener("click", (e) => {
+      const menuBtn = e.target.closest(".tile-menu");
+      if (menuBtn) {
+        e.preventDefault();
+        const i = Number(menuBtn.getAttribute("data-menu"));
+        if (tmenu && menuBtn.closest(".tile").classList.contains("menu-open")) closeTileMenu();
+        else openTileMenu(menuBtn, i);
+        return;
+      }
+      if (e.target.closest("#tileAddBtn")) { e.preventDefault(); openShortcutDialog(-1); return; }
       const a = e.target.closest(".tile");
-      if (!a) return;
+      if (!a || a.classList.contains("add")) return;
       const s = SHORTCUTS[Number(a.dataset.i)];
       if (s && s.url === "#music") {
         e.preventDefault();
         ipc({ rb: "panel", name: "music" });
       }
     });
+    tilesBox.addEventListener("dragstart", (e) => {
+      const t = e.target.closest(".tile");
+      if (!t || t.classList.contains("add")) { e.preventDefault(); return; }
+      e.dataTransfer.setData("text/plain", t.dataset.i);
+      e.dataTransfer.effectAllowed = "move";
+      t.classList.add("dragging");
+    });
+    tilesBox.addEventListener("dragend", (e) => {
+      document.querySelectorAll(".tile.dragging, .tile.drop-target").forEach((x) => x.classList.remove("dragging", "drop-target"));
+    });
+    tilesBox.addEventListener("dragover", (e) => {
+      const t = e.target.closest(".tile");
+      if (!t || t.classList.contains("add")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      document.querySelectorAll(".tile.drop-target").forEach((x) => { if (x !== t) x.classList.remove("drop-target"); });
+      t.classList.add("drop-target");
+    });
+    tilesBox.addEventListener("drop", (e) => {
+      const t = e.target.closest(".tile");
+      if (!t || t.classList.contains("add")) return;
+      e.preventDefault();
+      const from = Number(e.dataTransfer.getData("text/plain"));
+      const to = Number(t.dataset.i);
+      t.classList.remove("drop-target");
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return;
+      const items = SHORTCUTS.slice();
+      const [moved] = items.splice(from, 1);
+      items.splice(to, 0, moved);
+      saveShortcuts(items);
+    });
+    document.addEventListener("mousedown", (e) => { if (tmenu && !e.target.closest(".tmenu") && !e.target.closest(".tile-menu")) closeTileMenu(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTileMenu(); });
+    addEventListener("resize", closeTileMenu, { passive: true });
+    addEventListener("scroll", closeTileMenu, { passive: true });
   }
 
   const editor = document.getElementById("tileEditor");
   const rowsBox = document.getElementById("teRows");
+  let dragRow = null;
   function teAddRow(item) {
     if (!rowsBox || rowsBox.children.length >= 12) return;
     const row = document.createElement("div");
     row.className = "terow";
-    row.innerHTML = '<span class="teicon">?</span>' +
+    row.innerHTML = '<span class="tehandle" title="Перетащить" draggable="true">⠿</span>' +
+      '<span class="teicon">?</span>' +
       '<input class="tename" placeholder="Название" value="' + escHtml(item.title || "") + '">' +
       '<input class="teurl" placeholder="https://example.com" value="' + escHtml(item.url || "") + '">' +
       '<button class="tdel" type="button" title="Удалить">✕</button>';
     const name = row.querySelector(".tename");
     const url = row.querySelector(".teurl");
     const icon = row.querySelector(".teicon");
+    const handle = row.querySelector(".tehandle");
     const upd = () => {
       const src = String(name.value || url.value || "?").trim();
       icon.textContent = src.charAt(0).toUpperCase() || "?";
     };
     name.addEventListener("input", upd);
     url.addEventListener("input", upd);
+    handle.addEventListener("dragstart", (e) => {
+      dragRow = row;
+      row.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", ""); } catch (err) {}
+    });
+    handle.addEventListener("dragend", () => {
+      row.classList.remove("dragging");
+      dragRow = null;
+    });
+    row.addEventListener("dragover", (e) => {
+      if (!dragRow || dragRow === row) return;
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      rowsBox.insertBefore(dragRow, e.clientY < r.top + r.height / 2 ? row : row.nextSibling);
+    });
     row.querySelector(".tdel").onclick = () => {
       if (rowsBox.children.length <= 1) {
         name.value = "";
@@ -714,16 +2133,12 @@
         alert("Добавь хотя бы один ярлык.");
         return;
       }
-      items.length = Math.min(items.length, 12);
-      SHORTCUTS = items;
-      renderTiles();
-      ipc({ rb: "shortcuts", items });
+      items.length = Math.min(items.length, 10);
+      saveShortcuts(items);
       closeEditor();
     };
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEditor(); });
-
-  renderTiles();
 
   function looksLikeUrl(v) {
     if (/^(https?|file):\/\//i.test(v)) return true;
@@ -757,6 +2172,752 @@
 
   const cust = document.getElementById("cust");
   if (cust) cust.addEventListener("click", () => ipc({ rb: "panel", name: "settings" }));
+
+  // ---------------------------------------------------------------------
+  // Зимний набор новой вкладки (D): снег на кромках поиска/плиток, строка
+  // отсчёта, иней по углам, салют 31 декабря. Всё выключено вне сезона,
+  // кроме ручного winterOn (Rust присылает готовый WINTER_ACTIVE).
+  // Снег — heightmap и таймер 1.8 с, перерисовка только при изменении.
+  // ---------------------------------------------------------------------
+  (function () {
+    const snowCv = document.getElementById("ntpSnow");
+    const fwCv = document.getElementById("fw");
+    const fwOff = document.getElementById("fwOff");
+    const body = document.body;
+    const DPR = () => Math.min(window.devicePixelRatio || 1, 2);
+    const STEP = 3;
+    let surfaces = [];
+    let snowTimer = 0;
+    let pausedBySettings = false;
+    let dirty = false;
+    let scrollRaf = 0;
+
+    body.classList.toggle("frost-on", !!(WINTER_ACTIVE && FROST_ON));
+    body.classList.toggle("nycd-on", !!(WINTER_ACTIVE && COUNTDOWN_ON));
+    body.classList.toggle("ntp-settle", !!(WINTER_ACTIVE && NTP_SETTLE));
+    body.classList.toggle("search-ring", !!NTP_SEARCH_RING);
+
+    function snowPaused() {
+      return !WINTER_ACTIVE || !NTP_SETTLE || document.hidden || pausedBySettings;
+    }
+
+    // Кромка элемента: высоты по 3 px + сохранённый элемент для пересчёта
+    // позиции при прокрутке/ресайзе без потери накопленного снега.
+    function addSurface(el, maxH) {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 30 || r.height < 10) return;
+      const n = Math.max(2, Math.ceil(r.width / STEP));
+      const s = {
+        el, maxH, n, hm: new Float32Array(n),
+        x0: Math.round(r.left), y: Math.round(r.top)
+      };
+      // Сплошной низкий профиль: снег лежит тонкой шапкой по всей кромке,
+      // без случайных «крошек» и разрывов. Края плавно тают при отрисовке.
+      for (let i = 0; i < n; i++) {
+        const w = 0.62 + 0.24 * Math.sin(i * 0.55) + 0.11 * Math.sin(i * 1.9 + 0.8);
+        s.hm[i] = Math.max(0, Math.min(maxH, maxH * w));
+      }
+      surfaces.push(s);
+    }
+
+    function collect() {
+      // Канва больше не рисует «шапки» над прозрачными плитками: они висели
+      // в воздухе. Зимний акцент даёт мягкий блик на самих кружках (CSS).
+      surfaces = [];
+      dirty = true;
+    }
+
+    function positions() {
+      for (const s of surfaces) {
+        const r = s.el.getBoundingClientRect();
+        s.x0 = Math.round(r.left);
+        s.y = Math.round(r.top);
+      }
+    }
+
+    function resize() {
+      if (!snowCv) return;
+      const w = Math.max(1, Math.round(innerWidth * DPR()));
+      const h = Math.max(1, Math.round(innerHeight * DPR()));
+      if (snowCv.width !== w || snowCv.height !== h) {
+        snowCv.width = w;
+        snowCv.height = h;
+        dirty = true;
+      }
+    }
+
+    function draw() {
+      if (!snowCv) return;
+      const ctx = snowCv.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, snowCv.width, snowCv.height);
+      const k = DPR();
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      const light = body.classList.contains("light");
+      ctx.fillStyle = light ? "rgba(250,253,255,.92)" : "rgba(233,243,253,.62)";
+      ctx.lineWidth = 0.7;
+      // Та же спокойная шапка, что и у хрома: мягкий градиент вниз, без
+      // тёмной подложки и без «бусинок» из отдельных сугробов.
+      for (const s of surfaces) {
+        const grad = ctx.createLinearGradient(0, s.y - Math.max(1, s.maxH), 0, s.y + 0.3);
+        grad.addColorStop(0, light ? "rgba(255,255,255,.9)" : "rgba(226,240,255,.58)");
+        grad.addColorStop(.6, light ? "rgba(255,255,255,.42)" : "rgba(226,240,255,.22)");
+        grad.addColorStop(1, light ? "rgba(255,255,255,0)" : "rgba(226,240,255,0)");
+        ctx.fillStyle = grad;
+        let i = 0;
+        while (i < s.n) {
+          while (i < s.n && s.hm[i] <= 0.15) i++;
+          const runStart = i;
+          while (i < s.n && s.hm[i] > 0.15) i++;
+          const runEnd = i;
+          if (runEnd - runStart < 2) continue;
+          // Один сугроб на участок: без «бусинок» из отдельных шапок.
+          const xa = s.x0 + runStart * STEP;
+          const xb = s.x0 + runEnd * STEP;
+          let px = xa, py = s.y;
+          ctx.beginPath();
+          ctx.moveTo(xa, s.y + 0.6);
+          for (let j = runStart; j < runEnd; j++) {
+            const wx = s.x0 + j * STEP;
+            const t = (j - runStart) / Math.max(1, runEnd - runStart - 1);
+            const win = Math.min(1, Math.sin(t * Math.PI) * 1.45);
+            const wob = 0.82 + 0.18 * Math.sin(wx * 0.21)
+              + 0.1 * Math.sin(wx * 0.57 + 1.7);
+            const h = Math.max(0.1, s.hm[j] * win * wob);
+            const nx = wx, ny = s.y - h;
+            if (j === runStart) ctx.lineTo(nx, ny);
+            else ctx.quadraticCurveTo(px, py, (px + nx) / 2, (py + ny) / 2);
+            px = nx;
+            py = ny;
+          }
+          ctx.lineTo(px, py);
+          ctx.lineTo(xb, s.y + 0.6);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    function tick() {
+      if (snowPaused()) return;
+      resize();
+      positions();
+      const melt = 0.006 + (Number(window.__orvynNtpMelt) || 20) * 0.0004;
+      for (const s of surfaces) {
+        for (let i = 0; i < s.n; i++) {
+          if (s.hm[i] > 0) s.hm[i] = Math.max(0, s.hm[i] - melt * (0.7 + (i % 4) * 0.1));
+        }
+        // Лёгкая физика как в хроме: пики сползают к соседям, новые пятна
+        // чаще липнут к уже лежащему снегу. Кромка получается живой.
+        const cap = s.maxH * 0.78;
+        for (let i = 1; i < s.n - 1; i++) {
+          if (s.hm[i] > cap) {
+            const ex = (s.hm[i] - cap) * 0.2;
+            s.hm[i] -= ex;
+            s.hm[i + 1] = Math.min(s.maxH, s.hm[i + 1] + ex * 0.65);
+            s.hm[i - 1] = Math.min(s.maxH, s.hm[i - 1] + ex * 0.35);
+          }
+        }
+        const spots = 1 + ((Math.random() * 2) | 0);
+        for (let k = 0; k < spots; k++) {
+          let c;
+          if (Math.random() < 0.6) {
+            const seed = (Math.random() * s.n) | 0;
+            c = Math.max(0, Math.min(s.n - 1, seed + (((Math.random() * 5) | 0) - 2)));
+          } else {
+            c = (Math.random() * s.n) | 0;
+          }
+          const span = 3 + ((Math.random() * 7) | 0);
+          const add = 0.05 + Math.random() * 0.14;
+          for (let i = c; i < Math.min(s.n, c + span); i++) {
+            const fade = 1 - Math.abs((i - c) / span - 0.5) * 0.8;
+            s.hm[i] = Math.min(s.maxH, s.hm[i] + add * fade);
+          }
+        }
+      }
+      dirty = true;
+      if (dirty) { draw(); dirty = false; }
+    }
+
+    function syncSnow() {
+      if (!snowCv) return;
+      const on = !snowPaused();
+      // Класс оставляем включённым и на паузе: снег замирает на месте,
+      // а не пропадает рывком при видео-фуллскрине/батарее.
+      body.classList.toggle("ntp-settle", !!(WINTER_ACTIVE && NTP_SETTLE));
+    body.classList.toggle("search-ring", !!NTP_SEARCH_RING);
+      if (!on) {
+        if (snowTimer) { clearInterval(snowTimer); snowTimer = 0; }
+        return;
+      }
+      resize();
+      if (!surfaces.length) collect();
+      if (!snowTimer) snowTimer = setInterval(tick, 1800);
+      dirty = true;
+      tick();
+    }
+
+    addEventListener("resize", function () {
+      if (snowPaused()) return;
+      surfaces = [];
+      syncSnow();
+      dirty = true;
+      draw();
+    }, { passive: true });
+    addEventListener("load", syncSnow, { once: true });
+    addEventListener("scroll", function () {
+      if (snowPaused() || scrollRaf) return;
+      scrollRaf = requestAnimationFrame(function () {
+        scrollRaf = 0;
+        positions();
+        dirty = true;
+        draw();
+      });
+    }, { passive: true });
+    document.addEventListener("visibilitychange", syncSnow);
+    const tilesEl = document.getElementById("tiles");
+    if (tilesEl && window.MutationObserver) {
+      new MutationObserver(function () { surfaces = []; syncSnow(); }).observe(tilesEl, { childList: true });
+    }
+    // Пауза приходит из Rust тем же хуком, что и у частиц: окно свёрнуто,
+    // батарея, настройки. Снег должен замереть вместе с ними.
+    const prevPause = window.__orvynPauseParticles;
+    window.__orvynPauseParticles = function (on) {
+      if (typeof prevPause === "function") prevPause(on);
+      pausedBySettings = !!on;
+      syncSnow();
+    };
+    window.__orvynNtpSnowStats = function () {
+      let sum = 0, max = 0;
+      for (const s of surfaces) {
+        for (let i = 0; i < s.n; i++) { sum += s.hm[i]; if (s.hm[i] > max) max = s.hm[i]; }
+      }
+      return { active: !snowPaused(), surfaces: surfaces.length, sum: Math.round(sum * 10) / 10, max: Math.round(max * 10) / 10 };
+    };
+    window.__orvynNtpSnowClear = function () {
+      for (const s of surfaces) s.hm.fill(0);
+      dirty = true;
+      draw();
+    };
+    // Тестовая подмена параметра таяния без перезагрузки страницы.
+    window.__orvynNtpMelt = null;
+    requestAnimationFrame(syncSnow);
+
+    // ---- ёлка в углу: слоистые ветви, снег, звезда, игрушки, подарки ----
+    (function buildTree() {
+      const host = document.getElementById("nytree");
+      if (!host) return;
+      const active = !!(WINTER_ACTIVE && TREE_ON);
+      document.body.classList.toggle("nytree-on", active);
+      document.body.classList.toggle("nytree-left", TREE_POS === "left");
+      if (!active) return;
+      const light = document.body.classList.contains("light");
+      const scale = Math.max(0.6, Math.min(1.6, (Number(TREE_SIZE) || 100) / 100));
+      host.style.setProperty("--tree-scale", scale.toFixed(2));
+      const wind = Math.max(0, Math.min(100, Number(TREE_WIND) || 0));
+      const baseToy = 0.8 + (wind / 100) * 4.5;
+      host.style.setProperty("--tree-amp", (0.12 + (wind / 100) * 1.15).toFixed(2) + "deg");
+      host.style.setProperty("--toy-amp", baseToy.toFixed(2) + "deg");
+
+      const g1 = light ? "#2a7448" : "#0b3520";
+      const g2 = light ? "#57b875" : "#1f7a43";
+      const g3 = light ? "#86d6a1" : "#2f9a58";
+      const dark = light ? "#245f3b" : "#062415";
+      const pale = light ? "#ffffff" : "#f2f8ff";
+      const pal = TREE_COLORS === "cold"
+        ? ["#bfe6ff", "#e2f6ff", "#9fd8ff", "#d8f3ff"]
+        : TREE_COLORS === "warm"
+          ? ["#ffd166", "#ffb347", "#ff8a5c", "#ffe9b0"]
+          : ["#ff6b6b", "#ffd166", "#5be3a5", "#7cc4ff", "#f39cff"];
+
+      const cx = 120;
+      const tiers = [
+        { top: 198, half: 98, h: 136, steps: 4 },
+        { top: 152, half: 84, h: 116, steps: 4 },
+        { top: 110, half: 68, h: 96, steps: 3 },
+        { top: 70, half: 50, h: 78, steps: 3 },
+        { top: 34, half: 33, h: 60, steps: 3 }
+      ];
+
+      // Ярус ёлки: не ровный треугольник, а хвоя с ветками-зубцами.
+      function tierPath(top, half, height, steps) {
+        let d = "M" + cx + " " + top.toFixed(1);
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const y = top + height * t;
+          const x = cx + half * (0.24 + 0.76 * t);
+          const nx = cx + half * (0.12 + 0.60 * t);
+          const ny = y - height * 0.09;
+          d += " L" + nx.toFixed(1) + " " + ny.toFixed(1) + " L" + x.toFixed(1) + " " + y.toFixed(1);
+        }
+        d += " Q" + (cx + half * 0.5).toFixed(1) + " " + (top + height * 0.9).toFixed(1) +
+             " " + cx + " " + (top + height * 0.99).toFixed(1);
+        d += " Q" + (cx - half * 0.5).toFixed(1) + " " + (top + height * 0.9).toFixed(1) +
+             " " + (cx - half).toFixed(1) + " " + (top + height).toFixed(1);
+        for (let i = steps; i >= 1; i--) {
+          const t = i / steps;
+          const y = top + height * t;
+          const x = cx - half * (0.24 + 0.76 * t);
+          const nx = cx - half * (0.12 + 0.60 * t);
+          const ny = y - height * 0.09;
+          if (i !== steps) d += " L" + x.toFixed(1) + " " + y.toFixed(1);
+          d += " L" + nx.toFixed(1) + " " + ny.toFixed(1);
+        }
+        return d + " Z";
+      }
+
+      function tierSnow(top, half, height, steps, side) {
+        let d = "M" + cx + " " + (top - 0.7).toFixed(1);
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const y = top + height * t;
+          const x = cx + side * half * (0.24 + 0.76 * t);
+          const nx = cx + side * half * (0.12 + 0.60 * t);
+          const ny = y - height * 0.09;
+          d += " L" + nx.toFixed(1) + " " + (ny - 0.8).toFixed(1) +
+               " L" + x.toFixed(1) + " " + (y - 1).toFixed(1);
+        }
+        return d;
+      }
+
+      let svg = '<svg viewBox="0 0 240 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<defs>' +
+        '<linearGradient id="tg" x1="0" y1="0" x2="0.18" y2="1">' +
+        '<stop offset="0" stop-color="' + g3 + '"/><stop offset=".55" stop-color="' + g2 + '"/>' +
+        '<stop offset="1" stop-color="' + g1 + '"/></linearGradient>' +
+        '<linearGradient id="tgdark" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + g1 + '"/><stop offset="1" stop-color="' + dark + '"/></linearGradient>' +
+        '<linearGradient id="trunk" x1="0" y1="0" x2="1" y2="0">' +
+        '<stop offset="0" stop-color="#3d2414"/><stop offset=".45" stop-color="#7a4a27"/>' +
+        '<stop offset="1" stop-color="#4a2c18"/></linearGradient>' +
+        '<radialGradient id="starglow"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/>' +
+        '<stop offset=".45" stop-color="#ffd166" stop-opacity=".28"/>' +
+        '<stop offset="1" stop-color="#ffd166" stop-opacity="0"/></radialGradient>' +
+        '<filter id="tstar" x="-60%" y="-60%" width="220%" height="220%">' +
+        '<feGaussianBlur stdDeviation="3" result="b"/><feMerge>' +
+        '<feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+        '</defs>' +
+        '<ellipse cx="120" cy="344" rx="88" ry="9" fill="' + (light ? "#78939f" : "#000000") + '" opacity=".16"/>' +
+        '<g class="tree-sway">' +
+        // Ствол с корой и корнями.
+        '<path d="M111 286 L129 286 L132 334 Q120 340 108 334 Z" fill="url(#trunk)"/>' +
+        '<path d="M115 292 L115 330M120 290 L120 334M125 292 L125 330" stroke="#2c1a0d" stroke-width=".8" opacity=".45"/>' +
+        '<path d="M108 334 Q100 338 92 342M132 334 Q140 338 148 342" fill="none" stroke="#5b3a21" stroke-width="3" stroke-linecap="round"/>';
+
+      // Задний слой: тёмная хвоя на пару пикселей ниже — даёт глубину.
+      for (const t of tiers) {
+        svg += '<path d="' + tierPath(t.top + 4, t.half + 3, t.h + 4, t.steps) +
+          '" fill="' + dark + '" opacity=".55" transform="translate(2 3)"/>';
+      }
+      // Основные ярусы снизу вверх.
+      for (const t of tiers) {
+        svg += '<path d="' + tierPath(t.top, t.half, t.h, t.steps) + '" fill="url(#tg)"/>';
+      }
+      // Тонкие веточные линии внутри ярусов — фактура хвои.
+      svg += '<g fill="none" stroke="' + dark + '" stroke-linecap="round" opacity=".18">';
+      for (const t of tiers) {
+        for (let k = 1; k <= 4; k++) {
+          const f = k / 5;
+          const y = t.top + t.h * (0.28 + f * 0.55);
+          const w = t.half * (0.26 + f * 0.6);
+          svg += '<path d="M' + cx + ' ' + (t.top + t.h * 0.18).toFixed(1) + ' Q' +
+            (cx - w * 0.45).toFixed(1) + ' ' + (y - 6).toFixed(1) + ' ' +
+            (cx - w).toFixed(1) + ' ' + y.toFixed(1) + '"/>';
+          svg += '<path d="M' + cx + ' ' + (t.top + t.h * 0.18).toFixed(1) + ' Q' +
+            (cx + w * 0.45).toFixed(1) + ' ' + (y - 6).toFixed(1) + ' ' +
+            (cx + w).toFixed(1) + ' ' + y.toFixed(1) + '"/>';
+        }
+      }
+      svg += '</g>';
+
+      if (TREE_SNOW) {
+        // Снег лежит на верхних кромках веток: тонкая линия + мягкие комки
+        // на кончиках, а не белый конус поверх всей ёлки.
+        svg += '<g fill="none" stroke="' + pale + '" stroke-linecap="round" opacity=".9">';
+        for (const t of tiers) {
+          svg += '<path d="' + tierSnow(t.top, t.half, t.h, t.steps, 1) + '" stroke-width="' +
+            (t.half > 80 ? 3.2 : 2.6) + '"/>';
+          svg += '<path d="' + tierSnow(t.top, t.half, t.h, t.steps, -1) + '" stroke-width="' +
+            (t.half > 80 ? 3.2 : 2.6) + '"/>';
+        }
+        svg += '</g><g fill="' + pale + '" opacity=".95">';
+        for (const t of tiers) {
+          for (let i = 1; i <= t.steps; i++) {
+            const f = i / t.steps;
+            const y = t.top + t.h * f;
+            const xr = cx + t.half * (0.24 + 0.76 * f);
+            const xl = cx - t.half * (0.24 + 0.76 * f);
+            const rx = (2.2 + t.half * 0.035).toFixed(1);
+            const ry = (1.2 + t.half * 0.008).toFixed(1);
+            svg += '<ellipse cx="' + xr.toFixed(1) + '" cy="' + (y - 1.2).toFixed(1) + '" rx="' + rx + '" ry="' + ry + '"/>';
+            svg += '<ellipse cx="' + xl.toFixed(1) + '" cy="' + (y - 1.2).toFixed(1) + '" rx="' + rx + '" ry="' + ry + '"/>';
+          }
+        }
+        svg += '<ellipse cx="120" cy="33" rx="7" ry="2.2"/></g>';
+      }
+
+      if (TREE_GARLAND) {
+        const curves = [
+          [96, 100, 120, 122, 144, 100],
+          [72, 170, 120, 202, 168, 170],
+          [50, 238, 120, 274, 190, 238],
+          [34, 96, 120, 116, 206, 96]
+        ];
+        const qp = (a, b, c, d, e, f, t) => [
+          (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * e,
+          (1 - t) * (1 - t) * b + 2 * (1 - t) * t * d + t * t * f
+        ];
+        svg += '<g fill="none" stroke="#d9b45b" stroke-width=".9" opacity=".62">';
+        for (const q of curves) svg += '<path d="M' + q[0] + ' ' + q[1] + ' Q' + q[2] + ' ' + q[3] + ' ' + q[4] + ' ' + q[5] + '"/>';
+        svg += '</g><g>';
+        let k = 0;
+        for (const q of curves) {
+          for (const t of [0.14, 0.34, 0.54, 0.74, 0.92]) {
+            const p = qp(q[0], q[1], q[2], q[3], q[4], q[5], t);
+            const c = pal[k % pal.length];
+            svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.2" fill="' + c + '" opacity=".16"/>' +
+              '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="1.55" fill="' + c + '"/>';
+            k++;
+          }
+        }
+        svg += '</g>';
+      }
+
+      // Тёплые огоньки по ярусам: мягкое свечение без тяжёлого filter.
+      svg += '<g>';
+      let li = 0;
+      for (const t of tiers) {
+        for (const f of [0.36, 0.58, 0.8]) {
+          const y = t.top + t.h * f - 3;
+          for (const side of [-1, 1]) {
+            const x = cx + side * t.half * (0.2 + 0.72 * f);
+            const c = li % 3 === 0 ? "#ffd166" : (li % 3 === 1 ? "#fff2b0" : "#ff9d6b");
+            const delay = (-(li * 0.37) % 3.2).toFixed(2);
+            svg += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4.4" fill="' + c + '" opacity=".14"/>' +
+              '<circle class="tl" style="animation-delay:' + delay + 's" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+              '" r="1.55" fill="' + c + '"/>';
+            li++;
+          }
+        }
+      }
+      svg += '</g>';
+
+      if (TREE_TOYS > 0) {
+        const spots = [
+          [104, 92], [136, 96], [120, 116], [88, 158], [110, 146],
+          [132, 152], [154, 166], [120, 186], [66, 230], [90, 214],
+          [112, 204], [136, 208], [160, 220], [186, 238], [120, 246],
+          [76, 280], [100, 264], [142, 266], [168, 280], [54, 286],
+          [120, 300], [196, 300], [80, 306], [158, 306]
+        ];
+        const count = Math.min(spots.length, TREE_TOYS);
+        for (let i = 0; i < count; i++) {
+          // Игрушки распределяем по всей ёлке, а не только по верхним ярусам:
+          // иначе при 12 игрушках низ остаётся пустым.
+          const [x, y] = spots[Math.floor((i + 0.5) * spots.length / count)];
+          const color = pal[i % pal.length];
+          const kind = i % 6;
+          const s = 0.85 + ((i * 7) % 5) * 0.06;
+          let shape = "";
+          if (kind === 0) {
+            shape = '<circle cx="0" cy="5" r="5.2" fill="' + color + '"/>' +
+              '<circle cx="-1.7" cy="3" r="1.5" fill="#fff" opacity=".6"/>' +
+              '<rect x="-1.1" y="-1.2" width="2.2" height="2.2" rx=".6" fill="#d9b45b"/>';
+          } else if (kind === 1) {
+            shape = '<polygon points="0,0 1.8,4.2 6.2,4.2 2.6,7 4,11.4 0,8.6 -4,11.4 -2.6,7 -6.2,4.2 -1.8,4.2" fill="' + color + '"/>' +
+              '<circle cx="0" cy="5" r="1" fill="#fff" opacity=".55"/>';
+          } else if (kind === 2) {
+            shape = '<path d="M-5 9 Q-4 -2 0 -2 Q4 -2 5 9 Z" fill="' + color + '"/>' +
+              '<path d="M-4 2 Q0 4 4 2" fill="none" stroke="#fff" stroke-width=".8" opacity=".45"/>' +
+              '<circle cx="0" cy="10.2" r="1.5" fill="#ffd166"/>';
+          } else if (kind === 3) {
+            shape = '<path d="M-3 11 Q-3 0 2 0 Q6 0 6 4" fill="none" stroke="' + color +
+              '" stroke-width="2.7" stroke-linecap="round"/>' +
+              '<path d="M-3 11 Q-3 2 1 2" fill="none" stroke="#fff" stroke-width=".9" opacity=".6"/>';
+          } else if (kind === 4) {
+            let arms = "";
+            for (let a = 0; a < 6; a++) {
+              const an = a * Math.PI / 3;
+              arms += '<line x1="0" y1="5" x2="' + (Math.cos(an) * 4.6).toFixed(1) +
+                '" y2="' + (5 + Math.sin(an) * 4.6).toFixed(1) + '"/>';
+            }
+            shape = '<g stroke="' + color + '" stroke-width="1.15" stroke-linecap="round">' + arms +
+              '</g><circle cx="0" cy="5" r="1.1" fill="#fff" opacity=".8"/>';
+          } else {
+            shape = '<rect x="-4" y="1" width="8" height="8" rx="1" fill="' + color + '"/>' +
+              '<rect x="-4.6" y=".2" width="9.2" height="2.4" rx=".8" fill="#fff" opacity=".35"/>' +
+              '<path d="M0 1v8M-4 4h8" stroke="#ffe3a6" stroke-width="1.1"/>';
+          }
+          svg += '<g class="orn" data-i="' + i + '"><g transform="translate(' + x + ' ' + y + ') scale(' + s.toFixed(2) + ')">' +
+            '<line x1="0" y1="0" x2="0" y2="2" stroke="#d9b45b" stroke-width=".8"/>' +
+            '<ellipse cx="0" cy="2.2" rx="1.2" ry=".5" fill="#000" opacity=".18"/>' +
+            shape + '</g></g>';
+        }
+      }
+
+      // Подарки и юбка — отдельно от веток: они не должны качаться.
+      svg += '</g>';
+      if (TREE_GIFTS) {
+        svg += '<g>' +
+          '<ellipse cx="120" cy="341" rx="78" ry="9" fill="#8f2f36"/>' +
+          '<ellipse cx="120" cy="339" rx="78" ry="8" fill="#c0444b"/>' +
+          '<path d="M42 339 Q120 352 198 339" fill="none" stroke="#f4d58d" stroke-width="2" opacity=".65"/>';
+        const gifts = [
+          [62, 314, 34, 25, "#d94f4f", "#ffe3a6"],
+          [100, 324, 38, 19, "#4f7fd9", "#ffe3a6"],
+          [142, 310, 30, 29, "#4fae7a", "#ffe3a6"],
+          [86, 330, 25, 14, "#a97bff", "#ffe3a6"]
+        ];
+        for (const g of gifts) {
+          const [x, y, w, h, c, rib] = g;
+          svg += '<ellipse cx="' + (x + w / 2) + '" cy="' + (y + h + 1) + '" rx="' + (w * 0.58) + '" ry="3" fill="#000" opacity=".18"/>' +
+            '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2.5" fill="' + c + '"/>' +
+            '<rect x="' + (x - 1) + '" y="' + (y - 3) + '" width="' + (w + 2) + '" height="5.5" rx="1.5" fill="' + c + '" opacity=".95"/>' +
+            '<rect x="' + (x + w / 2 - 2) + '" y="' + (y - 3) + '" width="4" height="' + (h + 3) + '" fill="' + rib + '"/>' +
+            '<path d="M' + (x + w / 2) + ' ' + (y - 3) + ' q-7 -7 -8 0 q5 4 8 0 q3 -7 8 0 q-1 4 -8 0" fill="' + rib + '"/>';
+        }
+        svg += '</g>';
+      }
+
+      svg += '<g class="tree-sway">';
+      if (TREE_STAR) {
+        // Звезда с мягким гало и лучами; качается вместе с верхушкой.
+        const star = (cx, cy, outer, inner, n) => {
+          let p = "";
+          for (let i = 0; i < n * 2; i++) {
+            const r = i % 2 === 0 ? outer : inner;
+            const a = -Math.PI / 2 + i * Math.PI / n;
+            p += (cx + Math.cos(a) * r).toFixed(1) + "," + (cy + Math.sin(a) * r).toFixed(1) + " ";
+          }
+          return p.trim();
+        };
+        svg += '<circle cx="120" cy="22" r="30" fill="url(#starglow)"/>' +
+          '<g stroke="#ffe9a8" stroke-width=".8" opacity=".4" stroke-linecap="round">' +
+          '<path d="M120 2v6M120 36v6M100 22h6M134 22h6M106 8l4 4M134 32l4 4M134 12l-4 4M106 32l-4 4"/>' +
+          '</g>' +
+          '<polygon points="' + star(120, 22, 15, 6.4, 5) + '" fill="#ffd166" stroke="#fff2b0" stroke-width=".9" filter="url(#tstar)"/>' +
+          '<polygon points="' + star(120, 22, 9, 3.8, 5) + '" fill="#fff3bd" opacity=".75"/>';
+      }
+      svg += '</g></svg>';
+      host.innerHTML = svg;
+
+      let near = false;
+      let lastMove = 0;
+      document.addEventListener("pointermove", function (e) {
+        if (!active) return;
+        const now = performance.now();
+        if (now - lastMove < 90) return;
+        lastMove = now;
+        const r = host.getBoundingClientRect();
+        if (!r.width) return;
+        const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+        const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+        const n = Math.hypot(dx, dy) < 170;
+        if (n !== near) {
+          near = n;
+          host.classList.toggle("near", n);
+          host.style.setProperty("--toy-amp", (baseToy + (n ? 2.4 : 0)).toFixed(2) + "deg");
+        }
+      }, { passive: true });
+
+      host.addEventListener("click", function (e) {
+        const orn = e.target.closest ? e.target.closest(".orn") : null;
+        if (!orn) return;
+        orn.classList.remove("ring");
+        void orn.getBoundingClientRect();
+        orn.classList.add("ring");
+        clearTimeout(orn._ringT);
+        orn._ringT = setTimeout(function () { orn.classList.remove("ring"); }, 720);
+      });
+
+      window.__orvynTreeStats = function () {
+        return {
+          active: document.body.classList.contains("nytree-on"),
+          toys: host.querySelectorAll(".orn").length,
+          star: !!host.querySelector("polygon[filter]"),
+          gifts: TREE_GIFTS,
+          wind: wind
+        };
+      };
+    })();
+
+    // ---- отсчёт до Нового года ----
+    function plural(n, one, few, many) {
+      const a = Math.abs(n) % 100, b = a % 10;
+      if (a > 10 && a < 20) return many;
+      if (b === 1) return one;
+      if (b >= 2 && b <= 4) return few;
+      return many;
+    }
+    // Отсчёт — календарная функция, а не украшение: он сам понимает, когда
+    // показываться (сезон вокруг Нового года), даже если зимний набор выключен.
+    function nycdShouldShow() {
+      if (!COUNTDOWN_ON) return false;
+      const d = new Date();
+      const m = d.getMonth() + 1, day = d.getDate();
+      return !!WINTER_ACTIVE
+        || (m === 11 && day >= 15) || m === 12
+        || (m === 1 && day <= 14);
+    }
+    function updateCountdown() {
+      const el = document.getElementById("nycdText");
+      if (!el) return;
+      document.body.classList.toggle("nycd-on", nycdShouldShow());
+      if (!COUNTDOWN_ON) return;
+      const d = new Date();
+      const m = d.getMonth() + 1, day = d.getDate();
+      if (m === 12 && day === 31) { el.textContent = "Новый год — сегодня!"; return; }
+      if (m === 1 && day <= 14) { el.textContent = "С Новым годом!"; return; }
+      // Ближайший Новый год: если он ещё впереди — этот, иначе следующий.
+      // Считаем полные дни до 1 января, не включая сегодняшний: 28 ноября
+      // даёт 33 дня, 30 декабря — 1 день. Так число совпадает с реальным
+      // календарём и само уменьшается в полночь.
+      const today = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      let target = new Date(today.getFullYear(), 0, 1);
+      if (today >= target) target = new Date(today.getFullYear() + 1, 0, 1);
+      const days = Math.max(1, Math.round((target - today) / 86400000) - 1);
+      el.innerHTML = "До Нового года <b>" + days + "</b> " + plural(days, "день", "дня", "дней");
+    }
+    updateCountdown();
+    if (COUNTDOWN_ON) setInterval(updateCountdown, 60000);
+
+    // ---- салют 31 декабря ----
+    // Показываем один раз за вечер (sessionStorage), пока человек не нажал
+    // «Не показывать» — тогда запоминаем отказ до конца года.
+    let fwRaf = 0, fwBursts = [], fwStartAt = 0, fwLast = 0, fwSprites = {};
+    function fwAllowed() {
+      if (!FIREWORKS_ON || !WINTER_ACTIVE) return false;
+      const d = new Date();
+      if (!(d.getMonth() === 11 && d.getDate() === 31 && d.getHours() >= 18)) return false;
+      try {
+        if (localStorage.getItem("orvyn.fw.off." + d.getFullYear()) === "1") return false;
+      } catch (e) {}
+      return true;
+    }
+    function fwSprite(color) {
+      if (fwSprites[color]) return fwSprites[color];
+      const c = document.createElement("canvas");
+      c.width = c.height = 32;
+      const g = c.getContext("2d");
+      const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, "rgba(255,255,255,.95)");
+      gr.addColorStop(0.28, color);
+      gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 32, 32);
+      fwSprites[color] = c;
+      return c;
+    }
+    function fwResize() {
+      if (!fwCv) return;
+      const w = Math.max(1, Math.round(innerWidth * Math.min(devicePixelRatio || 1, 1.5)));
+      const h = Math.max(1, Math.round(innerHeight * Math.min(devicePixelRatio || 1, 1.5)));
+      if (fwCv.width !== w || fwCv.height !== h) { fwCv.width = w; fwCv.height = h; }
+    }
+    function fwBurst(x, y, colors, now) {
+      const n = 42;
+      const parts = [];
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 55 + Math.random() * 170;
+        parts.push({
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: 1.1 + Math.random() * 0.7, age: 0,
+          size: 2 + Math.random() * 3.4,
+          color: colors[(Math.random() * colors.length) | 0]
+        });
+      }
+      fwBursts.push({ x, y, parts, at: now, done: false });
+    }
+    function fwFrame(ts) {
+      fwRaf = 0;
+      if (!fwCv || document.hidden) { fwStop(); return; }
+      const k = Math.min(devicePixelRatio || 1, 1.5);
+      const ctx = fwCv.getContext("2d");
+      if (!ctx) { fwStop(); return; }
+      const W = fwCv.width / k, H = fwCv.height / k;
+      const t = (ts - fwStartAt) / 1000;
+      // Время кадра, а не «1/60 на кадр»: на 175 Гц салют не ускоряется.
+      const dt = fwLast ? Math.min(0.05, Math.max(0.001, (ts - fwLast) / 1000)) : 1 / 60;
+      fwLast = ts;
+      if (t > 7.4) { fwStop(); return; }
+      // Следующая вспышка по расписанию, пока сцена не закончилась.
+      const plan = [[0.2, 0.20], [1.5, 0.26], [3.0, 0.16], [4.5, 0.30], [5.9, 0.22]];
+      for (const p of plan) {
+        if (t >= p[0] && !fwBursts.some((b) => b.plan === p[0])) {
+          fwBurst(W * (0.14 + p[1] * 1.9), H * (0.12 + p[1] * 0.5),
+            ["rgba(255,214,130,.95)", "rgba(160,220,255,.95)", "rgba(255,160,190,.9)", "rgba(150,255,200,.9)"], ts);
+          fwBursts[fwBursts.length - 1].plan = p[0];
+        }
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, fwCv.width, fwCv.height);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      ctx.globalCompositeOperation = "lighter";
+      const fade = t > 6.3 ? Math.max(0, 1 - (t - 6.3) / 1.1) : 1;
+      for (const b of fwBursts) {
+        for (const p of b.parts) {
+          p.age += dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 55 * dt;
+          p.vx *= Math.pow(0.45, dt);
+          p.vy *= Math.pow(0.45, dt);
+          if (p.age >= p.life) continue;
+          const a = Math.pow(1 - p.age / p.life, 1.4) * 0.55 * fade;
+          ctx.globalAlpha = a;
+          const sz = p.size * (1 - p.age / p.life * 0.5);
+          ctx.drawImage(fwSprite(p.color), p.x - sz, p.y - sz, sz * 2, sz * 2);
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      if (t >= 7.4) { fwStop(); return; }
+      fwRaf = requestAnimationFrame(fwFrame);
+    }
+    function fwStop() {
+      if (fwRaf) { cancelAnimationFrame(fwRaf); fwRaf = 0; }
+      fwBursts = [];
+      body.classList.remove("fw-on");
+      if (fwCv) {
+        const ctx = fwCv.getContext("2d");
+        if (ctx) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, fwCv.width, fwCv.height); }
+      }
+    }
+    function fwStart(force) {
+      if (fwRaf || !fwCv) return false;
+      if (!force && !fwAllowed()) return false;
+      body.classList.add("fw-on");
+      fwResize();
+      fwStartAt = performance.now();
+      fwLast = 0;
+      fwBursts = [];
+      fwRaf = requestAnimationFrame(fwFrame);
+      return true;
+    }
+    if (fwOff) {
+      fwOff.addEventListener("click", function () {
+        const d = new Date();
+        try { localStorage.setItem("orvyn.fw.off." + d.getFullYear(), "1"); } catch (e) {}
+        fwStop();
+        if (window.__orvynToast) window.__orvynToast("Салют больше не покажем в этом году");
+      });
+    }
+    window.__orvynFireworks = function () { return fwStart(true); };
+    if (fwAllowed()) {
+      try {
+        const key = "orvyn.fw.seen." + new Date().getFullYear();
+        if (sessionStorage.getItem(key) !== "1") {
+          sessionStorage.setItem(key, "1");
+          setTimeout(function () { if (!document.hidden) fwStart(false); }, 1400);
+        }
+      } catch (e) {
+        setTimeout(function () { if (!document.hidden) fwStart(false); }, 1400);
+      }
+    }
+  })();
 
   function tick() {
     const d = new Date();

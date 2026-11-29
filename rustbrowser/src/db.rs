@@ -18,9 +18,18 @@ const HISTORY_LIMIT: i64 = 2000;
 const SCHEMA_VERSION: i64 = 1;
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
+static DB_DIR: OnceLock<PathBuf> = OnceLock::new();
 
+/// Устанавливает каталог базы (используется для профилей: %APPDATA%\Orvyn\profiles\<id>).
+pub fn set_db_dir(dir: PathBuf) {
+    let _ = DB_DIR.set(dir);
+}
+
+/// Путь к orvyn.db: профильная директория, если установлена, иначе %APPDATA%\Orvyn.
 pub fn path() -> PathBuf {
-    crate::storage::data_dir().join("orvyn.db")
+    DB_DIR.get()
+        .map(|d| d.join("orvyn.db"))
+        .unwrap_or_else(|| crate::storage::data_dir().join("orvyn.db"))
 }
 
 pub fn ready() -> bool {
@@ -75,7 +84,9 @@ fn open_prepared() -> Result<Connection, String> {
 }
 
 fn backup_path() -> PathBuf {
-    crate::storage::data_dir().join("orvyn.db.bak")
+    DB_DIR.get()
+        .map(|d| d.join("orvyn.db.bak"))
+        .unwrap_or_else(|| crate::storage::data_dir().join("orvyn.db.bak"))
 }
 
 /// Онлайн-копия базы при старте: `VACUUM INTO` даёт цельный файл без WAL.
@@ -105,7 +116,7 @@ fn restore_backup() -> bool {
     if !bak.exists() {
         return false;
     }
-    let dir = crate::storage::data_dir();
+    let dir = DB_DIR.get().cloned().unwrap_or_else(|| crate::storage::data_dir());
     let _ = std::fs::remove_file(dir.join("orvyn.db-wal"));
     let _ = std::fs::remove_file(dir.join("orvyn.db-shm"));
     std::fs::copy(&bak, path()).is_ok()

@@ -1,15 +1,15 @@
 # ORVYN — Agent Guide
 
-> Read this first in a new chat. Then read `ORVYN_3_UPGRADE.md` for audit status, baseline, and change log.
+> Read this first in a new chat. Then read `ORVYN_1.0_UPGRADE.md` for audit status, baseline, and change log.
 
 ## Project
 
 - **Name**: ORVYN (Windows desktop browser)
-- **Version**: `4.0` (`rustbrowser/Cargo.toml`, `rustbrowser-setup/src/main.rs`, `tools/package-release.ps1`)
+- **Version**: `1.1` (`rustbrowser/Cargo.toml`, `rustbrowser-setup/src/main.rs`, `tools/package-release.ps1`)
 - **Repo**: `C:\orbit` (git repo, current branch observed: `main`)
 - **Stack**: Rust 2021 + `tao 0.37` + `wry 0.57` (WebView2/Chromium on Windows). No Electron/Node runtime in app.
 - **UI**: embedded HTML/CSS/JS assets loaded by Rust (`rustbrowser/assets/ui.html`, `newtab.html`, injected `findbar.js`, `reader.js`).
-- **Data**: `%APPDATA%\Orvyn` (`store.json`, `store.backup.json`, `session.json`, `orvyn.db` SQLite WAL, `logs/orvyn.log`, `webview/`, `userscripts/`).
+- **Data**: `%APPDATA%\Orvyn` (`store.json`, `store.backup.json`, `session.json`, `orvyn.db` SQLite WAL, `logs/orvyn.log`, `webview/`, `userscripts/`). Other profiles: `%APPDATA%\Orvyn\profiles\<id>`. Guest: `%TEMP%\orvyn-guest-<pid>-<time>` (`--guest`, deleted on exit).
 - **Runtime dependency**: Microsoft Edge WebView2 Runtime. `WebView2Loader.dll` must sit next to `ORVYN.exe` for portable/run-from-folder builds.
 
 ## Real Architecture
@@ -110,7 +110,7 @@ Caution: script has hardcoded version/paths/toolchain assumptions; review before
 
 ## Current Work Pointers
 
-- Audit/status log: `ORVYN_3_UPGRADE.md`
+- Audit/status log: `ORVYN_1.0_UPGRADE.md`
 - Handoff/context: `for-tester/HANDOFF.md`
 - Current modified files at time of writing: `rustbrowser/assets/ui.html`, `rustbrowser/src/app.rs`, `rustbrowser/src/storage.rs`, `for-tester/*` untracked. Always re-check `git status`.
 - Known local build artifact: `D:\build\rustbrowser\x86_64-pc-windows-gnu\release\orvyn.exe`; test copy used: `D:\build\orvyn-test\ORVYN.exe`.
