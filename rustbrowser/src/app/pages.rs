@@ -164,7 +164,9 @@ impl App {
             "newtab" => {
                 if let Some(url) = v["url"].as_str() {
                     let incog = self.tabs.iter().find(|t| t.id == id).map(|t| t.incognito).unwrap_or(false);
-                    self.new_tab_full(Some(url.to_string()), false, false, false, incog);
+                    // Адрес с новой вкладки открываем сразу на виду, а не фоном:
+                    // иначе кажется, что клик ничего не сделал.
+                    self.new_tab_full(Some(url.to_string()), true, false, false, incog);
                 }
             }
             "proxytab" => {

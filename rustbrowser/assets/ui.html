@@ -330,7 +330,7 @@
     height: 38px; display: flex; align-items: flex-end; gap: 2px;
     padding: 6px 0 0 10px;
     background: color-mix(in srgb, var(--bg) calc(var(--ui-opacity) * 100%), transparent);
-    border-bottom: 1px solid var(--surface3);
+    border-bottom: 0;
   }
   body.light #tabbar { background: color-mix(in srgb, var(--bg) calc(var(--ui-opacity) * 100%), transparent); border-color: var(--surface3); }
   /* Не растягиваем список вкладок: «+» должен стоять сразу за последней вкладкой,
@@ -338,11 +338,13 @@
   #tablist { display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
              flex: 0 1 auto; min-width: 0; }
   #tablist::-webkit-scrollbar { display: none; }
+  /* Вкладки ближе к Chrome: неактивные прозрачные, активная сливается с тулбаром,
+     без рамки и без нижней акцентной полосы. */
   .tab {
     display: flex; align-items: center; gap: 7px; min-width: 118px; max-width: 228px;
     height: 31px; padding: 0 8px 0 10px; border-radius: 9px 9px 0 0;
-    background: var(--surface); color: var(--muted); cursor: pointer; position: relative;
-    border: 1px solid transparent; border-bottom: none; flex: 0 0 auto;
+    background: transparent; color: var(--muted); cursor: pointer; position: relative;
+    border: 0; flex: 0 0 auto;
     transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
     transform-origin: left bottom;
     contain: paint layout;
@@ -356,17 +358,15 @@
   }
   .tab.closing { pointer-events: none; }
   body.light .tab { background: transparent; }
-  .tab:hover { background: var(--surface2); color: var(--text); }
-  body.light .tab:hover { background: color-mix(in srgb, #fff 55%, transparent); }
-  .tab.active { background: var(--surface); color: var(--text); border-color: var(--surface3);
-                box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 20%, transparent); }
-  body.light .tab.active { border-color: transparent;
-    box-shadow: 0 1px 3px rgba(60,64,67,.18), 0 0 0 1px rgba(60,64,67,.06); }
-  .tab.active::after {
-    content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px;
-    border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2));
-    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent);
-  }
+  .tab:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--text); }
+  body.light .tab:hover { background: color-mix(in srgb, #fff 70%, transparent); }
+  .tab.active { background: var(--surface); color: var(--text); border: 0; box-shadow: none; }
+  body.light .tab.active { box-shadow: none; }
+  .tab.active::after { display: none; }
+  /* Фокус с клавиатуры — тонкое кольцо внутри вкладки, без системного прямоугольника. */
+  .tab:focus { outline: none; }
+  .tab:focus-visible { outline: none;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 62%, transparent); }
   .tab .fav {
     width: 15px; height: 15px; border-radius: 50%; flex: 0 0 auto;
     background: linear-gradient(135deg, var(--accent), var(--accent2));
@@ -389,14 +389,15 @@
   .tab.incognito .fav { background: linear-gradient(135deg,#b39dff,#6d4bd8); }
   .tab.active .fav { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
   .tab .ttl { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .tab .x, .tab .pin { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
-            font-size: 12px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
+  .tab .x, .tab .pin { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center;
+            font-size: 12px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
   .tab .mute { width: 14px; height: 14px; display: grid; place-items: center; color: var(--danger); flex: 0 0 auto; }
   .tab .mute svg { width: 12px; height: 12px; }
   .tab .x { color: var(--muted); }
   .tab .pin svg { width: 12px; height: 12px; }
   .tab:hover .x, .tab.active .x, .tab:hover .pin, .tab.pinned .pin { opacity: .7; }
-  .tab .x:hover, .tab .pin:hover { opacity: 1; color: var(--text); }
+  .tab .x:hover, .tab .pin:hover { opacity: 1; color: var(--text);
+    background: color-mix(in srgb, var(--text) 14%, transparent); }
   .tab.pinned { min-width: 52px; max-width: 52px; padding: 0 6px; justify-content: center; gap: 4px; }
   .tab.pinned .ttl, .tab.pinned .x { display: none; }
   .tab.pinned .pin { opacity: .95; color: var(--accent); }
@@ -871,8 +872,21 @@
     border-radius: 999px; padding: 1px 6px; }
   .ustab.on b { color: var(--text); }
   .usbar { display: flex; gap: 6px; padding: 0 9px 7px; }
+  .usbar input, .usbar select { height: 29px; border-radius: 9px; border: 1px solid var(--surface3);
+    background: var(--surface2); color: var(--text); font: inherit; font-size: 11px; padding: 0 9px;
+    outline: none; }
   .usbar input { flex: 1 1 auto; min-width: 0; }
   .usbar select { width: 124px; flex: 0 0 auto; }
+  .usbar input:focus, .usbar select:focus { border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
+  .ustab:focus, .ustab:focus-visible, .uschip:focus, .uschip:focus-visible,
+  .uscard:focus, .uscard:focus-visible, .usmenubtn:focus, .usmenubtn:focus-visible {
+    outline: none;
+  }
+  .ustab:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .uschip:focus-visible, .usmenubtn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: 1px;
+  }
   .usmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 10px 7px;
     color: var(--muted); font-size: 10px; line-height: 1.45; }
   .usmeta .usr { margin-left: auto; }
@@ -1283,16 +1297,87 @@
   body.style-firefox #panel { border-radius: 8px; }
   body.style-firefox #bookmarksbar { background: var(--surface); }
   body.style-firefox .wbtn:hover { background: var(--surface2); }
+
+  /* ---------- стиль Apple: стекло, мягкие формы, спокойный синий ---------- */
+  /* Пресет только меняет переменные и несколько поверхностей. Геометрия окна
+     и обработчики остаются общими, поэтому остальные стили не затрагиваются. */
+  body.style-apple:not(.light) {
+    --bg: #1c1c1e; --load-bg: #1c1c1e; --surface: #2c2c2e; --surface2: #3a3a3c; --surface3: #48484a;
+    --text: #f5f5f7; --muted: #a1a1a6;
+    --accent: #0a84ff; --accent2: #5e5ce6;
+    --ok: #30d158; --danger: #ff453a; --amber: #ffd60a;
+    color-scheme: dark;
+  }
+  body.style-apple.light {
+    --bg: #f5f5f7; --load-bg: #f5f5f7; --surface: #ffffff; --surface2: #ececef; --surface3: #dcdce0;
+    --text: #1d1d1f; --muted: #6e6e73;
+    --accent: #007aff; --accent2: #5856d6;
+    --ok: #248a3d; --danger: #d70015; --amber: #b25000;
+    color-scheme: light;
+  }
+  /* AMOLED: чистый чёрный, как в остальных пресетах. */
+  body.style-apple.amoled {
+    --bg: #000000; --load-bg: #000000; --surface: #0b0b0b; --surface2: #1c1c1c; --surface3: #2a2a2a;
+    --text: #f5f5f7; --muted: #a1a1a6;
+    color-scheme: dark;
+  }
+  body.style-apple.amoled .tab.active { background: #000000; }
+  body.style-apple.amoled #toolbar { background: #0b0b0b; }
+  body.style-apple #tabbar { height: 40px; padding: 6px 8px 0; background: var(--bg); }
+  body.style-apple .tab { height: 34px; border-radius: 10px 10px 0 0; color: var(--muted); }
+  body.style-apple .tab:hover { background: color-mix(in srgb, var(--surface2) 68%, transparent); color: var(--text); }
+  body.style-apple .tab.active { background: var(--surface); color: var(--text); }
+  body.style-apple .tab .fav { border-radius: 4px; }
+  body.style-apple #toolbar {
+    height: 48px; padding: 0 8px; background: var(--surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--surface3) 70%, transparent);
+  }
+  body.style-apple .btn { width: 32px; height: 32px; border-radius: 9px; }
+  body.style-apple .btn:hover { background: var(--surface2); }
+  body.style-apple #omni {
+    height: 34px; margin: 0 8px; border-radius: 12px;
+    background: color-mix(in srgb, var(--surface2) 82%, transparent);
+    border: 1px solid color-mix(in srgb, var(--surface3) 65%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+  }
+  body.style-apple #omni:hover { background: var(--surface2); }
+  body.style-apple #omni:focus-within {
+    background: var(--surface); border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  /* Стеклянные панели: размытие только у всплывающих слоёв, не у тулбара,
+     чтобы не ловить артефакты WebView2 при смене z-порядка. */
+  body.style-apple #panel, body.style-apple #omnisug, body.style-apple #tabmenu,
+  body.style-apple #tabcard, body.style-apple #tabsettings .tscard {
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-color: color-mix(in srgb, var(--surface3) 75%, transparent);
+    box-shadow: 0 18px 48px color-mix(in srgb, #000 34%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    backdrop-filter: blur(22px) saturate(160%);
+  }
+  body.style-apple .pbtn, body.style-apple .item, body.style-apple .setchip {
+    border-radius: 10px;
+  }
+  body.style-apple #bookmarksbar { background: transparent; }
+  body.style-apple .wbtn { border-radius: 8px; }
+  body.style-apple #addtab { border-radius: 8px; }
+  body.style-apple #panel .phead .t { font-weight: 600; letter-spacing: -.01em; }
+
   /* Пока вкладка грузится, #loadingbg совпадает с базой newtab для текущих темы,
      пресета и обоев (см. App::newtab_base). */
   body.style-chrome.light.wall-none { --load-bg: #f8f9fa; }
   body.style-chrome:not(.light).wall-none { --load-bg: #202124; }
   body.style-firefox.light.wall-none { --load-bg: #f9f9fb; }
   body.style-firefox:not(.light).wall-none { --load-bg: #15141b; }
+  body.style-apple.light.wall-none { --load-bg: #f5f5f7; }
+  body.style-apple:not(.light).wall-none { --load-bg: #1c1c1e; }
   body.style-chrome:not(.light):not(.wall-none),
   body.style-firefox:not(.light):not(.wall-none) { --load-bg: #070a10; }
+  body.style-apple:not(.light):not(.wall-none) { --load-bg: #1c1c1e; }
   body.style-chrome.light:not(.wall-none),
   body.style-firefox.light:not(.wall-none) { --load-bg: #ffffff; }
+  body.style-apple.light:not(.wall-none) { --load-bg: #f5f5f7; }
 
   /* ---------- пресеты через data-ui-preset ---------- */
   /* ORVYN (по умолчанию): знакомая компоновка Chrome, но свой характер. */
@@ -1520,6 +1605,36 @@
   #tabmenu .mi.off:hover { background: none; }
   #tabmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--muted); }
   #tabmenu .sep { height: 1px; margin: 5px 6px; background: var(--surface3); }
+
+  /* Компактные настройки одной вкладки: открываются из ПКМ по вкладке. */
+  #tabsettings {
+    position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+    background: color-mix(in srgb, #000 32%, transparent);
+  }
+  #tabsettings.hidden { display: none; }
+  #tabsettings .tscard {
+    width: min(342px, calc(100vw - 28px)); padding: 14px;
+    border-radius: 16px; background: var(--surface); color: var(--text);
+    border: 1px solid var(--surface3);
+    box-shadow: 0 24px 64px color-mix(in srgb, #000 52%, transparent);
+  }
+  #tabsettings .tshead { display: flex; align-items: flex-start; gap: 10px; }
+  #tabsettings .tshead .t { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+  #tabsettings .tshead .h { font-size: 11px; color: var(--muted); margin-top: 2px;
+                            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px; }
+  #tabsettings .tsx { margin-left: auto; width: 24px; height: 24px; border-radius: 7px; flex: 0 0 auto;
+                      color: var(--muted); display: grid; place-items: center; font-size: 16px; }
+  #tabsettings .tsx:hover { background: var(--surface2); color: var(--text); }
+  #tabsettings .tsrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  #tabsettings .tsrow .lbl { flex: 1 1 auto; font-size: 12px; color: var(--muted); }
+  #tabsettings .tsrow .pbtn { height: 28px; padding: 0 10px; font-size: 11.5px; }
+  #tabsettings .tszoom { display: flex; align-items: center; gap: 6px; margin-top: 8px;
+                         padding: 6px 8px; border-radius: 10px; background: var(--surface2); }
+  #tabsettings .tszoom .v { flex: 1 1 auto; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #tabsettings .tszoom button { width: 26px; height: 26px; border-radius: 7px; color: var(--text); }
+  #tabsettings .tszoom button:hover { background: var(--surface3); }
+  #tabsettings .tsfoot { display: flex; justify-content: flex-end; margin-top: 12px; }
+  #tabsettings .tsfoot .pbtn { height: 30px; padding: 0 14px; }
   #mstip {
     position: fixed; right: 18px; bottom: 18px; z-index: 65; width: 348px; padding: 14px 16px;
     border-radius: 12px; background: var(--surface); color: var(--text);
@@ -1573,6 +1688,18 @@
   #tasks .tt { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tasks .tiny { height: 24px; padding: 0 8px; font-size: 11px; border-radius: 6px; }
   #tasks .kind { color: var(--muted); font-size: 11px; }
+
+  /* ---------- своя подсказка вместо нативного title ---------- */
+  #orvyn-tip {
+    position: fixed; z-index: 240; max-width: 300px; padding: 6px 9px; border-radius: 8px;
+    background: color-mix(in srgb, #151519 94%, transparent); color: #f5f5f7;
+    border: 1px solid rgba(255,255,255,.12); box-shadow: 0 8px 24px rgba(0,0,0,.42);
+    font-size: 11.5px; line-height: 1.35; letter-spacing: .01em; white-space: normal;
+    pointer-events: none; opacity: 0; transform: translateY(2px);
+    transition: opacity .12s var(--ease-out), transform .12s var(--ease-out);
+    -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  }
+  #orvyn-tip.on { opacity: 1; transform: none; }
 </style>
 </head>
 <body data-ui-preset="__UI_PRESET__">
@@ -1678,6 +1805,7 @@
   <div id="usdlg" class="usprompt hidden"></div>
   <div id="tabcard" aria-hidden="true"></div>
   <div id="tabmenu" class="hidden"></div>
+  <div id="tabsettings" class="hidden"></div>
   <div id="mstip" class="hidden"></div>
   <div id="downloadBubble" class="hidden">
     <div class="bubble-content">
@@ -2346,6 +2474,59 @@
   }
   let tabMenuMode = "tab";
   let tabMenuAt = null;
+  let tabSettingsId = null;
+  let tabSettingsSig = "";
+  function closeTabSettings() {
+    tabSettingsId = null;
+    tabSettingsSig = "";
+    const box = $("tabsettings");
+    if (box) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+    }
+  }
+  // Компактная карточка настроек вкладки. Данные берём из общего состояния,
+  // действия отправляем теми же IPC-командами, что и контекстное меню.
+  function renderTabSettings() {
+    const box = $("tabsettings");
+    if (!box) return;
+    if (tabSettingsId == null) {
+      box.classList.add("hidden");
+      return;
+    }
+    const t = (st.tabs || []).find((x) => x.id === tabSettingsId);
+    if (!t) {
+      closeTabSettings();
+      return;
+    }
+    const sig = [t.id, t.muted, t.pinned, t.sleeping, t.active, t.title, t.url, st.zoom].join("|");
+    if (sig === tabSettingsSig && !box.classList.contains("hidden")) return;
+    tabSettingsSig = sig;
+    const isWeb = /^https?:/i.test(t.url || "");
+    const host = isWeb ? (hostOf(t.url) || t.url || "") : "Внутренняя страница";
+    const canDiscard = !!t.canDiscard;
+    let h = '<div class="tscard" role="dialog" aria-label="Настройки вкладки">' +
+      '<div class="tshead"><div style="min-width:0"><div class="t">' + esc(t.title || t.url || "Вкладка") + '</div>' +
+      '<div class="h">' + esc(host) + '</div></div><button class="tsx" data-ts="close" title="Закрыть">×</button></div>' +
+      '<div class="tsrow"><span class="lbl">Звук вкладки</span><button class="pbtn" data-ts="mute">' +
+      (t.muted ? "Включить" : "Выключить") + '</button></div>' +
+      '<div class="tsrow"><span class="lbl">Закрепление</span><button class="pbtn" data-ts="pin">' +
+      (t.pinned ? "Открепить" : "Закрепить") + '</button></div>';
+    if (t.active) {
+      h += '<div class="tszoom"><button data-ts="zoomout" title="Уменьшить">−</button>' +
+        '<span class="v">' + Math.round((Number(st.zoom) || 1) * 100) + '%</span>' +
+        '<button data-ts="zoomin" title="Увеличить">+</button></div>';
+    }
+    h += '<div class="tsrow"><span class="lbl">Память</span><button class="pbtn" data-ts="discard"' +
+      (canDiscard ? "" : " disabled") + '>Выгрузить</button></div>';
+    if (host && isWeb) {
+      h += '<div class="tsrow"><button class="pbtn" data-ts="except" style="width:100%">Не выгружать ' +
+        esc(host) + '</button></div>';
+    }
+    h += '<div class="tsfoot"><button class="pbtn" data-ts="close">Готово</button></div></div>';
+    box.innerHTML = h;
+    box.classList.remove("hidden");
+  }
   function renderTabMenu() {
     const m = $("tabmenu");
     if (!m) return;
@@ -2372,7 +2553,7 @@
            '<div class="mi" data-tm="tabsearch">Поиск по вкладкам</div>' +
            '<div class="mi" data-tm="settings">Настройки вкладок</div>';
     } else {
-      can = !t.active && !t.sleeping && !t.pinned && t.kind !== "search";
+      can = !!t.canDiscard;
       const host = hostOf(t.url) || "";
       const isWeb = /^https?:/i.test(t.url || "");
       const only = (st.tabs || []).length < 2;
@@ -2389,7 +2570,9 @@
            '<div class="mi" data-tm="closeright">Закрыть вкладки справа</div>' +
            '<div class="sep"></div>' +
            '<div class="mi' + (can ? "" : " off") + '" data-tm="discard">Выгрузить сейчас</div>' +
-           (isWeb ? '<div class="mi" data-tm="except">Не выгружать ' + esc(host) + '</div>' : '');
+           (isWeb ? '<div class="mi" data-tm="except">Не выгружать ' + esc(host) + '</div>' : '') +
+           '<div class="sep"></div>' +
+           '<div class="mi" data-tm="tabsettings">Настройки вкладки…</div>';
     }
     m.innerHTML = h;
     m.classList.remove("hidden");
@@ -2434,8 +2617,35 @@
       else if (act === "closeright") { close(); ipc({ cmd: "closeTabsRight", id }); }
       else if (act === "discard" && t && can) { close(); ipc({ cmd: "discardTab", id }); }
       else if (act === "except") { close(); ipc({ cmd: "msExceptionTab", id }); }
+      else if (act === "tabsettings") { close(); tabSettingsId = id; tabSettingsSig = ""; renderTabSettings(); }
     };
   }
+  // Клики внутри компактных настроек вкладки и закрытие по фону/Escape.
+  (function () {
+    const box = $("tabsettings");
+    if (!box) return;
+    box.addEventListener("click", (e) => {
+      if (e.target === box) { closeTabSettings(); return; }
+      const b = e.target.closest("[data-ts]");
+      if (!b) return;
+      const act = b.getAttribute("data-ts");
+      const id = tabSettingsId;
+      if (id == null) return;
+      if (act === "close") closeTabSettings();
+      else if (act === "mute") ipc({ cmd: "muteTab", id });
+      else if (act === "pin") ipc({ cmd: "pinTab", id });
+      else if (act === "discard") { ipc({ cmd: "discardTab", id }); closeTabSettings(); }
+      else if (act === "except") { ipc({ cmd: "msExceptionTab", id }); closeTabSettings(); }
+      else if (act === "zoomin") ipc({ cmd: "zoom", delta: 0.1 });
+      else if (act === "zoomout") ipc({ cmd: "zoom", delta: -0.1 });
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && tabSettingsId != null) {
+        e.preventDefault();
+        closeTabSettings();
+      }
+    });
+  })();
   function renderMsTip() {
     const b = $("mstip");
     if (!b) return;
@@ -3758,10 +3968,16 @@
   // а JavaScript в простое не крутится.
   function garlandWireUrl(step, wire) {
     const sag = Math.max(4, Math.min(9, step * 0.16));
+    // Две нити: серебристый провод и тонкая золотая мишура чуть ниже.
+    // Пунктир мишуры повторяется в плитке, поэтому стык не виден.
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
       '" height="18" viewBox="0 0 ' + step + ' 18">' +
       '<path d="M0 2 Q ' + (step / 2).toFixed(2) + ' ' + (2 + sag * 2).toFixed(2) +
-      ' ' + step + ' 2" fill="none" stroke="' + wire + '" stroke-width="1"/></svg>';
+      ' ' + step + ' 2" fill="none" stroke="' + wire + '" stroke-width="1"/>' +
+      '<path d="M0 4.2 Q ' + (step / 2).toFixed(2) + ' ' + (4.2 + sag * 1.7).toFixed(2) +
+      ' ' + step + ' 4.2" fill="none" stroke="#d9b45b" stroke-width="1.1" opacity=".42" stroke-dasharray="2.5 4.5"/>' +
+      '<circle cx="0" cy="2" r=".85" fill="#f0cf7a" opacity=".55"/>' +
+      '<circle cx="' + step + '" cy="2" r=".85" fill="#f0cf7a" opacity=".55"/></svg>';
     return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   }
   function garlandBulbUrl(shape, color, step, gsz, pos) {
@@ -5254,11 +5470,12 @@
       h += '<div class="setsec" data-sec="look">';
       h += '<div class="sect">Внешний вид</div>';
       h += '<div class="sform"><div class="fline"><span class="note" style="flex:1 1 auto">Пресет интерфейса</span><select data-set="uiStyle" data-k="uiStyle">' +
-           '<option value="orvyn"' + (st.uiStyle !== "chrome" && st.uiStyle !== "firefox" ? " selected" : "") + '>ORVYN — Chrome-подобный, свой</option>' +
+           '<option value="orvyn"' + (st.uiStyle !== "chrome" && st.uiStyle !== "firefox" && st.uiStyle !== "apple" ? " selected" : "") + '>ORVYN — Chrome-подобный, свой</option>' +
            '<option value="chrome"' + (st.uiStyle === "chrome" ? " selected" : "") + '>Chrome — точный стиль (по умолчанию)</option>' +
            '<option value="firefox"' + (st.uiStyle === "firefox" ? " selected" : "") + '>Firefox — Proton</option>' +
+           '<option value="apple"' + (st.uiStyle === "apple" ? " selected" : "") + '>Apple — стекло и мягкие формы</option>' +
            '</select></div>' +
-           '<div class="note">«ORVYN» — знакомая раскладка Chrome (вкладки, полная строка навигации, омнибокс-пилюля) с собственным характером и плавностью Firefox. «Chrome» — точное оформление с «ушками» вкладок и слиянием активной вкладки с панелью. «Firefox» — цвета и вкладки Proton. Тема, акценты и видимость элементов работают во всех пресетах.</div></div>';
+           '<div class="note">«ORVYN» — знакомая раскладка Chrome (вкладки, полная строка навигации, омнибокс-пилюля) с собственным характером и плавностью Firefox. «Chrome» — точное оформление с «ушками» вкладок и слиянием активной вкладки с панелью. «Firefox» — цвета и вкладки Proton. «Apple» — светлые поверхности, стеклянные панели и спокойный синий акцент. Тема, акценты и видимость элементов работают во всех пресетах.</div></div>';
       h += '<div class="item" data-t="bookmarksBar"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Полоса закладок</div><div class="l2">под панелью, как в Chrome</div></div>' + switchRow(st.bookmarksBar) + '</div>';
       h += '<div class="sform"><div class="fline"><select data-set="theme" data-k="theme">' +
            '<option value="dark"' + (st.theme === "dark" ? " selected" : "") + '>Тёмная тема</option>' +
@@ -5365,7 +5582,7 @@
           '<div class="fline"><span class="note" style="flex:1 1 auto">Цвет машины</span>' +
           '<input type="color" class="plowcolor" data-set="plowColor" value="' + plowc + '" title="Цвет кузова">' +
           '<button class="pbtn" type="button" data-plow-auto>Авто (акцент темы)</button></div>'), true);
-      h += wcard("garland", "Гирлянды", "форма, режим и яркость",
+      h += wcard("garland", "Гирлянда в строке вкладок", "форма, режим и яркость",
         '<div class="fline"><span class="note" style="flex:1 1 auto">Гирлянда</span><select data-set="garlandMode">' +
           '<option value="off"' + ((st.garlandMode || "off") === "off" ? " selected" : "") + '>Выключена</option>' +
           '<option value="warm"' + (st.garlandMode === "warm" ? " selected" : "") + '>Тёплая</option>' +
@@ -5400,7 +5617,7 @@
           pRange("Ветер", "treeWind", 0, 100, 5, st.treeWind ?? 35, "%") +
           '<div class="item" data-t="treeSnow"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Снег на ветвях</div><div class="l2">шапки на ярусах</div></div>' + switchRow(st.treeSnow) + '</div>' +
           '<div class="item" data-t="treeStar"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Звезда на макушке</div><div class="l2">мягкое свечение</div></div>' + switchRow(st.treeStar) + '</div>' +
-          '<div class="item" data-t="treeGifts"><span class="ic">' + I.gear + '</span><div class="body"><div class="l1">Подарки под ёлкой</div><div class="l2">три коробки с лентами</div></div>' + switchRow(st.treeGifts) + '</div>' +
+          '<div class="item" data-t="treeGifts"><span class="ic">' + I.gear + '</span><div class="body"><div class="l1">Подарки под ёлкой</div><div class="l2">коробки с лентами и бантами</div></div>' + switchRow(st.treeGifts) + '</div>' +
           '<div class="item" data-t="treeGarland"><span class="ic">' + I.glow + '</span><div class="body"><div class="l1">Гирлянда на ёлке</div><div class="l2">огни по ветвям</div></div>' + switchRow(st.treeGarland) + '</div>'), true);
       h += wcard("ntp", "Новая вкладка", "снег на ярлыках и рамка поиска",
         '<div class="item" data-t="ntpSettle"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Снег на ярлыках</div><div class="l2">мягкий морозный блик на кружках</div></div>' + switchRow(st.ntpSettle) + '</div>' +
@@ -5449,7 +5666,6 @@
       h += '<div class="setsec" data-sec="ads">';
       h += '<div class="sect">Реклама</div>';
       h += '<div class="item" data-t="youtubeBlockAds"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">Блокировать рекламу на YouTube</div><div class="l2">до запуска плеера: без вставок, чёрного экрана и ожидания</div></div>' + switchRow(st.youtubeBlockAds) + '</div>';
-      h += '<div class="item" data-t="protection"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">Блокировать рекламу и трекеры</div><div class="l2">на всех сайтах: баннеры, счётчики, всплывающие окна</div></div>' + switchRow(st.protectionOn) + '</div>';
       h += '<div class="item" data-t="adblockRulesAuto" data-adv="1"><span class="ic">' + I.reset + '</span><div class="body"><div class="l1">Обновлять правила автоматически</div><div class="l2">раз в сутки, только с проверкой хеша</div></div>' + switchRow(st.adblockRules && st.adblockRules.auto) + '</div>';
       h += '<div class="sform"><div class="fline"><input data-set="adblockRulesUrl" data-k="adblockRulesUrl" spellcheck="false" placeholder="https://…/adblock-rules.json (пусто — встроенные правила)" value="' + esc((st.adblockRules && st.adblockRules.url) || "") + '"></div>' +
            '<div class="fline" style="flex-wrap:wrap"><button class="pbtn primary" data-a="adblock">Состояние блокировки</button>' +
@@ -5531,8 +5747,6 @@
       h += '<div class="setsec" data-sec="sites">';
       h += '<div class="sect">Сайты и система</div>';
       h += '<div class="item" data-a="warp"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">Cloudflare WARP</div><div class="l2">' + (st.warpStatus === "Connected" ? "подключён" : (st.warpAvailable ? "отключён" : "не установлен")) + '</div></div></div>';
-      h += '<div class="item" data-a="passwords"><span class="ic">' + I.lock + '</span><div class="body"><div class="l1">Пароли и автозаполнение</div><div class="l2">' + (st.vault ? st.vault.count + ' записей · хранилище открыто' : (st.vaultExists ? 'хранилище закрыто' : 'создать локальное хранилище')) + '</div></div></div>';
-      h += '<div class="item" data-a="extensions"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">Расширения и скрипты</div><div class="l2">userscripts, YouTube-антиреклама, папка установки</div></div></div>';
       h += '<div class="item" data-a="devtools" data-adv="1"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">DevTools</div><div class="l2">Ctrl+Shift+I</div></div></div>';
       h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div></div></div>';
       h += '</div>';
@@ -6815,6 +7029,7 @@
     st = s;
     renderTabs();
     renderTabMenu();
+    renderTabSettings();
     renderMsTip();
     renderPanel();
     syncSnowFx();
@@ -6850,17 +7065,23 @@
       document.body.classList.toggle("haspanel", !!s.panel);
       document.body.classList.toggle("light", s.theme === "light");
       document.body.classList.toggle("amoled", s.theme === "amoled");
-      const preset = (s.uiStyle === "chrome" || s.uiStyle === "firefox") ? s.uiStyle : "orvyn";
+      const preset = (s.uiStyle === "chrome" || s.uiStyle === "firefox" || s.uiStyle === "apple")
+        ? s.uiStyle : "orvyn";
       document.body.setAttribute("data-ui-preset", preset);
       document.body.classList.toggle("style-chrome", preset === "chrome");
       document.body.classList.toggle("style-firefox", preset === "firefox");
+      document.body.classList.toggle("style-apple", preset === "apple");
       document.body.classList.toggle("maximized", !!s.maximized);
       document.body.classList.toggle("fullscreen", !!s.fullscreen);
       const b = document.body;
-      const accent = s.accent || "#4fd1ff";
+      // Apple по умолчанию использует свой синий, но не перетирает акцент,
+      // который пользователь выбрал вручную.
+      const appleDefault = preset === "apple" && (!s.accent || s.accent === "#4fd1ff");
+      const accent = appleDefault ? "#0a84ff" : (s.accent || "#4fd1ff");
+      const appleDefault2 = preset === "apple" && (!s.accent2 || s.accent2 === "#8b7cff");
       b.style.setProperty("--accent", accent);
       b.style.setProperty("--accent-fg", accentText(accent));
-      b.style.setProperty("--accent2", s.accent2 || "#8b7cff");
+      b.style.setProperty("--accent2", appleDefault2 ? "#5e5ce6" : (s.accent2 || "#8b7cff"));
       b.style.setProperty("--radius", (Number(s.uiRadius) || 10) + "px");
       b.style.setProperty("--ui-opacity", String((Number(s.uiOpacity) || 100) / 100));
       b.style.setProperty("--ui-blur", (Number(s.uiBlur) || 0) + "px");
@@ -7595,6 +7816,83 @@
       ipc({ cmd: "userscriptsCatalog", act: "cancel", token: usPrompt.token });
       usPrompt = null;
       usHidePrompt();
+    });
+  })();
+
+  // Одна аккуратная подсказка вместо системного title: белый прямоугольник
+  // WebView2 выбивался из тёмного интерфейса. На время наведения title
+  // снимается, иначе браузер показал бы ещё и свою подсказку.
+  (function () {
+    const tip = document.createElement("div");
+    tip.id = "orvyn-tip";
+    tip.setAttribute("role", "tooltip");
+    document.body.appendChild(tip);
+    let timer = 0;
+    let owner = null;
+    const hide = () => {
+      clearTimeout(timer);
+      tip.classList.remove("on");
+    };
+    const restore = (el) => {
+      if (!el) return;
+      const text = el.getAttribute("data-tip");
+      if (text != null) {
+        el.setAttribute("title", text);
+        el.removeAttribute("data-tip");
+      }
+    };
+    document.addEventListener("mouseover", (e) => {
+      const el = e.target.closest ? e.target.closest("[title]") : null;
+      if (!el || el === owner) return;
+      if (owner) {
+        restore(owner);
+        owner = null;
+      }
+      const text = el.getAttribute("title");
+      if (!text) return;
+      owner = el;
+      el.setAttribute("data-tip", text);
+      el.removeAttribute("title");
+      hide();
+      timer = setTimeout(() => {
+        if (owner !== el || !el.isConnected) return;
+        tip.textContent = text;
+        tip.classList.add("on");
+        const r = el.getBoundingClientRect();
+        const tw = tip.offsetWidth || 120;
+        const th = tip.offsetHeight || 24;
+        let left = r.left + r.width / 2 - tw / 2;
+        let top = r.bottom + 8;
+        if (top + th > window.innerHeight - 6) top = r.top - th - 8;
+        tip.style.left = Math.max(6, Math.min(window.innerWidth - tw - 6, left)) + "px";
+        tip.style.top = Math.max(6, top) + "px";
+      }, 450);
+    }, true);
+    document.addEventListener("mouseout", (e) => {
+      if (!owner) return;
+      const next = e.relatedTarget;
+      if (next && next.nodeType === 1 && owner.contains(next)) return;
+      restore(owner);
+      owner = null;
+      hide();
+    }, true);
+    document.addEventListener("mousedown", () => {
+      if (!owner) return;
+      restore(owner);
+      owner = null;
+      hide();
+    }, true);
+    window.addEventListener("scroll", () => {
+      if (!owner) return;
+      restore(owner);
+      owner = null;
+      hide();
+    }, true);
+    window.addEventListener("blur", () => {
+      if (!owner) return;
+      restore(owner);
+      owner = null;
+      hide();
     });
   })();
 

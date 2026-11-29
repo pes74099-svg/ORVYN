@@ -166,10 +166,71 @@ const POLICY: &str = r#"ПОЛИТИКА ИСПОЛЬЗОВАНИЯ ORVYN
 "#;
 
 static AGREED: AtomicBool = AtomicBool::new(false);
+static CHECKED: AtomicBool = AtomicBool::new(false);
+static SHOW_ERROR: AtomicBool = AtomicBool::new(false);
 
+/// COLORREF: 0x00BBGGRR.
+fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+}
+
+/// Геометрия окна соглашения. Считается один раз при создании контролов
+/// и повторно используется в WM_PAINT, чтобы карточка и текст не разъезжались.
+struct Layout {
+    margin: i32,
+    card_top: i32,
+    card_bottom: i32,
+    edit: Rect,
+    check_y: i32,
+    check_h: i32,
+    error_y: i32,
+    btn_y: i32,
+    btn_h: i32,
+    btn_w: i32,
+    cancel_w: i32,
+    gap: i32,
+}
+
+fn layout_for(cw: i32, ch: i32, dpi: i32) -> Layout {
+    let s = |v: i32| v * dpi / 96;
+    let margin = s(28);
+    let btn_h = s(40);
+    let btn_w = s(152);
+    let cancel_w = s(112);
+    let gap = s(12);
+    let bottom = s(24);
+    let btn_y = ch - bottom - btn_h;
+    let check_h = s(30);
+    let check_y = btn_y - s(14) - check_h;
+    let error_y = check_y - s(22);
+    let card_top = s(96);
+    let card_bottom = error_y - s(14);
+    let edit = Rect {
+        left: margin + s(16),
+        top: card_top + s(38),
+        right: cw - margin - s(16),
+        bottom: card_bottom - s(14),
+    };
+    Layout {
+        margin,
+        card_top,
+        card_bottom,
+        edit,
+        check_y,
+        check_h,
+        error_y,
+        btn_y,
+        btn_h,
+        btn_w,
+        cancel_w,
+        gap,
+    }
+}
+
+// IDOK/IDCANCEL: IsDialogMessage сам обрабатывает Enter и Escape.
+const ID_INSTALL: i32 = 1;
+const ID_CANCEL: i32 = 2;
 const ID_CHECK: i32 = 101;
-const ID_INSTALL: i32 = 102;
-const ID_CANCEL: i32 = 103;
 
 type Hwnd = *mut std::ffi::c_void;
 type Hinstance = *mut std::ffi::c_void;
@@ -179,6 +240,30 @@ type Hbrush = *mut std::ffi::c_void;
 type Hmenu = *mut std::ffi::c_void;
 type Hfont = *mut std::ffi::c_void;
 type Hdc = *mut std::ffi::c_void;
+type Hpen = *mut std::ffi::c_void;
+
+#[repr(C)]
+struct PaintStruct {
+    hdc: Hdc,
+    f_erase: i32,
+    rc_paint: Rect,
+    f_restore: i32,
+    f_inc_update: i32,
+    rgb_reserved: [u8; 32],
+}
+
+#[repr(C)]
+struct DrawItemStruct {
+    ctl_type: u32,
+    ctl_id: u32,
+    item_id: u32,
+    item_action: u32,
+    item_state: u32,
+    hwnd_item: Hwnd,
+    hdc: Hdc,
+    rc_item: Rect,
+    item_data: usize,
+}
 
 #[repr(C)]
 struct WndClassW {
@@ -211,6 +296,7 @@ struct Msg {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct Rect {
     left: i32,
     top: i32,
@@ -257,6 +343,16 @@ extern "system" {
     fn SetFocus(hwnd: Hwnd) -> Hwnd;
     fn GetDC(hwnd: Hwnd) -> Hdc;
     fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;
+    fn BeginPaint(hwnd: Hwnd, paint: *mut PaintStruct) -> Hdc;
+    fn EndPaint(hwnd: Hwnd, paint: *const PaintStruct) -> i32;
+    fn InvalidateRect(hwnd: Hwnd, rect: *const Rect, erase: i32) -> i32;
+    fn SetBkColor(hdc: Hdc, color: u32) -> u32;
+    fn DrawTextW(hdc: Hdc, text: *const u16, len: i32, rect: *mut Rect, flags: u32) -> i32;
+}
+
+#[link(name = "uxtheme")]
+extern "system" {
+    fn SetWindowTheme(hwnd: Hwnd, app: *const u16, id: *const u16) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -278,6 +374,17 @@ extern "system" {
         face: *const u16,
     ) -> Hfont;
     fn GetDeviceCaps(dc: Hdc, index: i32) -> i32;
+    fn CreateSolidBrush(color: u32) -> Hbrush;
+    fn CreatePen(style: i32, width: i32, color: u32) -> Hpen;
+    fn DeleteObject(obj: *mut std::ffi::c_void) -> i32;
+    fn SelectObject(dc: Hdc, obj: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    fn SetBkMode(dc: Hdc, mode: i32) -> i32;
+    fn SetTextColor(dc: Hdc, color: u32) -> u32;
+    fn FillRect(dc: Hdc, rect: *const Rect, brush: Hbrush) -> i32;
+    fn RoundRect(dc: Hdc, left: i32, top: i32, right: i32, bottom: i32, w: i32, h: i32) -> i32;
+    fn MoveToEx(dc: Hdc, x: i32, y: i32, prev: *mut Point) -> i32;
+    fn LineTo(dc: Hdc, x: i32, y: i32) -> i32;
+    fn GetStockObject(index: i32) -> Hbrush;
 }
 
 const WM_CREATE: u32 = 0x0001;
@@ -286,12 +393,14 @@ const WM_CLOSE: u32 = 0x0010;
 const WM_SETFONT: u32 = 0x0030;
 const WM_COMMAND: u32 = 0x0111;
 const WM_SETTEXT: u32 = 0x000C;
-const BM_GETCHECK: u32 = 0x00F0;
-const BST_CHECKED: isize = 1;
+const WM_PAINT: u32 = 0x000F;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_DRAWITEM: u32 = 0x002B;
+const WM_CTLCOLOREDIT: u32 = 0x0133;
+const EM_SETMARGINS: u32 = 0x00D3;
 
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_VISIBLE: u32 = 0x1000_0000;
-const WS_BORDER: u32 = 0x0080_0000;
 const WS_VSCROLL: u32 = 0x0020_0000;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_CAPTION: u32 = 0x00C0_0000;
@@ -300,9 +409,19 @@ const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const ES_MULTILINE: u32 = 0x0004;
 const ES_AUTOVSCROLL: u32 = 0x0040;
 const ES_READONLY: u32 = 0x0800;
-const BS_AUTOCHECKBOX: u32 = 0x0003;
-const BS_DEFPUSHBUTTON: u32 = 0x0001;
+const BS_OWNERDRAW: u32 = 0x000B;
 const SW_SHOW: i32 = 5;
+
+const DT_LEFT: u32 = 0x0000;
+const DT_CENTER: u32 = 0x0001;
+const DT_VCENTER: u32 = 0x0004;
+const DT_SINGLELINE: u32 = 0x0020;
+const DT_NOPREFIX: u32 = 0x0800;
+const DT_END_ELLIPSIS: u32 = 0x8000;
+const ODS_SELECTED: u32 = 0x0001;
+const ODS_FOCUS: u32 = 0x0010;
+const TRANSPARENT: i32 = 1;
+const WHITE_BRUSH: i32 = 0;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -342,140 +461,355 @@ unsafe fn set_font(hwnd: Hwnd, font: Hfont) {
     }
 }
 
+// ---------- современное оформление окна соглашения ----------
+// Рисуем интерфейс сами: у стандартных Win32-кнопок и EDIT нет скруглений,
+// а системный серый фон выглядит устаревшим. Текст соглашения остаётся
+// настоящим EDIT-контролом, поэтому выделение, колесо и клавиатура работают.
+
+unsafe fn make_font(px: i32, weight: i32, face: &str) -> Hfont {
+    let f = wide(face);
+    CreateFontW(
+        -px.max(8),
+        0,
+        0,
+        0,
+        weight,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        f.as_ptr(),
+    )
+}
+
+unsafe fn draw_text(dc: Hdc, text: &str, mut rc: Rect, color: u32, font: Hfont, flags: u32) {
+    let old = SelectObject(dc, font as *mut std::ffi::c_void);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, color);
+    let w = wide(text);
+    DrawTextW(dc, w.as_ptr(), -1, &mut rc, flags | DT_NOPREFIX);
+    SelectObject(dc, old);
+}
+
+unsafe fn fill_rect(dc: Hdc, rc: Rect, color: u32) {
+    let brush = CreateSolidBrush(color);
+    FillRect(dc, &rc, brush);
+    DeleteObject(brush as *mut std::ffi::c_void);
+}
+
+unsafe fn round_fill(dc: Hdc, rc: Rect, fill: u32, border: u32, radius: i32) {
+    let brush = CreateSolidBrush(fill);
+    let pen = CreatePen(0, 1, border);
+    let old_brush = SelectObject(dc, brush as *mut std::ffi::c_void);
+    let old_pen = SelectObject(dc, pen as *mut std::ffi::c_void);
+    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, radius, radius);
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(brush as *mut std::ffi::c_void);
+    DeleteObject(pen as *mut std::ffi::c_void);
+}
+
+unsafe fn round_outline(dc: Hdc, rc: Rect, color: u32, width: i32, radius: i32) {
+    let brush = GetStockObject(5); // HOLLOW_BRUSH
+    let pen = CreatePen(0, width.max(1), color);
+    let old_brush = SelectObject(dc, brush as *mut std::ffi::c_void);
+    let old_pen = SelectObject(dc, pen as *mut std::ffi::c_void);
+    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, radius, radius);
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(pen as *mut std::ffi::c_void);
+}
+
+unsafe fn paint_client(hwnd: Hwnd, dc: Hdc) {
+    let mut rc = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(hwnd, &mut rc);
+    let dpi = screen_dpi();
+    let s = |v: i32| v * dpi / 96;
+    let l = layout_for(rc.right, rc.bottom, dpi);
+
+    fill_rect(dc, rc, rgb(245, 245, 247));
+
+    // Знак приложения: синий скруглённый квадрат с буквой O.
+    let badge = Rect {
+        left: l.margin,
+        top: l.margin,
+        right: l.margin + s(48),
+        bottom: l.margin + s(48),
+    };
+    round_fill(dc, badge, rgb(10, 124, 255), rgb(10, 124, 255), s(14));
+    let f = make_font(s(26), 700, "Segoe UI Variable Display");
+    draw_text(dc, "O", badge, rgb(255, 255, 255), f, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DeleteObject(f as *mut std::ffi::c_void);
+
+    let title = Rect {
+        left: l.margin + s(62),
+        top: l.margin + s(1),
+        right: rc.right - l.margin,
+        bottom: l.margin + s(36),
+    };
+    let f = make_font(s(25), 600, "Segoe UI Variable Display");
+    draw_text(
+        dc,
+        "Установка ORVYN",
+        title,
+        rgb(29, 29, 31),
+        f,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+
+    let sub = Rect {
+        left: title.left,
+        top: l.margin + s(36),
+        right: title.right,
+        bottom: l.margin + s(58),
+    };
+    let f = make_font(s(13), 400, "Segoe UI Variable Text");
+    draw_text(
+        dc,
+        &format!("Версия {VERSION} · браузер для Windows"),
+        sub,
+        rgb(110, 110, 115),
+        f,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+
+    // Карточка с текстом: белая поверхность, тонкая граница и мягкий радиус.
+    let card = Rect {
+        left: l.margin,
+        top: l.card_top,
+        right: rc.right - l.margin,
+        bottom: l.card_bottom,
+    };
+    round_fill(dc, card, rgb(255, 255, 255), rgb(229, 229, 234), s(16));
+    let label = Rect {
+        left: card.left + s(18),
+        top: card.top + s(12),
+        right: card.right - s(18),
+        bottom: card.top + s(32),
+    };
+    let f = make_font(s(10), 600, "Segoe UI Variable Text");
+    draw_text(
+        dc,
+        "ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ И ПОЛИТИКА",
+        label,
+        rgb(142, 142, 147),
+        f,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+
+    // Ошибка показывается прямо в окне, без модального MessageBox.
+    if SHOW_ERROR.load(Ordering::SeqCst) {
+        let err = Rect {
+            left: l.margin,
+            top: l.error_y,
+            right: rc.right - l.margin,
+            bottom: l.error_y + s(20),
+        };
+        let f = make_font(s(12), 500, "Segoe UI Variable Text");
+        draw_text(
+            dc,
+            "Отметьте галочку, чтобы продолжить.",
+            err,
+            rgb(215, 0, 21),
+            f,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        DeleteObject(f as *mut std::ffi::c_void);
+    }
+}
+
+unsafe fn draw_button(dis: &DrawItemStruct, primary: bool, dpi: i32) {
+    let s = |v: i32| v * dpi / 96;
+    let rc = dis.rc_item;
+    let pressed = dis.item_state & ODS_SELECTED != 0;
+    let focus = dis.item_state & ODS_FOCUS != 0;
+    let (fill, fg) = if primary {
+        (
+            if pressed { rgb(0, 95, 204) } else { rgb(10, 124, 255) },
+            rgb(255, 255, 255),
+        )
+    } else {
+        (
+            if pressed { rgb(219, 219, 224) } else { rgb(236, 236, 239) },
+            rgb(29, 29, 31),
+        )
+    };
+    round_fill(dis.hdc, rc, fill, fill, s(11));
+    if focus {
+        let inset = s(2);
+        let ring = Rect {
+            left: rc.left + inset,
+            top: rc.top + inset,
+            right: rc.right - inset,
+            bottom: rc.bottom - inset,
+        };
+        round_outline(
+            dis.hdc,
+            ring,
+            if primary { rgb(255, 255, 255) } else { rgb(10, 124, 255) },
+            s(2),
+            s(9),
+        );
+    }
+    let f = make_font(s(14), 600, "Segoe UI Variable Text");
+    draw_text(
+        dis.hdc,
+        if primary { "Установить" } else { "Отмена" },
+        rc,
+        fg,
+        f,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+}
+
+unsafe fn draw_check(dis: &DrawItemStruct, dpi: i32) {
+    let s = |v: i32| v * dpi / 96;
+    let rc = dis.rc_item;
+    // BS_OWNERDRAW не стирает фон сам — иначе под строкой остаётся белая полоса.
+    fill_rect(dis.hdc, rc, rgb(245, 245, 247));
+    let checked = CHECKED.load(Ordering::SeqCst);
+    let focus = dis.item_state & ODS_FOCUS != 0;
+    let box_size = s(22);
+    let bx = rc.left;
+    let by = rc.top + (rc.bottom - rc.top - box_size) / 2;
+    let box_rc = Rect {
+        left: bx,
+        top: by,
+        right: bx + box_size,
+        bottom: by + box_size,
+    };
+    round_fill(
+        dis.hdc,
+        box_rc,
+        if checked { rgb(10, 124, 255) } else { rgb(255, 255, 255) },
+        if checked { rgb(10, 124, 255) } else { rgb(199, 199, 204) },
+        s(6),
+    );
+    if checked {
+        let pen = CreatePen(0, s(2).max(2), rgb(255, 255, 255));
+        let old = SelectObject(dis.hdc, pen as *mut std::ffi::c_void);
+        MoveToEx(dis.hdc, bx + s(5), by + s(11), std::ptr::null_mut());
+        LineTo(dis.hdc, bx + s(9), by + s(15));
+        LineTo(dis.hdc, bx + s(17), by + s(7));
+        SelectObject(dis.hdc, old);
+        DeleteObject(pen as *mut std::ffi::c_void);
+    }
+    if focus {
+        let ring = Rect {
+            left: bx - s(2),
+            top: by - s(2),
+            right: bx + box_size + s(2),
+            bottom: by + box_size + s(2),
+        };
+        round_outline(dis.hdc, ring, rgb(10, 124, 255), s(2), s(8));
+    }
+    let label = Rect {
+        left: bx + box_size + s(10),
+        top: rc.top,
+        right: rc.right,
+        bottom: rc.bottom,
+    };
+    let f = make_font(s(13), 400, "Segoe UI Variable Text");
+    draw_text(
+        dis.hdc,
+        "Я принимаю пользовательское соглашение и политику использования",
+        label,
+        rgb(29, 29, 31),
+        f,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    DeleteObject(f as *mut std::ffi::c_void);
+}
+
 unsafe fn create_agreement_controls(hwnd: Hwnd) {
     let mut rc = Rect { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(hwnd, &mut rc);
     let dpi = screen_dpi();
     let s = |v: i32| v * dpi / 96;
-
-    let cw = rc.right;
-    let ch = rc.bottom;
-    let m = s(24);
-    let title_h = s(26);
-    let intro_h = s(40);
-    let button_h = s(34);
-    let button_w = s(150);
-    let cancel_w = s(110);
-    let gap = s(12);
-    let bottom = s(20);
-    let check_h = s(26);
-    let btn_y = ch - bottom - button_h;
-    let check_y = btn_y - gap - check_h;
-    let edit_y = m + title_h + s(4) + intro_h + s(10);
-    let edit_h = (check_y - s(12) - edit_y).max(s(80));
-
+    let l = layout_for(rc.right, rc.bottom, dpi);
     let instance = GetModuleHandleW(std::ptr::null());
-    let body_font = CreateFontW(
-        -s(15), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr(),
-    );
-    let title_font = CreateFontW(
-        -s(20), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr(),
-    );
 
-    let title = wide(&format!("ORVYN {VERSION} — установка"));
-    let title_w = CreateWindowExW(
-        0,
-        wide("STATIC").as_ptr(),
-        title.as_ptr(),
-        WS_CHILD | WS_VISIBLE,
-        m,
-        m,
-        cw - 2 * m,
-        title_h,
-        hwnd,
-        std::ptr::null_mut(),
-        instance,
-        std::ptr::null_mut(),
-    );
-    set_font(title_w, title_font);
-
-    let intro = wide(
-        "Прочитай пользовательское соглашение и политику использования ниже. Установка начнётся только после того, как ты поставишь галочку и нажмёшь «Установить».",
-    );
-    let intro_w = CreateWindowExW(
-        0,
-        wide("STATIC").as_ptr(),
-        intro.as_ptr(),
-        WS_CHILD | WS_VISIBLE,
-        m,
-        m + title_h + s(4),
-        cw - 2 * m,
-        intro_h,
-        hwnd,
-        std::ptr::null_mut(),
-        instance,
-        std::ptr::null_mut(),
-    );
-    set_font(intro_w, body_font);
-
+    // Текст соглашения: обычный read-only EDIT без рамки, внутри белой карточки.
+    let edit_font = make_font(s(14), 400, "Segoe UI Variable Text");
     let edit = CreateWindowExW(
-        0x0000_0200, // WS_EX_CLIENTEDGE
+        0,
         wide("EDIT").as_ptr(),
         std::ptr::null(),
-        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP
             | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-        m,
-        edit_y,
-        cw - 2 * m,
-        edit_h,
+        l.edit.left,
+        l.edit.top,
+        l.edit.right - l.edit.left,
+        l.edit.bottom - l.edit.top,
         hwnd,
         std::ptr::null_mut(),
         instance,
         std::ptr::null_mut(),
     );
-    set_font(edit, body_font);
-    let docs = format!("{AGREEMENT}\n\n{}\n\n{POLICY}", "=".repeat(72));
+    set_font(edit, edit_font);
+    let pad = s(10) as isize;
+    SendMessageW(edit, EM_SETMARGINS, 3, (pad << 16) | pad);
+    SetWindowTheme(edit, wide("Explorer").as_ptr(), std::ptr::null());
+    let docs = format!("{AGREEMENT}\n\n{}\n\n{POLICY}", "-".repeat(72));
     let agreement = wide(&docs.replace('\n', "\r\n"));
     SendMessageW(edit, WM_SETTEXT, 0, agreement.as_ptr() as isize);
 
+    // Галочка и кнопки рисуются вручную: BS_OWNERDRAW даёт скругления и свои цвета.
     let check = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
         wide("Я принимаю пользовательское соглашение и политику использования").as_ptr(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-        m,
-        check_y,
-        cw - 2 * m,
-        check_h,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        l.margin,
+        l.check_y,
+        rc.right - 2 * l.margin,
+        l.check_h,
         hwnd,
         ID_CHECK as isize as Hmenu,
         instance,
         std::ptr::null_mut(),
     );
-    set_font(check, body_font);
-    SetFocus(check);
 
     let install = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
         wide("Установить").as_ptr(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-        cw - m - button_w,
-        btn_y,
-        button_w,
-        button_h,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        rc.right - l.margin - l.btn_w,
+        l.btn_y,
+        l.btn_w,
+        l.btn_h,
         hwnd,
         ID_INSTALL as isize as Hmenu,
         instance,
         std::ptr::null_mut(),
     );
-    set_font(install, body_font);
 
     let cancel = CreateWindowExW(
         0,
         wide("BUTTON").as_ptr(),
         wide("Отмена").as_ptr(),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-        cw - m - button_w - gap - cancel_w,
-        btn_y,
-        cancel_w,
-        button_h,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        rc.right - l.margin - l.btn_w - l.gap - l.cancel_w,
+        l.btn_y,
+        l.cancel_w,
+        l.btn_h,
         hwnd,
         ID_CANCEL as isize as Hmenu,
         instance,
         std::ptr::null_mut(),
     );
-    set_font(cancel, body_font);
+
+    let _ = (check, install, cancel);
+    SetFocus(check);
 }
 
 unsafe extern "system" fn agreement_proc(
@@ -489,23 +823,52 @@ unsafe extern "system" fn agreement_proc(
             create_agreement_controls(hwnd);
             0
         }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut ps = std::mem::zeroed::<PaintStruct>();
+            let dc = BeginPaint(hwnd, &mut ps);
+            paint_client(hwnd, dc);
+            EndPaint(hwnd, &ps);
+            0
+        }
+        WM_CTLCOLOREDIT => {
+            let dc = wparam as Hdc;
+            SetTextColor(dc, rgb(60, 60, 67));
+            SetBkColor(dc, rgb(255, 255, 255));
+            GetStockObject(WHITE_BRUSH) as isize
+        }
+        WM_DRAWITEM => {
+            let dis = &*(lparam as *const DrawItemStruct);
+            let dpi = screen_dpi();
+            match dis.ctl_id {
+                id if id == ID_CHECK as u32 => draw_check(dis, dpi),
+                id if id == ID_INSTALL as u32 => draw_button(dis, true, dpi),
+                id if id == ID_CANCEL as u32 => draw_button(dis, false, dpi),
+                _ => {}
+            }
+            1
+        }
         WM_COMMAND => {
             match (wparam & 0xffff) as i32 {
                 ID_INSTALL => {
-                    let check = GetDlgItem(hwnd, ID_CHECK);
-                    if !check.is_null() && SendMessageW(check, BM_GETCHECK, 0, 0) == BST_CHECKED {
+                    if CHECKED.load(Ordering::SeqCst) {
                         AGREED.store(true, Ordering::SeqCst);
                         DestroyWindow(hwnd);
                     } else {
-                        message_box(
-                            hwnd,
-                            "Чтобы установить ORVYN, прочитай пользовательское соглашение и политику использования и отметь галочку «Я принимаю пользовательское соглашение и политику использования».",
-                            APP_NAME,
-                        );
+                        SHOW_ERROR.store(true, Ordering::SeqCst);
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        SetFocus(GetDlgItem(hwnd, ID_CHECK));
                     }
                 }
                 ID_CANCEL => {
                     DestroyWindow(hwnd);
+                }
+                ID_CHECK => {
+                    // BS_OWNERDRAW не переключает состояние сам — храним его явно.
+                    let next = !CHECKED.load(Ordering::SeqCst);
+                    CHECKED.store(next, Ordering::SeqCst);
+                    SHOW_ERROR.store(false, Ordering::SeqCst);
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
                 _ => {}
             }
@@ -527,13 +890,16 @@ unsafe extern "system" fn agreement_proc(
 fn show_agreement() -> bool {
     unsafe {
         SetProcessDPIAware();
+        AGREED.store(false, Ordering::SeqCst);
+        CHECKED.store(false, Ordering::SeqCst);
+        SHOW_ERROR.store(false, Ordering::SeqCst);
         let dpi = screen_dpi();
         let s = |v: i32| v * dpi / 96;
         let screen_w = GetSystemMetrics(0);
         let screen_h = GetSystemMetrics(1);
 
-        let client_w = s(700).min((screen_w - 60).max(s(520)));
-        let client_h = s(620).min((screen_h - 100).max(s(440)));
+        let client_w = s(720).min((screen_w - 40).max(s(560)));
+        let client_h = s(660).min((screen_h - 80).max(s(520)));
         let style = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let mut wr = Rect { left: 0, top: 0, right: client_w, bottom: client_h };
         AdjustWindowRect(&mut wr, style, 0);
@@ -563,7 +929,8 @@ fn show_agreement() -> bool {
                 }
             },
             h_cursor: LoadCursorW(std::ptr::null_mut(), 32512 as *const u16),
-            hbr_background: 6 as Hbrush, // COLOR_WINDOW + 1
+            // Фон рисуем сами в WM_PAINT, стандартная кисть не нужна.
+            hbr_background: std::ptr::null_mut(),
             lpsz_menu_name: std::ptr::null(),
             lpsz_class_name: class_name.as_ptr(),
         };
@@ -589,6 +956,8 @@ fn show_agreement() -> bool {
             msg("Не удалось открыть окно соглашения.");
             return false;
         }
+        // Современный вид заголовка и контролов на Windows 10/11.
+        SetWindowTheme(hwnd, wide("Explorer").as_ptr(), std::ptr::null());
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
         SetFocus(GetDlgItem(hwnd, ID_CHECK));

@@ -14,6 +14,14 @@
 - Per-site scripts: the extensions button shows how many scripts are active on the current page; the panel lists matching scripts, lets you toggle them and run `GM_registerMenuCommand` commands.
 - WebView2 never downloads `.user.js` files itself: the resource filter answers 204 and only ORVYN/1.1 fetches the code.
 - Version 1.1 across browser, installer, window title, user agents and packaging.
+- New `Apple` UI preset: translucent panels, soft radii, restrained Apple blue accent and a matching start page; existing ORVYN/Chrome/Firefox presets and themes are untouched.
+- Tabs now follow the Chrome shape in the base/ORVYN presets: transparent inactive tabs, active tab merges with the toolbar, no full outline or bottom accent line.
+- Right-click on a tab opens a compact per-tab card: sound, pin, zoom, discard and “never discard this site”, using the existing IPC commands.
+- Native `title` tooltips in the chrome UI are replaced with one dark glass tooltip; focus outlines and unstyled inputs in the extensions panel were normalized.
+- Installer agreement window redrawn in native GDI: Segoe UI Variable typography, rounded card and buttons, owner-draw checkbox, inline validation instead of a modal MessageBox.
+- Duplicate settings entries removed: ad-block switch is kept in Security, password manager and extensions entries stay in their own sections.
+- Tree on the new tab finished: needle tips on every tier, candy-cane toy, pulsing star with slowly rotating rays, gifts with bows; garlands now follow each tier instead of leaving the tree silhouette and run a light wave along the wire.
+- Chrome-top garland wire got a second gold tinsel thread and bead knots; all existing garland modes, shapes and brightness settings still apply.
 - Verified: 83 unit tests, UI JS check, install/update/cancel/404 pages, catalog install/remove, per-site list/toggle/menu, light/dark install page, restart persistence.
 
 ## 1. Project Discovery

@@ -561,9 +561,35 @@
     animation: twinkle 2.8s ease-in-out infinite;
     transform-box: fill-box; transform-origin: center;
   }
+  /* Гирлянда: огоньки бегут волной по проводу, а не мигают все сразу. */
+  #nytree .gb {
+    animation: garlandPulse 2.6s ease-in-out infinite;
+    transform-box: fill-box; transform-origin: center;
+  }
+  #nytree .star-rays {
+    animation: starSpin 28s linear infinite;
+    transform-box: fill-box; transform-origin: center;
+  }
+  #nytree .star-core {
+    animation: starPulse 3.6s ease-in-out infinite;
+    transform-box: fill-box; transform-origin: center;
+  }
   @keyframes twinkle {
     0%, 100% { opacity: .45; }
     50% { opacity: 1; }
+  }
+  @keyframes garlandPulse {
+    0%, 100% { opacity: .5; }
+    42% { opacity: 1; }
+    58% { opacity: .92; }
+  }
+  @keyframes starSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes starPulse {
+    0%, 100% { transform: scale(1); opacity: .95; }
+    50% { transform: scale(1.07); opacity: 1; }
   }
   @keyframes treeSway {
     from { transform: rotate(calc(var(--tree-amp, .7deg) * -1)); }
@@ -579,10 +605,12 @@
     62% { transform: rotate(0) scale(1.08); }
     100% { transform: rotate(0) scale(1); }
   }
-  body.noanim #nytree .tree-sway, body.noanim #nytree .orn, body.noanim #nytree .tl { animation: none; }
+  body.noanim #nytree .tree-sway, body.noanim #nytree .orn, body.noanim #nytree .tl,
+  body.noanim #nytree .gb, body.noanim #nytree .star-rays, body.noanim #nytree .star-core { animation: none; }
   @media (max-width: 1080px) { #nytree { display: none !important; } }
   @media (prefers-reduced-motion: reduce) {
-    #nytree .tree-sway, #nytree .orn, #nytree .tl { animation: none; }
+    #nytree .tree-sway, #nytree .orn, #nytree .tl,
+    #nytree .gb, #nytree .star-rays, #nytree .star-core { animation: none; }
   }
 
   .wrap { position: relative; z-index: 1; display: flex; flex-direction: column;
@@ -925,6 +953,81 @@
   body.style-firefox .light .tile .logo { color: #fff; }
   body.style-firefox .amoled .tile { background: #000000; border-color: #1a1a1a; color: #e8eaed; }
   body.style-firefox .amoled .tile:hover { background: #1a1a1a; border-color: #333333; }
+
+  /* ---------- Apple: чистая стартовая страница со стеклянной строкой ---------- */
+  body.style-apple {
+    padding: clamp(42px, 10vh, 112px) 24px 40px;
+    color: #1d1d1f;
+  }
+  /* Фон меняем только без обоев: выбранные пользователем обои остаются. */
+  body.style-apple.wall-none { background: #f5f5f7; }
+  body.style-apple.dark, body.style-apple.amoled { color: #f5f5f7; }
+  body.style-apple.dark.wall-none { background: #1c1c1e; }
+  body.style-apple.amoled.wall-none { background: #000000; }
+  body.style-apple .orb, body.style-apple .wordmark, body.style-apple .clock,
+  body.style-apple .date, body.style-apple .badge, body.style-apple .hint,
+  body.style-apple .sign, body.style-apple .nycd { display: none !important; }
+  body.style-apple .wrap { margin-top: 46px; }
+  body.style-apple .search { width: min(620px, calc(100vw - 48px)); max-width: none; margin-top: 0; }
+  body.style-apple .search input {
+    height: 50px; border-radius: 14px; padding: 0 56px 0 50px; font-size: 16px;
+    background: rgba(255,255,255,.72); color: #1d1d1f;
+    border: 1px solid rgba(0,0,0,.08);
+    box-shadow: 0 8px 28px rgba(0,0,0,.08), inset 0 1px 0 rgba(255,255,255,.8);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+  }
+  body.style-apple .search input:hover { background: rgba(255,255,255,.86); }
+  body.style-apple .search input:focus {
+    background: #fff; border-color: rgba(0,122,255,.45);
+    box-shadow: 0 0 0 3px rgba(0,122,255,.16), 0 8px 28px rgba(0,0,0,.1);
+  }
+  body.style-apple .search input::placeholder { color: #8e8e93; }
+  body.style-apple .search .go { left: 16px; right: auto; top: 13px; width: 24px; height: 24px;
+                                 background: transparent; box-shadow: none; cursor: default; }
+  body.style-apple .search .go:hover { transform: none; filter: none; }
+  body.style-apple .search .go svg { width: 22px; height: 22px; stroke: #8e8e93; stroke-width: 2; }
+  body.style-apple.dark .search input, body.style-apple.amoled .search input {
+    background: rgba(44,44,46,.78); color: #f5f5f7;
+    border-color: rgba(255,255,255,.1);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  body.style-apple.dark .search input:hover, body.style-apple.amoled .search input:hover {
+    background: rgba(58,58,60,.9);
+  }
+  body.style-apple.dark .search input:focus, body.style-apple.amoled .search input:focus {
+    background: #2c2c2e; border-color: rgba(10,132,255,.65);
+    box-shadow: 0 0 0 3px rgba(10,132,255,.22), 0 10px 30px rgba(0,0,0,.35);
+  }
+  body.style-apple.dark .search input::placeholder,
+  body.style-apple.amoled .search input::placeholder { color: #8e8e93; }
+  body.style-apple .tiles { gap: 14px; margin-top: 30px; max-width: 660px; }
+  body.style-apple .tile {
+    width: 98px; height: 100px; border-radius: 16px; background: rgba(255,255,255,.66);
+    border: 1px solid rgba(0,0,0,.06); color: #1d1d1f;
+    box-shadow: 0 6px 20px rgba(0,0,0,.06);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  body.style-apple .tile:hover { background: #fff; border-color: rgba(0,0,0,.1); }
+  body.style-apple.dark .tile, body.style-apple.amoled .tile {
+    background: rgba(44,44,46,.72); border-color: rgba(255,255,255,.08); color: #f5f5f7;
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  body.style-apple.dark .tile:hover, body.style-apple.amoled .tile:hover {
+    background: #3a3a3c; border-color: rgba(255,255,255,.14);
+  }
+  body.style-apple .tile .logo { border-radius: 11px; }
+  body.style-apple .cust {
+    border-radius: 12px; border: 1px solid rgba(0,0,0,.08); background: rgba(255,255,255,.8);
+    color: #1d1d1f; box-shadow: 0 8px 24px rgba(0,0,0,.1);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  }
+  body.style-apple.dark .cust, body.style-apple.amoled .cust {
+    background: rgba(44,44,46,.82); border-color: rgba(255,255,255,.1); color: #f5f5f7;
+  }
+  body.style-apple .cust svg { stroke: currentColor; }
+  body.style-apple .editlink { color: #6e6e73; }
+  body.style-apple.dark .editlink, body.style-apple.amoled .editlink { color: #a1a1a6; }
 </style>
 </head>
 <body class="{{THEME}} {{WALL}} {{STYLE}} {{SEARCH_STYLE}}">
@@ -2495,9 +2598,6 @@
         '<radialGradient id="starglow"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/>' +
         '<stop offset=".45" stop-color="#ffd166" stop-opacity=".28"/>' +
         '<stop offset="1" stop-color="#ffd166" stop-opacity="0"/></radialGradient>' +
-        '<filter id="tstar" x="-60%" y="-60%" width="220%" height="220%">' +
-        '<feGaussianBlur stdDeviation="3" result="b"/><feMerge>' +
-        '<feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
         '</defs>' +
         '<ellipse cx="120" cy="344" rx="88" ry="9" fill="' + (light ? "#78939f" : "#000000") + '" opacity=".16"/>' +
         '<g class="tree-sway">' +
@@ -2532,6 +2632,25 @@
       }
       svg += '</g>';
 
+      // Кончики хвои: короткие иглы на зубцах ярусов. Силуэт перестаёт быть
+      // гладким треугольником и читается как ветки.
+      svg += '<g stroke="' + g1 + '" stroke-width="1.1" stroke-linecap="round" opacity=".8">';
+      for (const t of tiers) {
+        for (let i = 1; i <= t.steps; i++) {
+          const f = i / t.steps;
+          const y = t.top + t.h * f;
+          for (const side of [-1, 1]) {
+            const x = cx + side * t.half * (0.24 + 0.76 * f);
+            const d = side;
+            svg += '<path d="M' + x.toFixed(1) + ' ' + y.toFixed(1) +
+              ' l' + (d * 3.4).toFixed(1) + ' 4.2 M' + x.toFixed(1) + ' ' + y.toFixed(1) +
+              ' l' + (d * 0.8).toFixed(1) + ' 5.6 M' + x.toFixed(1) + ' ' + y.toFixed(1) +
+              ' l' + (d * 5.2).toFixed(1) + ' 1.2"/>';
+          }
+        }
+      }
+      svg += '</g>';
+
       if (TREE_SNOW) {
         // Снег лежит на верхних кромках веток: тонкая линия + мягкие комки
         // на кончиках, а не белый конус поверх всей ёлки.
@@ -2559,30 +2678,62 @@
       }
 
       if (TREE_GARLAND) {
-        const curves = [
-          [96, 100, 120, 122, 144, 100],
-          [72, 170, 120, 202, 168, 170],
-          [50, 238, 120, 274, 190, 238],
-          [34, 96, 120, 116, 206, 96]
+        // Гирлянды крепим к краям ярусов и провисаем к центру. Раньше кривые
+        // выходили за силуэт ёлки; теперь каждая дуга считается по ширине
+        // своего яруса, поэтому огоньки всегда лежат на ветках.
+        const specs = [
+          { top: 70, half: 50, h: 78, f: 0.64, sag: 1.03 },
+          { top: 110, half: 68, h: 96, f: 0.60, sag: 1.03 },
+          { top: 152, half: 84, h: 116, f: 0.58, sag: 1.02 },
+          { top: 198, half: 98, h: 136, f: 0.70, sag: 0.92 }
         ];
         const qp = (a, b, c, d, e, f, t) => [
           (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * e,
           (1 - t) * (1 - t) * b + 2 * (1 - t) * t * d + t * t * f
         ];
-        svg += '<g fill="none" stroke="#d9b45b" stroke-width=".9" opacity=".62">';
-        for (const q of curves) svg += '<path d="M' + q[0] + ' ' + q[1] + ' Q' + q[2] + ' ' + q[3] + ' ' + q[4] + ' ' + q[5] + '"/>';
-        svg += '</g><g>';
+        const garlands = [];
+        for (const t of specs) {
+          const y0 = t.top + t.h * t.f;
+          const half = t.half * (0.24 + 0.76 * t.f);
+          const x0 = cx - half * 0.94;
+          const x1 = cx + half * 0.94;
+          // Контрольная точка квадратичной кривой: середина провиса.
+          const yc = y0 + 2 * ((t.top + t.h * t.sag) - y0);
+          garlands.push([x0, y0, cx, yc, x1, y0]);
+        }
+
+        // Тонкий провод с лёгким тёплым свечением.
+        svg += '<g fill="none" stroke-linecap="round">';
+        for (const q of garlands) {
+          svg += '<path d="M' + q[0].toFixed(1) + ' ' + q[1].toFixed(1) + ' Q' + q[2].toFixed(1) +
+            ' ' + q[3].toFixed(1) + ' ' + q[4].toFixed(1) + ' ' + q[5].toFixed(1) +
+            '" stroke="#d9b45b" stroke-width="1.5" opacity=".18"/>';
+          svg += '<path d="M' + q[0].toFixed(1) + ' ' + q[1].toFixed(1) + ' Q' + q[2].toFixed(1) +
+            ' ' + q[3].toFixed(1) + ' ' + q[4].toFixed(1) + ' ' + q[5].toFixed(1) +
+            '" stroke="#f0cf7a" stroke-width=".8" opacity=".66"/>';
+        }
+        svg += '</g>';
+
+        // Лампочки: мягкое гало + яркая точка + блик. Гало без filter,
+        // чтобы анимация opacity не пересчитывала тяжёлый blur каждый кадр.
         let k = 0;
-        for (const q of curves) {
-          for (const t of [0.14, 0.34, 0.54, 0.74, 0.92]) {
+        const perGarland = 8;
+        for (const q of garlands) {
+          for (let i = 0; i < perGarland; i++) {
+            const t = 0.07 + (i / (perGarland - 1)) * 0.86;
             const p = qp(q[0], q[1], q[2], q[3], q[4], q[5], t);
             const c = pal[k % pal.length];
-            svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.2" fill="' + c + '" opacity=".16"/>' +
-              '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="1.55" fill="' + c + '"/>';
+            const delay = (-((k * 0.21) % 2.6)).toFixed(2);
+            const r = i % 3 === 0 ? 2.05 : 1.8;
+            svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) +
+              '" r="5" fill="' + c + '" opacity=".13"/>' +
+              '<circle class="gb" style="animation-delay:' + delay + 's" cx="' + p[0].toFixed(1) +
+              '" cy="' + p[1].toFixed(1) + '" r="' + r + '" fill="' + c + '"/>' +
+              '<circle cx="' + (p[0] - 0.5).toFixed(1) + '" cy="' + (p[1] - 0.6).toFixed(1) +
+              '" r=".55" fill="#fff" opacity=".7"/>';
             k++;
           }
         }
-        svg += '</g>';
       }
 
       // Тёплые огоньки по ярусам: мягкое свечение без тяжёлого filter.
@@ -2618,7 +2769,7 @@
           // иначе при 12 игрушках низ остаётся пустым.
           const [x, y] = spots[Math.floor((i + 0.5) * spots.length / count)];
           const color = pal[i % pal.length];
-          const kind = i % 6;
+          const kind = i % 7;
           const s = 0.85 + ((i * 7) % 5) * 0.06;
           let shape = "";
           if (kind === 0) {
@@ -2645,10 +2796,15 @@
             }
             shape = '<g stroke="' + color + '" stroke-width="1.15" stroke-linecap="round">' + arms +
               '</g><circle cx="0" cy="5" r="1.1" fill="#fff" opacity=".8"/>';
-          } else {
+          } else if (kind === 5) {
             shape = '<rect x="-4" y="1" width="8" height="8" rx="1" fill="' + color + '"/>' +
               '<rect x="-4.6" y=".2" width="9.2" height="2.4" rx=".8" fill="#fff" opacity=".35"/>' +
               '<path d="M0 1v8M-4 4h8" stroke="#ffe3a6" stroke-width="1.1"/>';
+          } else {
+            // Ледяная карамель: белая трость с красной спиралью.
+            shape = '<path d="M-3 12 L-3 3 Q-3 -2 1.5 -2 Q5 -2 5 1.5" fill="none" stroke="#f7fbff" stroke-width="3.2" stroke-linecap="round"/>' +
+              '<path d="M-3 12 L-3 3 Q-3 -2 1.5 -2 Q5 -2 5 1.5" fill="none" stroke="#e5484d" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="1.6 2.2"/>' +
+              '<path d="M-2.2 10.5 L-2.2 3" stroke="#fff" stroke-width=".8" opacity=".8" stroke-linecap="round"/>';
           }
           svg += '<g class="orn" data-i="' + i + '"><g transform="translate(' + x + ' ' + y + ') scale(' + s.toFixed(2) + ')">' +
             '<line x1="0" y1="0" x2="0" y2="2" stroke="#d9b45b" stroke-width=".8"/>' +
@@ -2694,11 +2850,13 @@
           return p.trim();
         };
         svg += '<circle cx="120" cy="22" r="30" fill="url(#starglow)"/>' +
-          '<g stroke="#ffe9a8" stroke-width=".8" opacity=".4" stroke-linecap="round">' +
+          '<g class="star-rays" stroke="#ffe9a8" stroke-width=".8" opacity=".4" stroke-linecap="round">' +
           '<path d="M120 2v6M120 36v6M100 22h6M134 22h6M106 8l4 4M134 32l4 4M134 12l-4 4M106 32l-4 4"/>' +
           '</g>' +
-          '<polygon points="' + star(120, 22, 15, 6.4, 5) + '" fill="#ffd166" stroke="#fff2b0" stroke-width=".9" filter="url(#tstar)"/>' +
-          '<polygon points="' + star(120, 22, 9, 3.8, 5) + '" fill="#fff3bd" opacity=".75"/>';
+          '<g class="star-core">' +
+          '<polygon points="' + star(120, 22, 15, 6.4, 5) + '" fill="#ffd166" stroke="#fff2b0" stroke-width=".9"/>' +
+          '<polygon points="' + star(120, 22, 9, 3.8, 5) + '" fill="#fff3bd" opacity=".75"/>' +
+          '</g>';
       }
       svg += '</g></svg>';
       host.innerHTML = svg;
@@ -2736,7 +2894,7 @@
         return {
           active: document.body.classList.contains("nytree-on"),
           toys: host.querySelectorAll(".orn").length,
-          star: !!host.querySelector("polygon[filter]"),
+          star: !!host.querySelector(".star-core"),
           gifts: TREE_GIFTS,
           wind: wind
         };

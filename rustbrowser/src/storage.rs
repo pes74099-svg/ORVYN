@@ -352,7 +352,7 @@ pub struct Settings {
     /// Жесты правой кнопкой мыши: назад/вперёд и прокрутка.
     pub mouse_gestures: bool,
     /// Пресет интерфейса: "orvyn" (по умолчанию, Chrome-подобный свой),
-    /// "chrome" (точный Chrome) или "firefox".
+    /// "chrome" (точный Chrome), "firefox" (Proton) или "apple" (стекло и мягкие скругления).
     pub ui_style: String,
     /// Стиль поисковой строки на новой вкладке: chrome | orvyn | firefox.
     /// Независим от общего пресета интерфейса, чтобы строку можно было менять отдельно.
@@ -597,7 +597,10 @@ impl Settings {
         ) {
             self.ui_font = "segoe".to_string();
         }
-        if !matches!(self.ui_style.as_str(), "orvyn" | "chrome" | "firefox") {
+        if !matches!(
+            self.ui_style.as_str(),
+            "orvyn" | "chrome" | "firefox" | "apple"
+        ) {
             // Chrome — основной пресет по умолчанию (согласовано с Settings::default).
             self.ui_style = "chrome".to_string();
         }
@@ -2677,6 +2680,12 @@ mod tests {
         s.ui_style = "orvyn".into();
         s.sanitize_appearance();
         assert_eq!(s.ui_style, "orvyn");
+
+        // Apple — такой же полноценный пресет, сохранённый выбор не сбрасывается.
+        let mut s = Settings::default();
+        s.ui_style = "apple".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "apple");
 
         let mut s = Settings::default();
         s.ui_style = "netscape".into();

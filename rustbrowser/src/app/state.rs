@@ -56,6 +56,7 @@ impl App {
                     "frozen": t.frozen,
                     "wid": t.webview.is_some(),
                     "msBlock": self.ms_block_reason(i),
+                    "canDiscard": self.can_discard(i),
                     "favicon": t.favicon,
                     "scrollY": t.last_scroll.1.round() as i64,
                     "group": t.group,
@@ -242,6 +243,7 @@ impl App {
                     "sleeping": t.webview.is_none(),
                     "frozen": t.frozen,
                     "block": self.ms_block_reason(i),
+                    "canDiscard": self.can_discard(i),
                 })
             })
             .collect();
