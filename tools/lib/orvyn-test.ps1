@@ -10,6 +10,9 @@ function Start-OrvynTest {
     Where-Object { $_.CommandLine -match "--profile\s+$([regex]::Escape($Profile))" } |
     ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null }
   New-Item -ItemType Directory -Force $AppData, $LocalAppData | Out-Null
+  # Clean isolated profile: a stale recovery banner or panel state from a
+  # previous killed run would make the first click toggle instead of open.
+  Remove-Item (Join-Path $AppData "Orvyn") -Recurse -Force -ErrorAction SilentlyContinue
   $oldA=$env:APPDATA; $oldL=$env:LOCALAPPDATA; $oldP=$env:ORVYN_CDP_PORT
   $env:APPDATA=$AppData; $env:LOCALAPPDATA=$LocalAppData; $env:ORVYN_CDP_PORT="$Port"
   try { $p = Start-Process -FilePath $Exe -ArgumentList @("--profile",$Profile) -PassThru } finally {
