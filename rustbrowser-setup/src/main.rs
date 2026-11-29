@@ -368,7 +368,7 @@ const RU: Texts = Texts {
     error_write: "Нет доступа на запись: ",
     agreement: AGREEMENT,
     policy: POLICY,
-    webview_missing: "На компьютере не найден Microsoft Edge WebView2 Runtime.\n\nORVYN работает поверх него, поэтому после установки его нужно поставить отдельно. Это бесплатно и ставится один раз:\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nУстановка ORVYN продолжится.",
+    webview_missing: "Не удалось автоматически установить Microsoft Edge WebView2 Runtime.\n\nORVYN работает поверх него. Установите его вручную с официального сайта (бесплатно, один раз):\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nУстановка ORVYN продолжится.",
     install_failed: "Установка не удалась:\n\n",
     install_path_failed: "Не удалось установить ORVYN:\n\n",
     startup_failed: "Не удалось запустить установщик.",
@@ -403,7 +403,7 @@ const EN: Texts = Texts {
     error_write: "No write access: ",
     agreement: AGREEMENT_EN,
     policy: POLICY_EN,
-    webview_missing: "Microsoft Edge WebView2 Runtime was not found on this computer.\n\nORVYN runs on it, so it must be installed separately after setup. It is free and installed once:\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nORVYN setup will continue.",
+    webview_missing: "Could not automatically install Microsoft Edge WebView2 Runtime.\n\nORVYN runs on it. Please install it manually from the official site (free, once):\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nORVYN setup will continue.",
     install_failed: "Installation failed:\n\n",
     install_path_failed: "Could not install ORVYN:\n\n",
     startup_failed: "Could not start the installer.",
@@ -1415,7 +1415,8 @@ unsafe fn draw_check(dis: &DrawItemStruct, dpi: i32) {
     let checked = CHECKED.load(Ordering::SeqCst);
     let focus = dis.item_state & ODS_FOCUS != 0;
     let box_size = s(22);
-    let bx = rc.left;
+    // Отступ слева, чтобы кольцо фокуса (-2 px) не обрезалось краем контрола.
+    let bx = rc.left + s(3);
     let by = rc.top + (rc.bottom - rc.top - box_size) / 2;
     let box_rc = Rect {
         left: bx,
@@ -2111,7 +2112,7 @@ fn main() {
         }
     };
 
-    if !webview_runtime_present() {
+    if !webview_runtime_present() && !ensure_webview_runtime() {
         msg(t().webview_missing);
     }
     match install(&target) {
@@ -2400,6 +2401,43 @@ fn webview_runtime_present() -> bool {
             .map(|it| it.flatten().any(|e| e.path().join("EBWebView").is_dir()))
             .unwrap_or(false)
     })
+}
+
+/// Ставит WebView2 Runtime автоматически, если его нет. Используем официальный
+/// Evergreen-буstrapper Microsoft: он ставит последнюю версию и обновляется сам.
+/// Ничего не качаем, если Runtime уже присутствует.
+fn ensure_webview_runtime() -> bool {
+    if webview_runtime_present() {
+        return true;
+    }
+    let dir = env::temp_dir().join("orvyn-webview2-runtime");
+    if fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let bootstrap = dir.join("MicrosoftEdgeWebview2Setup.exe");
+    let quoted = ps_quote(&bootstrap.to_string_lossy());
+    let script = format!(
+        "$ErrorActionPreference='Stop'; try {{ \
+         Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' \
+         -OutFile {quoted} -UseBasicParsing; \
+         Start-Process -FilePath {quoted} -ArgumentList '/silent','/install' -Wait \
+         }} catch {{ exit 1 }}",
+        quoted = quoted
+    );
+    let ok = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let _ = fs::remove_file(&bootstrap);
+    webview_runtime_present() || ok
 }
 
 fn install(target: &Path) -> Result<PathBuf, String> {
