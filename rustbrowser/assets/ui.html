@@ -450,7 +450,7 @@
   /* Значок загрузки как в Firefox: стрелка в лоток. Во время загрузки
      стрелка скрыта, вокруг неё тонкое кольцо прогресса; после завершения
      стрелка подсвечивается акцентом, без пустых кружков и бейджей. */
-  #downloads .dlicon { width: 18px; height: 18px; fill: currentColor; stroke: none;
+  #downloads .dlicon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
                        transition: opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
   #downloads .dlring { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
                        translate: -50% -50%; border-radius: 50%; pointer-events: none; opacity: 0;
@@ -1875,7 +1875,7 @@
       <svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 17l-5.3 2.8 1.1-5.9L3.5 9.8l5.9-.8z"/></svg>
     </button>
     <button class="btn" id="downloads" title="Загрузки">
-      <svg class="dlicon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.25.625a.625.625 0 0 0-1.25 0l0 8.323-3.308-3.309a.626.626 0 0 0-.885.885L7.285 11l.681 0 4.477-4.476a.626.626 0 0 0-.885-.885L8.25 8.947l0-8.322z"/><path d="M12.25 15a2 2 0 0 0 2-2l0-1.375a.625.625 0 0 0-1.25 0l0 1.525-.6.6-9.55 0-.6-.6 0-1.525a.625.625 0 0 0-1.25 0L1 13a2 2 0 0 0 2 2l9.25 0z"/></svg>
+      <svg class="dlicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
       <span class="dlring" id="dlring"></span>
     </button>
     <button class="btn" id="musicbtn" title="Музыка">
@@ -1889,11 +1889,11 @@
       <svg viewBox="0 0 24 24"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>
     </button>
     <button class="btn extbtn" id="extbtn" title="Расширения и скрипты">
-      <svg viewBox="4 2 16 20"><path d="M9 3h3a2 2 0 1 1 4 0h3v5a2 2 0 1 0 0 4v4h-5a2 2 0 1 1-4 0H5v-5a2 2 0 1 0 0-4V3z"/></svg>
+      <svg viewBox="4 2 16 20" stroke-width="2"><path d="M9 3h3a2 2 0 1 1 4 0h3v5a2 2 0 1 0 0 4v4h-5a2 2 0 1 1-4 0H5v-5a2 2 0 1 0 0-4V3z"/></svg>
       <span class="extbadge" id="extbadge"></span>
     </button>
     <button class="btn profilebtn" id="profilebtn" title="Профиль" data-profile-id="default" data-profile-color="#4285f4">
-      <span class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span>
+      <span class="avatar"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg></span>
     </button>
     <button class="btn" id="menu" title="Меню и настройки">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
@@ -6990,7 +6990,7 @@
         // Как в Firefox: на кнопке профиля значок человека, а не буква имени.
         if (av.dataset.ffAvatar !== "1") {
           av.dataset.ffAvatar = "1";
-          av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>';
+          av.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg>';
         }
         const title = (s.guest ? "Гостевой режим" : (s.profileName || "Профиль")) + " — профили (Ctrl+Shift+M)";
         if (pb.title !== title) pb.title = title;
