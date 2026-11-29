@@ -1002,6 +1002,12 @@
   .userr { margin-top: 8px; color: var(--danger); font-size: 10.5px; line-height: 1.45; }
   .usdlg .pdact { margin-top: 14px; flex: 0 0 auto; }
   body.light .usprompt { background: color-mix(in srgb, #000 38%, transparent); }
+  /* Диалог установки не должен просвечивать обои/newtab и съезжать с центра:
+     в WebView2 полупрозрачные слои иногда компонятся с артефактами. */
+  #usdlg.usprompt { left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.72); opacity: 1; }
+  #usdlg .usdlg { background: var(--surface); opacity: 1; }
+  body.light #usdlg .usdlg { background: #fff; }
+  body.amoled #usdlg .usdlg { background: #0b0b0b; }
   .pwval { font-family: Consolas, monospace; letter-spacing: 1px; }
   .ai-chat { display: flex; flex-direction: column; gap: 7px; padding: 2px 9px 9px; }
   .ai-msg { position: relative; padding: 8px 30px 8px 10px; border-radius: 10px; font-size: 11.5px;
