@@ -235,6 +235,16 @@ pub fn warning_page(url: &str, reason: Option<&str>, light: bool) -> String {
         })
         .unwrap_or_default();
     let theme = if light { "light" } else { "dark" };
+    // JSON-строка внутри <script>: экранируем HTML-чувствительные символы,
+    // иначе адрес с "</script>" закрывает тег и выполняет чужой скрипт на
+    // доверенной странице предупреждения (обход allowbad).
+    let url_js = serde_json::to_string(url)
+        .unwrap_or_else(|_| "\"\"".to_string())
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
     format!(
         r#"<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Опасный сайт</title>
 <style>
@@ -271,7 +281,7 @@ function home(){{ try {{ window.ipc.postMessage(JSON.stringify({{ rb: "gonav", u
         theme = theme,
         u = u,
         why = why,
-        url_js = serde_json::to_string(url).unwrap_or_else(|_| "\"\"".to_string()),
+        url_js = url_js,
     )
 }
 
@@ -328,5 +338,20 @@ mod tests {
         assert!(dangerous_download("C:\\x\\invoice.pdf.exe", "").unwrap().contains("двойное"));
         assert!(dangerous_download("C:\\x\\photo.jpg", "").is_none());
         assert!(dangerous_download("C:\\x\\archive.zip", "").is_none());
+    }
+
+    #[test]
+    fn warning_page_cannot_be_broken_out_of_script() {
+        let html = warning_page(
+            "https://malware.wicar.org/</script><script>alert(1)</script>",
+            Some("<b>причина</b>"),
+            false,
+        );
+        assert_eq!(html.matches("</script>").count(), 1, "лишний </script> из URL");
+        assert!(!html.contains("<script>alert(1)"));
+        assert!(html.contains("\\u003c/script\\u003e"));
+        // Причина тоже не должна вставлять живой HTML.
+        assert!(!html.contains("<b>причина</b>"));
+        assert!(html.contains("&lt;b&gt;причина&lt;/b&gt;"));
     }
 }
