@@ -23,6 +23,18 @@ impl App {
             crate::logging::warn("page IPC: привилегированное сообщение от веб-страницы отклонено");
             return;
         }
+        // Действия, которые может инициировать только пользователь активной
+        // вкладки. Фоновая страница (рекламный iframe, старая вкладка) не должна
+        // закрывать вкладки, звать hotkey, включать fullscreen или открывать окна.
+        let active = self.tabs.get(self.active).map(|t| t.id) == Some(id);
+        if !active
+            && matches!(
+                kind,
+                "key" | "fullscreen" | "gesture" | "pointer" | "escape" | "newtab" | "proxytab"
+            )
+        {
+            return;
+        }
         match kind {
             "gm" => {
                 self.on_gm_message(id, &v);
