@@ -163,7 +163,9 @@
     pointer-events: none; z-index: 2; box-shadow: 0 0 0 2px var(--chrome-bar, var(--surface)); }
   .extbadge.on { display: block; }
   .profilebtn .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-                        color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 3px color-mix(in srgb, #000 25%, transparent); }
+                        color: #fff; font-size: 12px; font-weight: 700;
+                         box-shadow: inset 0 2px 2px rgba(255,255,255,.32), inset 0 -2px 4px rgba(0,0,0,.14),
+                                     0 1px 3px color-mix(in srgb, #000 25%, transparent); }
   .profilebtn:hover .avatar { filter: brightness(1.1); }
   body.style-chrome #toolbar { height: 42px; }
   body.style-chrome .btn { width: 32px; height: 32px; }
@@ -867,7 +869,8 @@
   /* ---------- каталог userscripts в панели расширений ---------- */
   /* Каталог userscripts: шире обычной панели и с собственной прокруткой
      списка, чтобы шапка, вкладки и поиск не уезжали при листании. */
-  #panel.extwide { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - var(--chrome-top, 88px) - 8px);
+  #panel.extwide { width: min(640px, calc(100vw - 24px));
+    height: calc(100vh - var(--chrome-top, 88px) - 12px); max-height: none;
     display: flex; flex-direction: column; overflow: hidden; }
   #panel.extwide > * { flex: 0 0 auto; }
   #panel.extwide #usbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -1622,22 +1625,22 @@
   body[data-ui-preset="chrome"] #fwd svg,
   body[data-ui-preset="chrome"] #reload svg,
   body[data-ui-preset="chrome"] #home svg { width: 22px; height: 22px; }
-  body[data-ui-preset="chrome"] #menu svg { width: 20px; height: 20px; }
-  /* Кнопка расширений в Chrome-пресете: значок пазла занимает меньше
-     площади viewBox, поэтому рисуем его чуть крупнее остальных кнопок. */
-  /* Иконки в стиле Firefox: чуть крупнее, без размытия и без обрезки. */
+  /* Иконки тулбара — как в Chrome: 18 px, тонкий штрих, без размытия. */
   body[data-ui-preset="chrome"] .btn svg,
   body[data-ui-preset="chrome"] #extbtn svg {
-    width: 20px; height: 20px; shape-rendering: geometricPrecision;
-    -webkit-font-smoothing: antialiased;
+    width: 18px; height: 18px; stroke-width: 1.7;
+    shape-rendering: geometricPrecision; -webkit-font-smoothing: antialiased;
   }
-  body[data-ui-preset="chrome"] #profilebtn .avatar svg { width: 20px; height: 20px; }
-  body[data-ui-preset="chrome"] #downloads .dlicon { width: 20px; height: 20px; }
+  body[data-ui-preset="chrome"] #menu svg { width: 18px; height: 18px; }
+  /* Профиль в Chrome — небольшой цветной круг с белым человечком. */
+  body[data-ui-preset="chrome"] #profilebtn .avatar svg { width: 14px; height: 14px; }
+  body[data-ui-preset="chrome"] #downloads .dlicon { width: 18px; height: 18px; stroke-width: 1.7; }
   body[data-ui-preset="chrome"] #downloads .dlring { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 28px; height: 28px; }
   body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
-  body[data-ui-preset="chrome"] .profilebtn .avatar { width: 24px; height: 24px; font-size: 11px; }
-  body[data-ui-preset="chrome"] .extbadge { min-width: 15px; height: 15px; line-height: 15px; font-size: 9px; top: -2px; right: -2px; }
+  body[data-ui-preset="chrome"] .profilebtn .avatar { width: 20px; height: 20px; font-size: 11px; }
+  body[data-ui-preset="chrome"] .extbadge { min-width: 15px; height: 15px; line-height: 15px; font-size: 9px; top: -2px; right: -2px;
+    background: #e0251f; color: #fff; }
 
   body[data-ui-preset="chrome"] #omni {
     height: 34px; margin: 0 9px; padding: 0 4px 0 10px; border-radius: 9999px;
@@ -1656,7 +1659,7 @@
   body[data-ui-preset="chrome"] #omni .lock svg { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 30px; height: 30px; margin-right: 0; }
   body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
-  body[data-ui-preset="chrome"] #profilebtn .avatar { width: 24px; height: 24px; }
+  body[data-ui-preset="chrome"] #profilebtn .avatar { width: 20px; height: 20px; }
 
   body[data-ui-preset="chrome"].suggesting #tabbar { background: var(--chrome-frame); }
   body[data-ui-preset="chrome"].suggesting #toolbar { background: var(--chrome-bar); }
@@ -1709,6 +1712,26 @@
   #tabmenu .mi.off:hover { background: none; }
   #tabmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--muted); }
   #tabmenu .sep { height: 1px; margin: 5px 6px; background: var(--surface3); }
+
+  /* Минималистичное меню полосы закладок: как в macOS — стекло, один акцент,
+     никаких тяжёлых иконок и лишних отступов. */
+  #bmmenu {
+    position: fixed; z-index: 80; min-width: 214px; max-width: min(300px, calc(100vw - 12px));
+    padding: 5px; border-radius: 10px; color: var(--text); font-size: 13px;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border: 1px solid color-mix(in srgb, var(--surface3) 78%, transparent);
+    box-shadow: 0 12px 32px color-mix(in srgb, #000 38%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
+    contain: paint layout;
+  }
+  #bmmenu.hidden { display: none; }
+  #bmmenu .mi { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 9px;
+                border-radius: 6px; cursor: pointer; white-space: nowrap;
+                overflow: hidden; text-overflow: ellipsis; }
+  #bmmenu .mi:hover { background: var(--accent); color: var(--accent-fg, #fff); }
+  #bmmenu .mi .k { margin-left: auto; font-size: 11px; opacity: .55; flex-shrink: 0; }
+  #bmmenu .sep { height: 1px; margin: 4px 7px; background: color-mix(in srgb, var(--surface3) 85%, transparent); }
 
   /* Компактные настройки одной вкладки: открываются из ПКМ по вкладке. */
   #tabsettings {
@@ -1893,7 +1916,7 @@
       <span class="extbadge" id="extbadge"></span>
     </button>
     <button class="btn profilebtn" id="profilebtn" title="Профиль" data-profile-id="default" data-profile-color="#4285f4">
-      <span class="avatar"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg></span>
+      <span class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
     </button>
     <button class="btn" id="menu" title="Меню и настройки">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
@@ -1909,6 +1932,7 @@
   <div id="usdlg" class="usprompt hidden"></div>
   <div id="tabcard" aria-hidden="true"></div>
   <div id="tabmenu" class="hidden"></div>
+  <div id="bmmenu" class="hidden"></div>
   <div id="tabsettings" class="hidden"></div>
   <div id="mstip" class="hidden"></div>
   <div id="downloadBubble" class="hidden">
@@ -6808,11 +6832,10 @@
     if (addBtn) addBtn.onclick = () => ipc({ cmd: "bookmark" });
     const allBtn = bb.querySelector(".bm-all");
     if (allBtn) allBtn.onclick = () => ipc({ cmd: "panel", name: "bookmarks" });
-    // Правый клик по пустому месту полосы — быстро добавить текущую страницу.
+    // Правый клик по полосе — меню настроек; по закладке — её пункты.
     bb.oncontextmenu = (ev) => {
       if (ev.target.closest("[data-bm]")) return;
-      ev.preventDefault();
-      ipc({ cmd: "bookmark" });
+      showBmMenu(ev, null);
     };
     bb.querySelectorAll("[data-bm]").forEach((el) => {
       const url = el.getAttribute("data-bm");
@@ -6821,7 +6844,7 @@
         ipc({ cmd: "navigate", text: url });
       };
       el.oncontextmenu = (ev) => {
-        ev.preventDefault();
+        showBmMenu(ev, url);
       };
       el.ondragstart = (ev) => { bmDragId = url; ev.dataTransfer.setData("text/plain", url); ev.dataTransfer.effectAllowed = "move"; };
       el.ondragover = (ev) => { ev.preventDefault(); ev.dataTransfer.dropEffect = "move"; };
@@ -6834,6 +6857,53 @@
       };
     });
   }
+
+  // ПКМ по полосе закладок: компактное меню настроек, как в macOS.
+  function hideBmMenu() {
+    const el = $("bmmenu");
+    if (el) el.classList.add("hidden");
+  }
+  function showBmMenu(ev, url) {
+    const el = $("bmmenu");
+    if (!el) return;
+    ev.preventDefault();
+    let title = url || "";
+    if (url) {
+      const b = (st.bookmarks || []).find((x) => x.url === url);
+      if (b && b.title) title = b.title;
+    }
+    let h = "";
+    if (url) {
+      h += '<div class="mi" data-bma="open">' + esc(title) + '</div><div class="sep"></div>';
+    } else {
+      h += '<div class="mi" data-bma="add">Добавить текущую страницу<span class="k">⌘D</span></div>';
+    }
+    h += '<div class="mi" data-bma="all">Все закладки<span class="k">⇧⌘O</span></div>' +
+         '<div class="sep"></div>' +
+         '<div class="mi" data-bma="hide">Скрыть панель закладок<span class="k">⇧⌘B</span></div>';
+    if (url) h += '<div class="mi" data-bma="del">Удалить закладку</div>';
+    el.innerHTML = h;
+    el.classList.remove("hidden");
+    const w = el.offsetWidth, hh = el.offsetHeight;
+    el.style.left = Math.max(8, Math.min(ev.clientX, window.innerWidth - w - 8)) + "px";
+    el.style.top = Math.max(8, Math.min(ev.clientY, window.innerHeight - hh - 8)) + "px";
+    el.onclick = (e) => {
+      const mi = e.target.closest ? e.target.closest("[data-bma]") : null;
+      if (!mi) return;
+      const a = mi.getAttribute("data-bma");
+      hideBmMenu();
+      if (a === "add") ipc({ cmd: "bookmark" });
+      else if (a === "all") ipc({ cmd: "panel", name: "bookmarks" });
+      else if (a === "hide") ipc({ cmd: "toggle", name: "bookmarksBar" });
+      else if (a === "open" && url) ipc({ cmd: "navigate", text: url });
+      else if (a === "del" && url) ipc({ cmd: "delBookmark", url });
+    };
+  }
+  document.addEventListener("mousedown", (e) => {
+    const el = $("bmmenu");
+    if (el && !el.classList.contains("hidden") && !el.contains(e.target)) hideBmMenu();
+  }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideBmMenu(); }, true);
 
   // download bubble: узкая панель внизу окна при активной загрузке.
   function renderDownloadBubble(s) {
@@ -6986,11 +7056,15 @@
       pb.setAttribute("data-profile-color", pcolor);
       const av = pb.querySelector(".avatar");
       if (av) {
-        if (av.style.background !== pcolor) av.style.background = pcolor;
-        // Как в Firefox: на кнопке профиля значок человека, а не буква имени.
-        if (av.dataset.ffAvatar !== "1") {
-          av.dataset.ffAvatar = "1";
-          av.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg>';
+        // В Chrome-пресете аватар нейтральный серый, как в Firefox (цвет
+        // профиля остаётся в панели профилей и в-large аватаре).
+        const avBg = document.body.getAttribute("data-ui-preset") === "chrome" ? "#8d8d96" : pcolor;
+        if (av.style.background !== avBg) av.style.background = avBg;
+        // Как в Firefox: контурный человечек на цветном кружке (не буква).
+        // Маркер "2" — чтобы старый залитый значок обновился без перезапуска.
+        if (av.dataset.ffAvatar !== "2") {
+          av.dataset.ffAvatar = "2";
+          av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>';
         }
         const title = (s.guest ? "Гостевой режим" : (s.profileName || "Профиль")) + " — профили (Ctrl+Shift+M)";
         if (pb.title !== title) pb.title = title;
