@@ -19,7 +19,12 @@ impl App {
             .map(|t| t.url.as_str())
             .unwrap_or("");
         let internal = tab_url.starts_with("orvyn://");
-        if !internal && matches!(kind, "shortcuts" | "shortcutsReset" | "panel" | "search") {
+        if !internal
+            && matches!(
+                kind,
+                "shortcuts" | "shortcutsReset" | "panel" | "search" | "ready"
+            )
+        {
             crate::logging::warn("page IPC: привилегированное сообщение от веб-страницы отклонено");
             return;
         }
@@ -85,13 +90,22 @@ impl App {
             "blocked" => {
                 self.blocked = self.blocked.saturating_add(1);
                 if let Some(h) = v["host"].as_str() {
-                    if !h.is_empty() {
-                        *self.blocked_domains.entry(h.to_string()).or_insert(0) += 1;
+                    let h = h.trim();
+                    // Домен приходит из страницы: ограничиваем длину и число
+                    // уникальных записей, иначе рекламный iframe мог раздуть
+                    // blocked_domains тысячами строк и съесть память.
+                    if !h.is_empty() && h.len() <= 255 {
+                        if let Some(n) = self.blocked_domains.get_mut(h) {
+                            *n = n.saturating_add(1);
+                        } else if self.blocked_domains.len() < 4096 {
+                            self.blocked_domains.insert(h.to_string(), 1);
+                        }
                     }
                 }
                 if let Some(tab) = self.tabs.iter().find(|t| t.id == id) {
                     if let Some(h) = security::host_of(&tab.url) {
-                        *self.blocked_site.entry(h).or_insert(0) += 1;
+                        let n = self.blocked_site.entry(h).or_insert(0);
+                        *n = n.saturating_add(1);
                     }
                 }
                 if self.last_blocked.elapsed().as_millis() > 250 {
