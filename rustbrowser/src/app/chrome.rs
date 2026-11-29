@@ -433,6 +433,21 @@ impl App {
                 }
                 self.refresh();
             }
+            "editBookmark" => {
+                let old = v["url"].as_str().unwrap_or("").to_string();
+                let new_url = v["newUrl"].as_str().unwrap_or(&old).to_string();
+                let title = v["title"].as_str().unwrap_or("").to_string();
+                if !old.is_empty() && !new_url.is_empty() {
+                    if let Some(b) = self.store.bookmarks.iter_mut().find(|b| b.url == old) {
+                        b.url = new_url.clone();
+                        b.title = title.clone();
+                        crate::db::remove_bookmark(&old);
+                        crate::db::upsert_bookmark(&new_url, &title);
+                        storage::save(&self.store);
+                    }
+                }
+                self.refresh();
+            }
             "reorderBookmark" => {
                 let from = v["from"].as_str().unwrap_or("");
                 let to = v["to"].as_str().unwrap_or("");

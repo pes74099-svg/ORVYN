@@ -125,6 +125,7 @@
                          position: relative; overflow: hidden; }
   #bookmarksbar .bmfav img { position: absolute; inset: 0; width: 16px; height: 16px; object-fit: contain; }
   #bookmarksbar .bmfav span { position: relative; z-index: 0; }
+  #bookmarksbar .bmfav svg { display: none; }
   #bookmarksbar .bmttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   #bookmarksbar .bmx { opacity: 0; font-size: 12px; color: var(--muted); margin-left: 6px; flex-shrink: 0; }
   #bookmarksbar .bm:hover .bmx { opacity: 1; }
@@ -138,6 +139,14 @@
   #bookmarksbar .bmadd svg { width: 15px; height: 15px; }
   #bookmarksbar .spacer { flex: 1 1 auto; min-width: 4px; }
   body.style-chrome #bookmarksbar { position: relative; }
+  /* Как в Firefox: закладка — это иконка + подпись, без цветного квадрата
+     с буквой, без крестика удаления и без заметной «таблетки» при наведении. */
+  body[data-ui-preset="chrome"] #bookmarksbar .bm:hover { background: transparent; }
+  body[data-ui-preset="chrome"] #bookmarksbar .bm:hover .bmx,
+  body[data-ui-preset="chrome"] #bookmarksbar .bmx { display: none; }
+  body[data-ui-preset="chrome"] #bookmarksbar .bmfav { background: transparent; color: var(--muted); }
+  body[data-ui-preset="chrome"] #bookmarksbar .bmfav span { display: none; }
+  body[data-ui-preset="chrome"] #bookmarksbar .bmfav svg { position: relative; z-index: 0; width: 16px; height: 16px; }
   body.style-chrome #enginebtn { display: none; }
   body.style-chrome #home { display: none; }
   body.style-chrome #enginebtn,
@@ -1716,13 +1725,13 @@
   /* Минималистичное меню полосы закладок: как в macOS — стекло, один акцент,
      никаких тяжёлых иконок и лишних отступов. */
   #bmmenu {
-    position: fixed; z-index: 80; min-width: 214px; max-width: min(300px, calc(100vw - 12px));
+    position: fixed; z-index: 80; min-width: 250px; max-width: min(340px, calc(100vw - 12px));
     padding: 5px; border-radius: 10px; color: var(--text); font-size: 13px;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    border: 1px solid color-mix(in srgb, var(--surface3) 78%, transparent);
-    box-shadow: 0 12px 32px color-mix(in srgb, #000 38%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
-    backdrop-filter: blur(18px) saturate(150%);
+    /* Непрозрачный фон: в WebView2 backdrop-filter не гарантирован, и сквозь
+       меню просвечивали бы обои новой вкладки. В Chrome/Firefox меню непрозрачное. */
+    background: var(--chrome-bar, var(--surface));
+    border: 1px solid var(--surface3);
+    box-shadow: 0 12px 32px color-mix(in srgb, #000 45%, transparent);
     contain: paint layout;
   }
   #bmmenu.hidden { display: none; }
@@ -1732,6 +1741,18 @@
   #bmmenu .mi:hover { background: var(--accent); color: var(--accent-fg, #fff); }
   #bmmenu .mi .k { margin-left: auto; font-size: 11px; opacity: .55; flex-shrink: 0; }
   #bmmenu .sep { height: 1px; margin: 4px 7px; background: color-mix(in srgb, var(--surface3) 85%, transparent); }
+  #bmmenu .bmedit { padding: 4px 5px 6px; }
+  #bmmenu .bmedit label { display: block; font-size: 11px; color: var(--muted); margin: 4px 4px 3px; }
+  #bmmenu .bmedit input { width: 100%; box-sizing: border-box; height: 26px; padding: 0 8px;
+    border-radius: 6px; border: 1px solid var(--surface3); background: var(--surface2);
+    color: var(--text); font: inherit; font-size: 12px; outline: none; }
+  #bmmenu .bmedit .acts { display: flex; gap: 6px; margin-top: 8px; }
+  #bmmenu .bmedit .acts button { flex: 1; height: 26px; border: 0; border-radius: 6px;
+    background: var(--surface2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  #bmmenu .bmedit .acts button.primary { background: var(--accent); color: var(--accent-fg, #fff); }
+  /* Клик/ПКМ не должны оставлять синее кольцо фокуса на закладке. */
+  body[data-ui-preset="chrome"] #bookmarksbar .bm:focus,
+  body[data-ui-preset="chrome"] #bookmarksbar .bm:focus-visible { outline: none; box-shadow: none; }
 
   /* Компактные настройки одной вкладки: открываются из ПКМ по вкладке. */
   #tabsettings {
@@ -6799,7 +6820,11 @@
     const img = origin
       ? '<img src="' + esc(origin + "/favicon.ico") + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
       : "";
-    return '<span class="bmfav">' + img + '<span>' + esc(letter) + '</span></span>';
+    // Заглушка как в Firefox: нейтральный «глобус», а не цветная буква.
+    const globe = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
+      '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/>' +
+      '<path d="M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/></svg>';
+    return '<span class="bmfav">' + img + '<span>' + esc(letter) + '</span>' + globe + '</span>';
   }
   function renderBookmarksBar(s) {
     const bb = $("bookmarksbar");
@@ -6867,6 +6892,11 @@
     const el = $("bmmenu");
     if (!el) return;
     ev.preventDefault();
+    // Правый клик не должен оставлять синее кольцо фокуса на закладке.
+    if (document.activeElement && document.activeElement.blur &&
+        document.activeElement.closest && document.activeElement.closest("#bookmarksbar")) {
+      document.activeElement.blur();
+    }
     let title = url || "";
     if (url) {
       const b = (st.bookmarks || []).find((x) => x.url === url);
@@ -6874,29 +6904,59 @@
     }
     let h = "";
     if (url) {
-      h += '<div class="mi" data-bma="open">' + esc(title) + '</div><div class="sep"></div>';
+      h += '<div class="mi" data-bma="newtab">Открыть в новой вкладке</div>' +
+           '<div class="sep"></div>' +
+           '<div class="mi" data-bma="edit">Изменить закладку…</div>' +
+           '<div class="mi" data-bma="del">Удалить закладку</div>' +
+           '<div class="sep"></div>' +
+           '<div class="mi" data-bma="copy">Копировать адрес</div>' +
+           '<div class="sep"></div>' +
+           '<div class="mi" data-bma="all">Все закладки<span class="k">⇧⌘O</span></div>' +
+           '<div class="mi" data-bma="hide">Скрыть панель закладок<span class="k">⇧⌘B</span></div>';
     } else {
-      h += '<div class="mi" data-bma="add">Добавить текущую страницу<span class="k">⌘D</span></div>';
+      h += '<div class="mi" data-bma="add">Добавить текущую страницу<span class="k">⌘D</span></div>' +
+           '<div class="sep"></div>' +
+           '<div class="mi" data-bma="all">Все закладки<span class="k">⇧⌘O</span></div>' +
+           '<div class="mi" data-bma="hide">Скрыть панель закладок<span class="k">⇧⌘B</span></div>';
     }
-    h += '<div class="mi" data-bma="all">Все закладки<span class="k">⇧⌘O</span></div>' +
-         '<div class="sep"></div>' +
-         '<div class="mi" data-bma="hide">Скрыть панель закладок<span class="k">⇧⌘B</span></div>';
-    if (url) h += '<div class="mi" data-bma="del">Удалить закладку</div>';
+    const place = () => {
+      const w = el.offsetWidth, hh = el.offsetHeight;
+      el.style.left = Math.max(8, Math.min(ev.clientX, window.innerWidth - w - 8)) + "px";
+      el.style.top = Math.max(8, Math.min(ev.clientY, window.innerHeight - hh - 8)) + "px";
+    };
     el.innerHTML = h;
     el.classList.remove("hidden");
-    const w = el.offsetWidth, hh = el.offsetHeight;
-    el.style.left = Math.max(8, Math.min(ev.clientX, window.innerWidth - w - 8)) + "px";
-    el.style.top = Math.max(8, Math.min(ev.clientY, window.innerHeight - hh - 8)) + "px";
+    place();
     el.onclick = (e) => {
       const mi = e.target.closest ? e.target.closest("[data-bma]") : null;
       if (!mi) return;
       const a = mi.getAttribute("data-bma");
+      if (a === "edit" && url) {
+        el.innerHTML = '<div class="bmedit">' +
+          '<label>Название</label><input id="bmEdTitle" value="' + esc(title) + '">' +
+          '<label>Адрес</label><input id="bmEdUrl" value="' + esc(url) + '">' +
+          '<div class="acts"><button data-bma="cancel">Отмена</button>' +
+          '<button class="primary" data-bma="save">Сохранить</button></div></div>';
+        place();
+        const inp = $("bmEdTitle");
+        if (inp) { inp.focus(); inp.select(); }
+        return;
+      }
+      if (a === "cancel") { hideBmMenu(); return; }
+      if (a === "save" && url) {
+        const t = ($("bmEdTitle") || {}).value || "";
+        const u = ($("bmEdUrl") || {}).value || url;
+        hideBmMenu();
+        ipc({ cmd: "editBookmark", url, newUrl: u, title: t });
+        return;
+      }
       hideBmMenu();
       if (a === "add") ipc({ cmd: "bookmark" });
       else if (a === "all") ipc({ cmd: "panel", name: "bookmarks" });
       else if (a === "hide") ipc({ cmd: "toggle", name: "bookmarksBar" });
-      else if (a === "open" && url) ipc({ cmd: "navigate", text: url });
+      else if (a === "newtab" && url) ipc({ cmd: "newTab", url });
       else if (a === "del" && url) ipc({ cmd: "delBookmark", url });
+      else if (a === "copy" && url) { try { navigator.clipboard.writeText(url); } catch (e) {} }
     };
   }
   document.addEventListener("mousedown", (e) => {
