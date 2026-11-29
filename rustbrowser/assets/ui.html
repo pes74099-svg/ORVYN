@@ -3266,6 +3266,17 @@
         c.warpAvailable = !!s.warpAvailable;
         return JSON.stringify(c);
       }
+      if (panel === "extensions") {
+        // Список скриптов обновляется сам (usRefreshList) — перестраивать
+        // всю панель из-за динамических полей состояния нельзя: список
+        // начинает скакать при каждом опросе состояния.
+        const m = s.userscriptsCatalog || {};
+        c.usMeta = { bundled: !!m.bundled, live: !!m.live, source: m.source || "", generated: m.generated || "" };
+        c.usInstalled = Number(s.userscriptsInstalled || 0);
+        c.usSite = s.userscriptsSite || {};
+        c.usSleazy = !!s.userscriptsCatalogSleazy;
+        return JSON.stringify(c);
+      }
       if (panel === "downloads") {
         // Прогресс/скорость меняются каждые 300 мс — их обновляет
         // syncDownloads без перестройки строк. Перестраиваем только при
