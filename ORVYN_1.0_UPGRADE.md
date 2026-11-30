@@ -5,15 +5,15 @@
 - Date: 2026-11-28
 - Branch: `main`
 - Workspace: `C:\orbit`
-- Note: `agents.md` and `ORVYN_1.0_UPGRADE.md` are the project audit/status docs; the current version is `1.1`.
+- Note: `agents.md` and `ORVYN_1.0_UPGRADE.md` are the project audit/status docs; the current version is `1.2`.
 
-## ORVYN 1.1
+## ORVYN 1.2
 
 - Userscripts: Greasy Fork catalog inside the extensions panel (bundled snapshot, search, sort, tags, cards, install/page), installed list with toggle/remove, install prompt with permissions and warnings.
 - Direct `.user.js` links open an internal ORVYN install page instead of downloading: code is fetched by Rust, checked, shown with permissions and source, installed only after an explicit click; updates show a line diff and require confirmation when permissions grow.
 - Per-site scripts: the extensions button shows how many scripts are active on the current page; the panel lists matching scripts, lets you toggle them and run `GM_registerMenuCommand` commands.
-- WebView2 never downloads `.user.js` files itself: the resource filter answers 204 and only ORVYN/1.1 fetches the code.
-- Version 1.1 across browser, installer, window title, user agents and packaging.
+- WebView2 never downloads `.user.js` files itself: the resource filter answers 204 and only ORVYN/1.2 fetches the code.
+- Version 1.2 across browser, installer, window title, user agents and packaging.
 - New `Apple` UI preset: translucent panels, soft radii, restrained Apple blue accent and a matching start page; existing ORVYN/Chrome/Firefox presets and themes are untouched.
 - Tabs now follow the Chrome shape in the base/ORVYN presets: transparent inactive tabs, active tab merges with the toolbar, no full outline or bottom accent line.
 - Right-click on a tab opens a compact per-tab card: sound, pin, zoom, discard and “never discard this site”, using the existing IPC commands.

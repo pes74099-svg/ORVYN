@@ -97,7 +97,7 @@ fn main() {
     // окно браузера не создастся. Сообщаем пользователю понятно и выходим,
     // вместо того чтобы падать позже при первом создании WebView.
     if webview_loader::bundled().is_none() && !webview_loader::runtime_present() {
-        let title = CString::new("ORVYN 1.1").unwrap();
+        let title = CString::new("ORVYN 1.2").unwrap();
         let msg = CString::new(format!(
             "Не найден файл {}. \n\n\
              ORVYN не сможет открыть окно браузера без этого файла.\n\n\

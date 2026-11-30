@@ -743,7 +743,7 @@ impl App {
             let agent = ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(4))
                 .timeout_read(Duration::from_secs(6))
-                .user_agent("ORVYN/1.1 password-check")
+                .user_agent("ORVYN/1.2 password-check")
                 .build();
             let mut out = Vec::new();
             let mut failures = 0u32;

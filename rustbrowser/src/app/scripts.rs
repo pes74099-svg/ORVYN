@@ -463,7 +463,7 @@ fn fetch_impl(
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(opts.timeout))
         .redirects(0)
-        .user_agent("ORVYN/1.1 userscript")
+        .user_agent("ORVYN/1.2 userscript")
         .build();
     let mut url = opts.url.clone();
     let mut redirects = 0;

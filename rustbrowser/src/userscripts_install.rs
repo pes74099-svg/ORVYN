@@ -15,7 +15,7 @@ use crate::userscripts::{self, Meta};
 const MAX_CODE: usize = 8 * 1024 * 1024;
 const MAX_SHOW: usize = 512 * 1024;
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 ORVYN/1.1";
+(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 ORVYN/1.2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {

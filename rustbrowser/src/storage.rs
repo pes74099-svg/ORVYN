@@ -2599,7 +2599,7 @@ pub fn begin_run_profile(profile_id: &str) -> Option<crate::storage::RunMarker> 
     let marker = RunMarker {
         pid: std::process::id(),
         started: now(),
-        version: "1.1".to_string(),
+        version: "1.2".to_string(),
     };
     if let Ok(json) = serde_json::to_string(&marker) {
         if let Some(parent) = p.parent() {

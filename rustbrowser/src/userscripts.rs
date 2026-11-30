@@ -1061,7 +1061,7 @@ fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     }
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(25))
-        .user_agent("ORVYN/1.1 userscript")
+        .user_agent("ORVYN/1.2 userscript")
         .build();
     let resp = agent
         .get(url)

@@ -5,7 +5,7 @@
 ## Project
 
 - **Name**: ORVYN (Windows desktop browser)
-- **Version**: `1.1` (`rustbrowser/Cargo.toml`, `rustbrowser-setup/src/main.rs`, `tools/package-release.ps1`)
+- **Version**: `1.2` (`rustbrowser/Cargo.toml`, `rustbrowser-setup/src/main.rs`, `tools/package-release.ps1`)
 - **Repo**: `C:\orbit` (git repo, current branch observed: `main`)
 - **Stack**: Rust 2021 + `tao 0.37` + `wry 0.57` (WebView2/Chromium on Windows). No Electron/Node runtime in app.
 - **UI**: embedded HTML/CSS/JS assets loaded by Rust (`rustbrowser/assets/ui.html`, `newtab.html`, injected `findbar.js`, `reader.js`).

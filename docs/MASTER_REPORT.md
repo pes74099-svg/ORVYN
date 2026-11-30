@@ -1,11 +1,11 @@
-﻿# MASTER_REPORT — ORVYN 1.1
+﻿# MASTER_REPORT — ORVYN 1.2
 
 Подробный журнал выполнения мастер-плана. Краткий статус — `docs/MASTER_PROGRESS.md`.
 
 ## Среда
 
 - Репозиторий: `C:\orbit`, ветка работы `wip/master-plan` (от `4.0-dev`), `main` не тронут.
-- Версия: 1.1 (не менялась).
+- Версия на момент отчёта: 1.1 (позже обновлена до 1.2).
 - Сборка: `x86_64-pc-windows-gnu`, release `D:\build\rustbrowser\x86_64-pc-windows-gnu\release\orvyn.exe`.
 - Реальная установка: `C:\Users\pes74\AppData\Local\Programs\ORVYN` — не трогалась в этой сессии.
 - Профиль пользователя `%APPDATA%\Orvyn` — не трогался.

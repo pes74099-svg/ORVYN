@@ -489,7 +489,7 @@ impl App {
             "aiMessages": self.ai_history.clone(),
             "aiContextChars": self.ai_context.as_ref().map(|s| s.chars().count()).unwrap_or(0),
             "startupMs": self.startup_ms,
-            "appVersion": "1.1",
+            "appVersion": "1.2",
             "brand": crate::instance::BRAND,
             "updateChecking": self.update_checking,
             "updateText": self.update_result.as_ref().map(|r| match r {

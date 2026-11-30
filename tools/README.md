@@ -25,7 +25,7 @@ node tools\smoke-test.js
 
 ## package-release.ps1
 
-Собирает релиз целиком: браузер, установщик, папку `C:\orbit\releases\ORVYN-1.1`, оба ZIP и `SHA256SUMS.txt`.
+Собирает релиз целиком: браузер, установщик, папку `C:\orbit\releases\ORVYN-1.2`, оба ZIP и `SHA256SUMS.txt`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\orbit\tools\package-release.ps1
@@ -41,8 +41,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\orbit\tools\package-relea
 
 ## Что проверить после упаковки
 
-1. Распаковать `ORVYN-1.1.zip` в пустую папку и запустить `ORVYN.exe` — рядом должен лежать `WebView2Loader.dll`.
-2. Запустить `OrvynSetup-1.1.exe`, пройти соглашение и убедиться, что в `%LOCALAPPDATA%\Programs\ORVYN` появились оба файла.
+1. Распаковать `ORVYN-1.2.zip` в пустую папку и запустить `ORVYN.exe` — рядом должен лежать `WebView2Loader.dll`.
+2. Запустить `OrvynSetup-1.2.exe`, пройти соглашение и убедиться, что в `%LOCALAPPDATA%\Programs\ORVYN` появились оба файла.
 3. Сверить хеши с `SHA256SUMS.txt`.
 
 ## Мелкие помощники
