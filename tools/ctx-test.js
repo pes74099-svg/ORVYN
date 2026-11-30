@@ -8,6 +8,7 @@
 // только на изолированном профиле (D:\build\sandbox), не на рабочем.
 
 const { sleep, connect, evalOn, targets, findUi, uiCmd } = require("./lib/cdp.js");
+const { execSync } = require("child_process");
 
 const PORT = process.env.ORVYN_CDP_PORT || "9222";
 let failures = 0;
@@ -49,6 +50,31 @@ async function rightClick(target, x, y) {
   } finally {
     c.close();
   }
+}
+
+async function leftClick(target, x, y) {
+  const c = await connect(target.webSocketDebuggerUrl);
+  try {
+    await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+    await c.send("Input.dispatchMouseEvent", {
+      type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1,
+    });
+    await c.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1,
+    });
+  } finally {
+    c.close();
+  }
+}
+
+async function clickItem(ui, label) {
+  return evalOn(ui, `(() => {
+    const el = [...document.querySelectorAll("#ctxmenu .ci")]
+      .find((e) => e.textContent === ${JSON.stringify(label)});
+    if (!el) return false;
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+    return true;
+  })()`);
 }
 
 async function menuState(ui) {
@@ -133,6 +159,39 @@ async function menuState(ui) {
     m.open ? `rect=${m.rect.join(",")} vw=${m.vw} vh=${m.vh}` : "меню закрыто");
   await close(ui);
 
+  // 3.5. Действия меню: клипборд, закрытие кликом, открытие ссылки.
+  const l2 = JSON.parse(await evalOn(content, `(() => {
+    const a = document.querySelector("a[href]");
+    a.scrollIntoView({ block: "center" });
+    const r = a.getBoundingClientRect();
+    return JSON.stringify({ url: a.href,
+      x: Math.round(r.left + Math.min(16, r.width / 2)), y: Math.round(r.top + r.height / 2) });
+  })()`));
+  await rightClick(content, l2.x, l2.y);
+  await sleep(450);
+  check("меню ссылки открыто для действий", !!(await menuState(ui)).open);
+  await clickItem(ui, "Копировать ссылку");
+  await sleep(500);
+  let clip = "";
+  try { clip = execSync("powershell -NoProfile -Command Get-Clipboard").toString().trim(); } catch (_) {}
+  check("«Копировать ссылку» пишет URL в клипборд", clip === l2.url, clip.slice(0, 90));
+
+  await rightClick(content, 500, 300);
+  await sleep(450);
+  check("меню открыто перед кликом по странице", !!(await menuState(ui)).open);
+  await leftClick(content, 500, 300);
+  await sleep(400);
+  check("левый клик по странице закрывает меню", !(await menuState(ui)).open);
+
+  const tabsBefore = await evalOn(ui, `document.querySelectorAll(".tab").length`);
+  await rightClick(content, l2.x, l2.y);
+  await sleep(450);
+  await clickItem(ui, "Открыть ссылку в новой вкладке");
+  await sleep(1700);
+  const tabsAfter = await evalOn(ui, `document.querySelectorAll(".tab").length`);
+  check("«Открыть ссылку в новой вкладке» создаёт вкладку",
+    tabsAfter === tabsBefore + 1, `tabs ${tabsBefore}->${tabsAfter}`);
+
   // 4. Заблокированные пункты серые (Назад/Вперёд без истории).
   await evalOn(ui, `window.__orvynCtxOpen({
     tab: 0, x: 40, y: 120, kind: 0, link: "", src: "", sel: "", editable: false,
@@ -155,12 +214,13 @@ async function menuState(ui) {
   // 5. В пресете Chrome своё меню не появляется.
   await uiCmd(ui, { cmd: "set", key: "uiStyle", value: "chrome" });
   await sleep(900);
-  await rightClick(content, link.x, link.y);
+  const active2 = (await targets(port)).find((t) => t.type === "page" && /iana\.org/.test(t.url)) || content;
+  await rightClick(active2, 100, 100);
   await sleep(500);
   m = await menuState(ui);
   check("в пресете Chrome меню Firefox не открывается", !m.open);
   // Нативное меню/меню страницы закрываем Escape в контент.
-  await keyOn(content, "Escape", "Escape", 27);
+  await keyOn(active2, "Escape", "Escape", 27);
   await uiCmd(ui, { cmd: "set", key: "uiStyle", value: "firefox" });
   await sleep(700);
 
