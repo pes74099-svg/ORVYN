@@ -336,6 +336,7 @@ impl App {
     fn close_overlays(&mut self) {
         let had_panel = self.panel.take().is_some();
         let had_menu = self.tab_menu.take().is_some();
+        let had_dom = self.dom_overlay.take().is_some();
         let had_sug = self.suggesting;
         if had_sug {
             self.suggesting = false;
@@ -344,7 +345,14 @@ impl App {
                 .chrome
                 .evaluate_script("window.__orvynHideSug && window.__orvynHideSug();");
         }
-        if had_panel || had_sug || had_menu {
+        if had_dom {
+            // Меню закладки рисует ui.html: без этого вызова оно осталось бы
+            // висеть после клика/Escape по странице.
+            let _ = self
+                .chrome
+                .evaluate_script("window.__orvynHideBmMenu && window.__orvynHideBmMenu();");
+        }
+        if had_panel || had_sug || had_menu || had_dom {
             self.layout();
             self.refresh();
         }

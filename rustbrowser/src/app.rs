@@ -840,6 +840,10 @@ struct App {
     ms_auto_level: u8,
     /// Открытое контекстное меню вкладки (id вкладки).
     tab_menu: Option<usize>,
+    /// Меню, которое рисует сам ui.html (например, меню закладки). Прямоугольник
+    /// в логических пикселях нужен, чтобы chrome-слой был выше страницы и не
+    /// обрезался регионом: иначе виден только верхний край меню над строкой.
+    dom_overlay: Option<(f64, f64, f64, f64)>,
     clean_size: u64,
     clean_scanning: bool,
     usage: Vec<(String, u64)>,
@@ -1381,6 +1385,7 @@ impl App {
             ms_effective: (5, 30),
             ms_auto_level: 0,
             tab_menu: None,
+            dom_overlay: None,
             clean_size: 0,
             clean_scanning: false,
             usage: Vec::new(),
@@ -1597,22 +1602,27 @@ impl App {
             }
             return;
         }
-        // Прямоугольник оверлея в логических пикселях: карточка панели или список подсказок.
+        let clamp_box = |px: f64, py: f64, pw: f64, ph: f64| {
+            let x_max = w.max(1.0);
+            let y_max = h.max(1.0);
+            let x_last = (x_max - 1.0).max(0.0);
+            let y_last = (y_max - 1.0).max(0.0);
+            // Без clamp(min, max): если окно внезапно стало крошечным,
+            // min мог оказаться больше max и Rust паниковал (fail fast).
+            let x0 = px.max(0.0).min(x_last);
+            let y0 = py.max(top.min(y_last)).min(y_last);
+            let x1 = (px + pw).max(x0).min(x_max);
+            let y1 = (py + ph).max(y0).min(y_max);
+            (x0, y0, x1, y1)
+        };
+        // Прямоугольник оверлея в логических пикселях: карточка панели,
+        // список подсказок или меню, нарисованное в ui.html (#bmmenu).
         let pop = if overlay == 1 {
             // Панель: клипим только по реальной высоте карточки, а не всей колонке до низа окна.
-            self.panel_rect.map(|(px, py, pw, ph)| {
-                let x_max = w.max(1.0);
-                let y_max = h.max(1.0);
-                let x_last = (x_max - 1.0).max(0.0);
-                let y_last = (y_max - 1.0).max(0.0);
-                // Без clamp(min, max): если окно внезапно стало крошечным,
-                // min мог оказаться больше max и Rust паниковал (fail fast).
-                let x0 = px.max(0.0).min(x_last);
-                let y0 = py.max(top.min(y_last)).min(y_last);
-                let x1 = (px + pw).max(x0).min(x_max);
-                let y1 = (py + ph).max(y0).min(y_max);
-                (x0, y0, x1, y1)
-            })
+            self.panel_rect.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
+        } else if overlay == 4 {
+            // Меню закладки: клипим строку + его реальный прямоугольник.
+            self.dom_overlay.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
         } else {
             // Подсказки: верхняя строка + список. 24 px запаса — тень списка.
             self.suggest_rect.map(|(x, y, rw, rh)| {
@@ -1841,13 +1851,16 @@ impl App {
         }
 
         // Z-order перекладываем только при смене режима, а не при каждом ресайзе.
-        // 0 — контент сверху, 1 — открыта боковая панель, 2 — подсказки омнибокса.
+        // 0 — контент сверху, 1 — боковая панель, 2 — подсказки омнибокса,
+        // 3 — меню вкладки, 4 — меню из ui.html с известным прямоугольником.
         let overlay = if self.tab_menu.is_some() {
             3
         } else if self.suggesting {
             2
         } else if self.panel.is_some() {
             1
+        } else if self.dom_overlay.is_some() {
+            4
         } else {
             0
         };

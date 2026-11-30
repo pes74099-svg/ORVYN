@@ -172,6 +172,32 @@ impl App {
                     self.refresh();
                 }
             }
+            "domOverlay" => {
+                // Прямоугольник меню, нарисованного в ui.html (#bmmenu), в
+                // логических пикселях. null означает «меню закрыто».
+                self.dom_overlay = v.get("rect").and_then(|r| r.as_array()).and_then(|a| {
+                    if a.len() != 4 {
+                        return None;
+                    }
+                    let x = a[0].as_f64()?;
+                    let y = a[1].as_f64()?;
+                    let w = a[2].as_f64()?;
+                    let h = a[3].as_f64()?;
+                    if !x.is_finite() || !y.is_finite() || !w.is_finite() || !h.is_finite() {
+                        return None;
+                    }
+                    Some((x, y, w.max(1.0), h.max(1.0)))
+                });
+                if self.dom_overlay.is_some() {
+                    // Меню закладки должно быть поверх остальных оверлеев.
+                    self.panel = None;
+                    self.tab_menu = None;
+                    self.suggesting = false;
+                    self.suggest_rect = None;
+                }
+                self.layout();
+                self.refresh();
+            }
             "discardTab" => {
                 let id = v["id"].as_u64().unwrap_or(0) as usize;
                 let idx = self.tabs.iter().position(|t| t.id == id);

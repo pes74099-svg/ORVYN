@@ -163,14 +163,17 @@
   .profilebtn { display: grid; place-items: center; }
   .extbtn { display: none; position: relative; }
   body.style-chrome .extbtn { display: grid; place-items: center; }
-  /* Бейдж должен выходить за край круглой кнопки — как в Chrome. Обычные
-     кнопки имеют contain:paint, который срезает его по границе circles. */
-  .extbtn { contain: none; }
-  .extbadge { position: absolute; top: -2px; right: -2px; min-width: 15px; height: 15px; padding: 0 3px;
-    border-radius: 999px; background: var(--accent); color: var(--accent-fg, #fff);
-    font-size: 9px; font-weight: 700; line-height: 15px; text-align: center; display: none;
+  /* Бейдж должен выходить за край кнопки — как в Chrome. Общее правило .btn
+     ниже задаёт contain: paint layout и срезает бейдж по border-box кнопки:
+     specificity .btn.extbtn выше, поэтому клип снимается независимо от порядка. */
+  .btn.extbtn { contain: none; overflow: visible; }
+  .extbadge { position: absolute; top: -2px; right: -2px; box-sizing: border-box;
+    min-width: 15px; height: 15px; padding: 0 4px;
+    border-radius: 999px; background: #e0251f; color: #fff;
+    font-size: 9px; font-weight: 700; line-height: 1; text-align: center; display: none;
+    align-items: center; justify-content: center;
     pointer-events: none; z-index: 2; box-shadow: 0 0 0 2px var(--chrome-bar, var(--surface)); }
-  .extbadge.on { display: block; }
+  .extbadge.on { display: flex; }
   .profilebtn .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
                         color: #fff; font-size: 12px; font-weight: 700;
                          box-shadow: inset 0 2px 2px rgba(255,255,255,.32), inset 0 -2px 4px rgba(0,0,0,.14),
@@ -1653,7 +1656,14 @@
   body[data-ui-preset="chrome"] #downloads .dlring { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .omni-star { width: 28px; height: 28px; }
   body[data-ui-preset="chrome"] .omni-star svg { width: 18px; height: 18px; }
-  body[data-ui-preset="chrome"] .profilebtn .avatar { width: 20px; height: 20px; font-size: 11px; }
+  /* Аватар Chrome — ровный серый круг с контурным силуэтом. Фон задаём и в
+     CSS, а не только inline из render: до первого кадра и при сбое состояния
+     аватар не должен превращаться в белый/прозрачный круг. */
+  body[data-ui-preset="chrome"] .profilebtn .avatar {
+    width: 20px; height: 20px; font-size: 11px;
+    background: #8d8d96; color: #fff; box-shadow: none;
+  }
+  body[data-ui-preset="chrome"] .profilebtn:hover .avatar { filter: none; }
   body[data-ui-preset="chrome"] .extbadge { min-width: 15px; height: 15px; line-height: 15px; font-size: 9px; top: -2px; right: -2px;
     background: #e0251f; color: #fff; }
 
@@ -6919,8 +6929,23 @@
   // ПКМ по полосе закладок: компактное меню настроек, как в macOS.
   function hideBmMenu() {
     const el = $("bmmenu");
-    if (el) el.classList.add("hidden");
+    if (!el) return;
+    const wasOpen = !el.classList.contains("hidden");
+    el.classList.add("hidden");
+    // Rust должен снять клип-регион и вернуть chrome под страницу, иначе
+    // после закрытия меню останется обрезанный chrome-слой.
+    if (wasOpen) ipc({ cmd: "domOverlay", rect: null });
   }
+  // Передаём Rust реальный прямоугольник меню: chrome-слой поднимается над
+  // страницей и обрезается по строке + этому прямоугольнику. Без этого меню
+  // ниже верхней строки уходило под контентный WebView (виден только край).
+  function pushBmOverlay() {
+    const el = $("bmmenu");
+    if (!el || el.classList.contains("hidden")) return;
+    const r = el.getBoundingClientRect();
+    ipc({ cmd: "domOverlay", rect: [r.left, r.top, r.width, r.height] });
+  }
+  window.__orvynHideBmMenu = hideBmMenu;
   function showBmMenu(ev, url) {
     const el = $("bmmenu");
     if (!el) return;
@@ -6960,6 +6985,7 @@
     el.innerHTML = h;
     el.classList.remove("hidden");
     place();
+    pushBmOverlay();
     el.onclick = (e) => {
       const mi = e.target.closest ? e.target.closest("[data-bma]") : null;
       if (!mi) return;
@@ -6971,6 +6997,7 @@
           '<div class="acts"><button data-bma="cancel">Отмена</button>' +
           '<button class="primary" data-bma="save">Сохранить</button></div></div>';
         place();
+        pushBmOverlay();
         const inp = $("bmEdTitle");
         if (inp) { inp.focus(); inp.select(); }
         return;
@@ -6997,6 +7024,8 @@
     if (el && !el.classList.contains("hidden") && !el.contains(e.target)) hideBmMenu();
   }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideBmMenu(); }, true);
+  // При ресайзе старый прямоугольник меню уже неверен — закрываем его.
+  window.addEventListener("resize", hideBmMenu);
 
   // download bubble: узкая панель внизу окна при активной загрузке.
   function renderDownloadBubble(s) {
