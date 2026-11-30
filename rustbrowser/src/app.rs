@@ -67,9 +67,9 @@ const TOOLBAR_H: f64 = 54.0;
 // Chrome 158: таб-стрип 40 + тулбар 46 (замерено по окну 1x).
 const TABBAR_CHROME_H: f64 = 40.0;
 const TOOLBAR_CHROME_H: f64 = 46.0;
-// Firefox 161: таб-стрип 40 + тулбар 44 (замерено по окну 1x).
-const TABBAR_FIREFOX_H: f64 = 40.0;
-const TOOLBAR_FIREFOX_H: f64 = 44.0;
+// Firefox (Proton): таб-стрип 44 (вкладка 36 + 2*4), тулбар 40 (поле 32 + 2*4).
+const TABBAR_FIREFOX_H: f64 = 44.0;
+const TOOLBAR_FIREFOX_H: f64 = 40.0;
 // Apple: компактная полоса вкладок и тулбар с воздухом.
 const TABBAR_APPLE_H: f64 = 40.0;
 const TOOLBAR_APPLE_H: f64 = 48.0;
@@ -78,6 +78,8 @@ const TOOLBAR_ROW_H: f64 = 88.0;
 // и .bm в ui.html). Раньше Rust считал 32px, а CSS с 5c25986 — 34px, из-за чего
 // контент начинался на 2px выше полосы.
 const BOOKMARKS_H: f64 = 34.0;
+/// Полоса закладок Firefox: 24px элемент + 2px воздуха сверху и снизу.
+const BOOKMARKS_FIREFOX_H: f64 = 28.0;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Снимает фокус с поля ввода, включая shadow DOM и same-origin iframe.
 /// Нужен перед заморозкой/выгрузкой/закрытием WebView: живой TSF-контекст
@@ -1696,7 +1698,11 @@ impl App {
             toolbar
         };
         let bookmarks = if self.bookmarks_bar_visible() {
-            BOOKMARKS_H
+            if self.store.settings.ui_style == "firefox" {
+                BOOKMARKS_FIREFOX_H
+            } else {
+                BOOKMARKS_H
+            }
         } else {
             0.0
         };
@@ -2003,6 +2009,14 @@ impl App {
             .replace("{{GLOW}}", if s.glow { "true" } else { "false" })
             .replace("{{ANIM}}", if s.anim { "true" } else { "false" })
             .replace("{{THEME}}", &s.theme)
+            .replace(
+                "{{SEARCH_ENGINE}}",
+                match s.search_engine.as_str() {
+                    "google" => "google",
+                    "own" => "own",
+                    _ => "ddg",
+                },
+            )
             .replace("{{SEARCH_STYLE}}", &format!("search-{}", s.newtab_search_style))
             .replace(
                 "{{STYLE}}",
@@ -5886,6 +5900,8 @@ impl App {
                 }
                 .to_string();
                 self.store.settings.search_engine_migrated = true;
+                // Плейсхолдер страницы новой вкладки зависит от поисковика.
+                self.newtab_cache = None;
                 self.status = "Поисковик сохранён.".to_string();
             }
             "newtabSearchStyle" => {

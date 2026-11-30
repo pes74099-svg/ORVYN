@@ -1305,96 +1305,117 @@
   }
   body.noanim *, body.noanim *::before, body.noanim *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 
-  /* ---------- стиль Firefox 161: фиолетовая полоса, парящая вкладка, Proton ---------- */
-  /* Палитра снята с окна Firefox 161 (тёмная тема, 1x): полоса #312a43,
-     тулбар #201b2b, омнибокс #272236, активная вкладка #171519. */
+  /* ---------- стиль Firefox: Proton, палитра Firefox dark/light ---------- */
+  /* Значения сняты с browser/themes/shared/browser-colors.css и tabs.css:
+     полоса вкладок #1c1b22, тулбар и активная вкладка #2b2a33, поле адреса —
+     rgba(0,0,0,.3) поверх тулбара, фокус #42414d, ховер rgba(251,251,254,.11). */
   body.style-firefox:not(.light):not(.amoled) {
-    --bg: #201b2b; --load-bg: #201b2b;
-    --surface: #312a43; --surface2: #3a3350; --surface3: #4a4160;
-    --text: #fbfbfe; --muted: #c9c3d8;
+    --bg: #1c1b22; --load-bg: #1c1b22;
+    --surface: #2b2a33; --surface2: #35343a; --surface3: #52525e;
+    --text: #fbfbfe; --muted: #cfcfd8;
     --ok: #54ffbd; --danger: #ff6666; --amber: #ffd567;
-    --ff-tab: #171519; --ff-omni: #272236; --ff-hover: #3a3350;
-    --ff-line: #4a4160; --ff-ring: #8b5cf6;
+    --ff-toolbox: #1c1b22; --ff-toolbar: #2b2a33;
+    --ff-tab: #2b2a33; --ff-omni: rgba(0, 0, 0, .3); --ff-omni-focus: #42414d;
+    --ff-hover: rgba(251, 251, 254, .11); --ff-line: #52525e; --ff-ring: #00ddff;
+    --ff-sep: #0d0d0f;
     color-scheme: dark;
   }
   body.style-firefox.light {
-    --bg: #f7f5fb; --load-bg: #f7f5fb;
-    --surface: #ece8f4; --surface2: #e2dcec; --surface3: #d5cde2;
-    --text: #15141a; --muted: #5b5668;
+    --bg: #eaeaed; --load-bg: #eaeaed;
+    --surface: #f9f9fb; --surface2: #f0f0f4; --surface3: #cfcfd8;
+    --text: #15141a; --muted: #5b5b66;
     --ok: #058b00; --danger: #d70022; --amber: #a47f00;
-    --ff-tab: #ffffff; --ff-omni: #ffffff; --ff-hover: #e2dcec;
-    --ff-line: #d5cde2; --ff-ring: #7c5cff;
+    --ff-toolbox: #eaeaed; --ff-toolbar: #f9f9fb;
+    --ff-tab: #ffffff; --ff-omni: rgba(0, 0, 0, .05); --ff-omni-focus: #ffffff;
+    --ff-hover: rgba(21, 20, 26, .1); --ff-line: #cfcfd8; --ff-ring: #0061e0;
+    --ff-sep: #cccccc;
     color-scheme: light;
   }
   body.style-firefox.amoled {
     --bg: #000000; --load-bg: #000000;
-    --surface: #0b0a10; --surface2: #15121c; --surface3: #242030;
-    --text: #fbfbfe; --muted: #a9a3b8;
-    --ff-tab: #000000; --ff-omni: #121018; --ff-hover: #1c1826;
-    --ff-line: #2a2538; --ff-ring: #8b5cf6;
+    --surface: #0b0a10; --surface2: #15121c; --surface3: #2a2538;
+    --text: #fbfbfe; --muted: #cfcfd8;
+    --ok: #54ffbd; --danger: #ff6666; --amber: #ffd567;
+    --ff-toolbox: #000000; --ff-toolbar: #121018;
+    --ff-tab: #121018; --ff-omni: rgba(0, 0, 0, .45); --ff-omni-focus: #242030;
+    --ff-hover: rgba(251, 251, 254, .1); --ff-line: #2a2538; --ff-ring: #00ddff;
+    --ff-sep: #000000;
     color-scheme: dark;
   }
+  /* Полоса вкладок 44px: вкладка 36px с отступом 4px, активная — 40px и
+     вплотную к тулбару, как в Proton. */
   body.style-firefox #tabbar {
-    background: var(--surface); border-bottom: 0;
-    height: 40px; padding: 4px 0 2px 8px; gap: 0;
+    background: var(--ff-toolbox); border-bottom: 0;
+    padding: 0 0 0 6px; gap: 0;
   }
-  body.style-firefox #tablist { gap: 2px; height: 34px; }
+  body.style-firefox #tablist { gap: 2px; height: 44px; align-items: flex-end; }
   body.style-firefox .tab {
-    height: 34px; min-width: 76px; max-width: 240px;
-    padding: 0 8px 0 10px; border-radius: 10px;
+    height: 36px; min-width: 76px; max-width: 240px; margin-bottom: 4px;
+    padding: 0 8px 0 10px; border-radius: 4px;
     background: transparent; border: 0; box-shadow: none;
     color: var(--muted);
   }
   body.style-firefox .tab:hover { background: var(--ff-hover); color: var(--text); }
   body.style-firefox .tab.active {
-    background: var(--ff-tab); color: var(--text);
-    box-shadow: 0 1px 3px color-mix(in srgb, #000 34%, transparent);
+    height: 40px; margin-bottom: 0; border-radius: 4px 4px 0 0;
+    background: var(--ff-tab); color: var(--text); box-shadow: none;
   }
-  body.style-firefox .tab.active::after {
-    content: ""; display: block; position: absolute; inset: 0; border-radius: 10px; padding: 1px;
-    background: linear-gradient(90deg, var(--ff-ring), #f59e0b);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-  }
+  body.style-firefox .tab.active::after { content: none; }
   body.style-firefox .tab .fav {
     width: 16px; height: 16px; border-radius: 4px;
     background: transparent; color: var(--muted);
   }
   body.style-firefox .tab.active .fav { background: transparent; }
   body.style-firefox .tab .x { width: 16px; height: 16px; border-radius: 50%; }
-  body.style-firefox .tab .x:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+  body.style-firefox .tab .x:hover { background: var(--ff-hover); }
   body.style-firefox #addtab {
-    width: 28px; height: 28px; margin: 0 0 0 6px; align-self: center;
-    border-radius: 50%; color: var(--muted);
+    width: 28px; height: 28px; margin: 0 0 0 4px; align-self: center;
+    border-radius: 4px; color: var(--muted);
   }
   body.style-firefox #addtab:hover { background: var(--ff-hover); color: var(--text); }
   body.style-firefox #toolbar {
-    background: var(--bg); height: 44px; padding: 0 8px; gap: 2px;
+    background: var(--ff-toolbar); height: 40px; padding: 0 4px; gap: 2px;
     border-bottom: 0;
   }
-  body.style-firefox .btn { width: 32px; height: 32px; border-radius: 6px; color: var(--muted); }
+  /* Тонкий разделитель chrome/контент: под полосой закладок, иначе под тулбаром. */
+  body.style-firefox:not(.bm-visible) #toolbar { border-bottom: 1px solid var(--ff-sep); }
+  body.style-firefox .btn { width: 32px; height: 32px; border-radius: 4px; color: var(--muted); }
   body.style-firefox .btn:hover { background: var(--ff-hover); color: var(--text); }
   body.style-firefox #omni {
-    height: 30px; margin: 0 8px; padding: 0 8px 0 10px; border-radius: 6px;
+    height: 32px; margin: 0 6px; padding: 0 4px 0 9px; border-radius: 8px;
     background: var(--ff-omni); border: 1px solid transparent;
   }
-  body.style-firefox #omni:hover { background: color-mix(in srgb, var(--ff-omni) 84%, var(--text)); }
+  body.style-firefox #omni:hover { background: color-mix(in srgb, var(--ff-omni) 90%, var(--text) 10%); }
   body.style-firefox #omni:focus-within {
-    background: var(--ff-omni); border-color: var(--ff-ring);
+    background: var(--ff-omni-focus); border-color: var(--ff-ring);
     box-shadow: 0 0 0 1px var(--ff-ring);
   }
+  body.style-firefox #omni input { font-size: 13px; }
+  /* На служебных страницах Firefox показывает в адресной строке лупу, а на
+     сайте — замок. Вторая иконка лежит в #lockIcon и переключается классом. */
+  body.style-firefox #lockIcon .i-search { display: none; }
+  body.style-firefox.url-internal #lockIcon .i-lock { display: none; }
+  body.style-firefox.url-internal #lockIcon .i-search { display: block; }
   body.style-firefox #panel { border-radius: 8px; border-color: var(--ff-line); }
+  /* Полоса закладок: 24px элементы, без «+» и крестиков удаления. */
   body.style-firefox #bookmarksbar {
-    background: var(--ff-omni); border-bottom: 1px solid var(--ff-line);
+    background: var(--ff-toolbar); border-bottom: 1px solid var(--ff-sep); padding: 0 4px; gap: 2px;
   }
-  body.style-firefox #winctl { height: 40px; margin-top: -4px; }
-  body.style-firefox .wbtn { width: 46px; height: 40px; color: var(--muted); }
+  body.style-firefox #bookmarksbar .bm {
+    height: 24px; padding: 0 6px; border-radius: 4px; font-size: 12px; gap: 6px;
+  }
+  body.style-firefox #bookmarksbar .bm:hover { background: var(--ff-hover); }
+  body.style-firefox #bookmarksbar .bmfav { background: transparent; color: var(--text); }
+  body.style-firefox #bookmarksbar .bmx,
+  body.style-firefox #bookmarksbar .bmadd { display: none; }
+  body.style-firefox #bookmarksbar .bm-other { gap: 6px; color: var(--text); }
+  body.style-firefox #bookmarksbar .bm-other svg { width: 16px; height: 16px; }
+  body.style-firefox #winctl { height: 44px; margin: 0; }
+  body.style-firefox .wbtn { width: 46px; height: 30px; border-radius: 4px; color: var(--muted); }
   body.style-firefox .wbtn:hover { background: var(--ff-hover); color: var(--text); }
   body.style-firefox .wbtn.close:hover { background: #c42b1c; color: #fff; }
-  /* В Firefox нет кнопок музыки, ИИ, домашней страницы и второго «щита»:
-     оставляем навигацию, загрузки, профиль, расширения и меню. */
+  /* В Firefox нет музыки, ИИ, домашней кнопки и второго «щита»: оставляем
+     навигацию, загрузки, профиль, расширения и меню. */
   body.style-firefox #enginebtn,
   body.style-firefox #home,
   body.style-firefox #musicbtn,
@@ -1402,11 +1423,11 @@
   body.style-firefox #aibtn,
   body.style-firefox #star { display: none; }
   body.style-firefox .omni-star {
-    display: grid; place-items: center; width: 28px; height: 28px;
-    border-radius: 50%; color: var(--muted); flex: 0 0 auto;
+    display: grid; place-items: center; width: 26px; height: 26px;
+    border-radius: 4px; color: var(--muted); flex: 0 0 auto;
   }
   body.style-firefox .omni-star:hover { background: var(--ff-hover); color: var(--text); }
-  body.style-firefox .omni-star.on { color: var(--accent); }
+  body.style-firefox .omni-star.on { color: var(--ff-ring); }
 
   /* ---------- стиль Apple: стекло, мягкие формы, спокойный синий ---------- */
   /* Пресет только меняет переменные и несколько поверхностей. Геометрия окна
@@ -1915,7 +1936,8 @@
     <button class="btn" id="enginebtn" title="Поиск: DuckDuckGo. Нажми, чтобы сменить">D</button>
     <div id="omni">
       <span class="lock" id="lockIcon" title="Соединение">
-        <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <svg class="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <svg class="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.2 15.2L21 21"/></svg>
       </span>
       <input id="url" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес">
       <button class="btn omni-star" id="star2" title="В закладки (Ctrl+D)">
@@ -6874,12 +6896,14 @@
     // Видимость полосы — тоже из Rust: он учитывает настройку и скрытый тулбар.
     const bh = Number(s.chromeBookmarks);
     const show = Number.isFinite(bh) ? bh > 0 : !!s.bookmarksBar;
+    document.body.classList.toggle("bm-visible", show);
     bb.style.display = show ? "flex" : "none";
     if (!show) { bb.innerHTML = ""; lastBarSig = ""; return; }
     const MAX = 12;
     const overflow = items.length > MAX;
     const visible = items.slice(0, MAX);
-    const sig = (show ? "1" : "0") + "|" + visible.map((b) => b.url + "\u0001" + (b.title || "")).join("\u0002") + "|" + overflow + "|" + items.length;
+    const ff = s.uiStyle === "firefox";
+    const sig = (show ? "1" : "0") + "|" + (ff ? "ff" : "cr") + "|" + visible.map((b) => b.url + "\u0001" + (b.title || "")).join("\u0002") + "|" + overflow + "|" + items.length;
     if (sig === lastBarSig) return;
     lastBarSig = sig;
     let h = visible.map((b, i) => {
@@ -6889,6 +6913,17 @@
              '<span class="bmx" title="Удалить закладку">✕</span></button>';
     }).join("");
     h += '<span class="spacer"></span>';
+    if (ff) {
+      // Как в Firefox: в правом конце полосы — папка «Другие закладки».
+      h += '<button class="bm bm-all bm-other" title="Все закладки" data-a="bookmarks">' +
+           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>' +
+           '<span>Другие закладки</span></button>';
+      bb.innerHTML = h;
+      const other = bb.querySelector(".bm-other");
+      if (other) other.onclick = () => ipc({ cmd: "panel", name: "bookmarks" });
+      bindBookmarksBar(bb);
+      return;
+    }
     if (overflow) {
       h += '<button class="bm bm-all" title="Все закладки" data-a="bookmarks">…</button>';
     }
@@ -6896,9 +6931,14 @@
     h += '<button class="bm bmadd" type="button" title="Добавить страницу в закладки (Ctrl+D)">' +
          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>';
     bb.innerHTML = h;
+    bindBookmarksBar(bb);
+  }
+
+  // Клики, ПКМ и drag&drop по закладкам — общий код для Chrome и Firefox.
+  function bindBookmarksBar(bb) {
     const addBtn = bb.querySelector(".bmadd");
     if (addBtn) addBtn.onclick = () => ipc({ cmd: "bookmark" });
-    const allBtn = bb.querySelector(".bm-all");
+    const allBtn = bb.querySelector(".bm-all:not(.bm-other)");
     if (allBtn) allBtn.onclick = () => ipc({ cmd: "panel", name: "bookmarks" });
     // Правый клик по полосе — меню настроек; по закладке — её пункты.
     bb.oncontextmenu = (ev) => {
@@ -7120,6 +7160,15 @@
       eb.textContent = e === "google" ? "G" : (e === "own" ? "O" : "D");
       eb.title = "Поиск: " + (e === "google" ? "Google" : (e === "own" ? "ORVYN" : "DuckDuckGo")) + ". Нажми, чтобы сменить. В адресной строке работают !g, !d, !y, !b, !w";
     }
+    // Firefox пишет в поле адреса поисковик: «Поиск в Google или введите адрес».
+    const ub = $("url");
+    if (ub) {
+      const eng = s.searchEngine || "ddg";
+      const nm = eng === "google" ? "Google" : (eng === "own" ? "ORVYN" : "DuckDuckGo");
+      ub.placeholder = s.uiStyle === "firefox"
+        ? "Поиск в " + nm + " или введите адрес"
+        : "Поиск или адрес";
+    }
 
     const skin = [s.glow, s.anim, s.panel, s.theme, s.uiStyle, s.maximized, s.fullscreen,
                   s.accent, s.accent2, s.uiRadius, s.uiOpacity, s.uiBlur, s.uiFont,
@@ -7257,8 +7306,12 @@
     }
     const s_url = String(s.url || "");
     const internal = !s_url || s_url.indexOf("orvyn://") === 0 || s_url.indexOf("rustbrowser://") === 0;
-    $("lockIcon").style.color = internal ? "#5b6a86"
-                                      : (s_url.indexOf("https://") === 0 ? "var(--ok)" : "var(--amber)");
+    // В Firefox иконка сайта в адресной строке всегда серая (не зелёная).
+    $("lockIcon").style.color = s.uiStyle === "firefox"
+      ? "var(--muted)"
+      : (internal ? "#5b6a86"
+                  : (s_url.indexOf("https://") === 0 ? "var(--ok)" : "var(--amber)"));
+    document.body.classList.toggle("url-internal", internal);
 
     const pr = $("progress");
     pr.classList.toggle("on", !!s.loading);

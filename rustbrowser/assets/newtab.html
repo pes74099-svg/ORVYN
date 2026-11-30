@@ -920,61 +920,86 @@
   body.light.search-chrome .search input:hover { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.18); }
   body.light.search-chrome .search input:focus { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.24); }
 
-  /* Firefox 161: фиолетовая стартовая страница, поиск по центру, ярлыки строкой */
+  /* ---------- Firefox: about:newtab ---------- */
+  /* Геометрия и палитра из browser/extensions/newtab: фон #2b2a33, карточка
+     ярлыка #42414d, поиск 52px с радиусом 8. Логотип Firefox не показываем. */
   body.style-firefox .orb, body.style-firefox .wordmark { display: none !important; }
   body.style-firefox .clock, body.style-firefox .date { display: none !important; }
   body.style-firefox .badge, body.style-firefox .hint, body.style-firefox .sign, body.style-firefox .cust, body.style-firefox .nycd { display: none !important; }
   body.style-firefox .editlink { display: none !important; }
-  body.style-firefox { color: #fbfbfe; }
-  body.style-firefox.wall-none {
-    background:
-      radial-gradient(900px 520px at 50% -12%, rgba(139,92,246,.18), transparent 62%),
-      #201b2b;
-  }
-  body.style-firefox.light { color: #15141a; }
-  body.style-firefox.light.wall-none {
-    background:
-      radial-gradient(900px 520px at 50% -12%, rgba(124,92,255,.10), transparent 62%),
-      #f7f5fb;
-  }
-  body.style-firefox.amoled.wall-none { background: #000000; }
+  body.style-firefox #particleCanvas, body.style-firefox #frost, body.style-firefox #fw,
+  body.style-firefox #ntpSnow, body.style-firefox #nytree, body.style-firefox .fw-off { display: none !important; }
 
-  body.style-firefox .wrap { margin-top: clamp(70px, 18vh, 190px); }
-  body.search-firefox .search { margin-top: 30px; width: 100%; max-width: 700px; }
-  body.search-firefox .search input {
-    height: 48px; border-radius: 10px; padding: 0 50px 0 22px; font-size: 15px;
-    background: #272236; border: 1px solid #4a4160; color: #fbfbfe;
-  }
-  body.search-firefox .search input:focus {
-    border-color: #8b5cf6; box-shadow: 0 0 0 1px #8b5cf6;
-  }
-  body.style-firefox.light.search-firefox .search input {
-    background: #ffffff; border-color: #d5cde2; color: #15141a;
-  }
-  body.style-firefox.amoled.search-firefox .search input {
-    background: #121018; border-color: #2a2538;
-  }
-  body.search-firefox .search .go { right: 12px; top: 6px; width: 40px; height: 40px; border-radius: 20px; }
+  body.style-firefox { color: #fbfbfe; background: #2b2a33; }
+  body.style-firefox.light { color: #15141a; background: #f9f9fb; }
+  body.style-firefox.amoled { color: #fbfbfe; background: #000000; }
 
-  body.style-firefox .tiles { display: flex; flex-wrap: nowrap; gap: 16px; justify-content: center; margin-top: 30px; padding-bottom: 40px; }
-  body.style-firefox .tile { width: 72px; height: 76px; flex-direction: column; align-items: center; gap: 6px; background: #2a2438; border: 1px solid #3a3350; border-radius: 10px; color: #fbfbfe; font-size: 11px; text-decoration: none; transition: background .12s, border-color .12s; overflow: hidden; }
-  body.style-firefox .tile:hover { background: #3a3350; border-color: #5a4d78; }
-  body.style-firefox .tile .logo { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #051018; margin-bottom: 2px; overflow: hidden; }
-  body.style-firefox .tile .logo { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
-  body.style-firefox .tile .t1 { background: linear-gradient(135deg,#ff5f5f,#ff9a5a); }
-  body.style-firefox .tile .t2 { background: linear-gradient(135deg,#4fd1ff,#8b7cff); }
-  body.style-firefox .tile .t3 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
-  body.style-firefox .tile .t4 { background: linear-gradient(135deg,#c0c6ff,#8b93ff); }
-  body.style-firefox .tile .t5 { background: linear-gradient(135deg,#ffd166,#ff9f45); }
-  body.style-firefox .tile .t6 { background: linear-gradient(135deg,#ff8fd6,#a97bff); }
-  body.style-firefox .tile .t7 { background: linear-gradient(135deg,#ff6b6b,#ffb35a); }
-  body.style-firefox .tile .t8 { background: linear-gradient(135deg,#5be3a5,#3ad0ff); }
-  body.style-firefox .tile .ttl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
-  body.style-firefox.light .tile { background: #ffffff; border: 1px solid #d5cde2; color: #15141a; }
-  body.style-firefox.light .tile:hover { background: #ece8f4; border-color: #b9aed0; }
-  body.style-firefox.light .tile .logo { color: #fff; }
-  body.style-firefox.amoled .tile { background: #0b0a10; border-color: #242030; color: #fbfbfe; }
-  body.style-firefox.amoled .tile:hover { background: #15121c; border-color: #3a3350; }
+  body.style-firefox .wrap { margin-top: clamp(40px, 10vh, 110px); }
+
+  /* Поиск: поле 52px, лупа слева, стрелка справа. #sf — чтобы пресет
+     перекрывал отдельную настройку стиля поиска (search-chrome/orvyn). */
+  body.style-firefox #sf { margin-top: 0; width: 100%; max-width: 720px; }
+  body.style-firefox #sf input {
+    height: 52px; border-radius: 8px; padding: 0 56px 0 52px; font-size: 15px;
+    background: #42414d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cfcfd8' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.2'/%3E%3Cpath d='M15.2 15.2L21 21'/%3E%3C/svg%3E") no-repeat 16px center !important;
+    background-size: 18px 18px !important;
+    border: 1px solid transparent !important; color: #fbfbfe !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.22);
+  }
+  body.style-firefox.light #sf input {
+    background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b5b66' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.2'/%3E%3Cpath d='M15.2 15.2L21 21'/%3E%3C/svg%3E") no-repeat 16px center !important;
+    background-size: 18px 18px !important;
+    color: #15141a !important; border: 1px solid transparent !important;
+    box-shadow: 0 1px 4px rgba(0,0,0,.1);
+  }
+  body.style-firefox #sf input::placeholder { color: #cfcfd8 !important; opacity: 1; }
+  body.style-firefox.light #sf input::placeholder { color: #5b5b66 !important; }
+  body.style-firefox #sf input:focus {
+    background-color: #42414d !important; border-color: #00ddff !important;
+    box-shadow: 0 0 0 2px rgba(0,221,255,.35) !important;
+  }
+  body.style-firefox.light #sf input:focus {
+    background-color: #ffffff !important; border-color: #0061e0 !important;
+    box-shadow: 0 0 0 2px rgba(0,97,224,.25) !important;
+  }
+  body.style-firefox #sf .go {
+    left: auto; right: 4px; top: 4px; width: 44px; height: 44px; border-radius: 8px;
+    background: transparent; box-shadow: none;
+  }
+  body.style-firefox #sf .go:hover { background: rgba(251,251,254,.11); transform: none; }
+  body.style-firefox.light #sf .go:hover { background: rgba(21,20,26,.08); }
+  /* Стрелка вместо лупы в кнопке отправки. */
+  body.style-firefox #sf .go svg { display: none; }
+  body.style-firefox #sf .go::after {
+    content: ""; width: 16px; height: 16px; background: #cfcfd8;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M14 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M14 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  body.style-firefox.light #sf .go::after { background: #5b5b66; }
+
+  /* Ярлыки: карточка 64px, название под ней, как на about:newtab. */
+  body.style-firefox .tiles { display: flex; flex-wrap: wrap; gap: 12px 16px; justify-content: center;
+    margin-top: 44px; padding-bottom: 40px; max-width: 900px; }
+  body.style-firefox .tile {
+    width: 80px; height: 92px; flex-direction: column; align-items: center; gap: 8px;
+    background: transparent; border: 0; border-radius: 8px; color: #fbfbfe; font-size: 12px;
+    text-decoration: none; padding: 0; overflow: visible;
+  }
+  body.style-firefox .tile:hover { background: transparent; border: 0; color: #fbfbfe; }
+  body.style-firefox .tile .tile-link { gap: 8px; justify-content: flex-start; height: auto; }
+  body.style-firefox .tile .logo {
+    width: 64px; height: 64px; border-radius: 8px; background: #42414d; color: #fbfbfe;
+    margin: 0; box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: background .12s;
+  }
+  body.style-firefox .tile:hover .logo { background: #52525e; }
+  body.style-firefox .tile .logo .fav { width: 32px; height: 32px; }
+  body.style-firefox .tile .logo .ltr { font-size: 26px; color: #fbfbfe; }
+  body.style-firefox .tile .ttl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 80px; color: #fbfbfe; }
+  body.style-firefox.light .tile, body.style-firefox.light .tile:hover,
+  body.style-firefox.light .tile .ttl { color: #15141a; }
+  body.style-firefox.light .tile .logo { background: #f0f0f4; color: #15141a; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  body.style-firefox.light .tile:hover .logo { background: #e0e0e6; }
+  body.style-firefox.light .tile .logo .ltr { color: #15141a; }
 
   /* ---------- Apple: чистая стартовая страница со стеклянной строкой ---------- */
   body.style-apple {
@@ -1052,7 +1077,7 @@
   body.style-apple.dark .editlink, body.style-apple.amoled .editlink { color: #a1a1a6; }
 </style>
 </head>
-<body class="{{THEME}} {{WALL}} {{STYLE}} {{SEARCH_STYLE}}">
+<body class="{{THEME}} {{WALL}} {{STYLE}} {{SEARCH_STYLE}}" data-search-engine="{{SEARCH_ENGINE}}">
   <canvas id="particleCanvas" aria-hidden="true"></canvas>
   <div id="frost" aria-hidden="true"></div>
   <canvas id="fw" aria-hidden="true"></canvas>
@@ -1917,6 +1942,13 @@
   })();  const ipc = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) {} };
   const q = document.getElementById("q");
   const sf = document.getElementById("sf");
+  // Firefox: плейсхолдер как на about:newtab — с названием поисковика.
+  (function () {
+    if (!document.body.classList.contains("style-firefox") || !q) return;
+    const e = document.body.getAttribute("data-search-engine") || "google";
+    const nm = e === "google" ? "Google" : (e === "own" ? "ORVYN" : "DuckDuckGo");
+    q.placeholder = "Поиск в " + nm + " или введите адрес";
+  })();
 
   // Готовность к показу: ждём реальный первый кадр (FCP + двойной rAF).
   // Rust показывает WebView2 только после этого сообщения, поэтому пустой
