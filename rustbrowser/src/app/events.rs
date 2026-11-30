@@ -439,6 +439,17 @@ impl App {
                 self.layout();
                 self.refresh();
             }
+            UserEvent::CtxMenu {
+                id,
+                x,
+                y,
+                kind,
+                link,
+                src,
+                sel,
+                editable,
+                page,
+            } => self.show_ctx_menu(id, x, y, kind, link, src, sel, editable, page),
             UserEvent::ProcessFailed { id, kind } => {
                 log_err(&format!("WebView2 process failed: id={id} kind={kind}"));
                 // 1 — renderer, 3 — frame renderer: страницу можно перезагрузить.

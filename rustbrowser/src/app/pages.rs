@@ -207,6 +207,9 @@ impl App {
                 }
             }
             "gesture" => {
+                // Отметка для контекстного меню: после жеста правой кнопкой
+                // меню не открываем (оно всплывало бы поверх навигации).
+                self.gesture_at.store(now_ms(), Ordering::Relaxed);
                 let action = v["action"].as_str().unwrap_or("");
                 let Some(tab) = self.tabs.iter().find(|t| t.id == id) else { return };
                 if let Some(wv) = tab.webview.as_ref() {
@@ -337,6 +340,7 @@ impl App {
         let had_panel = self.panel.take().is_some();
         let had_menu = self.tab_menu.take().is_some();
         let had_dom = self.dom_overlay.take().is_some();
+        let had_ctx = self.ctx_menu_tab.take().is_some();
         let had_sug = self.suggesting;
         if had_sug {
             self.suggesting = false;
@@ -352,7 +356,14 @@ impl App {
                 .chrome
                 .evaluate_script("window.__orvynHideBmMenu && window.__orvynHideBmMenu();");
         }
-        if had_panel || had_sug || had_menu || had_dom {
+        if had_ctx {
+            // Меню страницы живёт в chrome-слое: клик/Escape по контенту
+            // закрывает его так же, как панель.
+            let _ = self
+                .chrome
+                .evaluate_script("window.__orvynHideCtxMenu && window.__orvynHideCtxMenu();");
+        }
+        if had_panel || had_sug || had_menu || had_dom || had_ctx {
             self.layout();
             self.refresh();
         }

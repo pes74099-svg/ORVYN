@@ -5,6 +5,7 @@ use crate::{
 use zeroize::Zeroize;
 
 mod chrome;
+mod ctx;
 mod download_ui;
 mod events;
 mod importer;
@@ -33,14 +34,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE,
 };
+use windows::Win32::Foundation::POINT;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2Profile2,
-    ICoreWebView2Profile4, ICoreWebView2_13, ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2_8,
-    COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
+    ICoreWebView2Profile4, ICoreWebView2_11, ICoreWebView2_13, ICoreWebView2_16, ICoreWebView2_2,
+    ICoreWebView2_3, ICoreWebView2_8, COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
+    COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND,
     COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
     COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
-    COREWEBVIEW2_PERMISSION_STATE_DENY,
+    COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM,
 };
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -52,10 +55,10 @@ use windows::Win32::System::Threading::{
 
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
-    PermissionRequestedEventHandler, ProcessFailedEventHandler, SetPermissionStateCompletedHandler,
-    TrySuspendCompletedHandler,
+    ContextMenuRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    SetPermissionStateCompletedHandler, TrySuspendCompletedHandler,
 };
-use windows::core::{Interface, PCWSTR, PWSTR};
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use wry::{
     MemoryUsageLevel, NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
@@ -526,6 +529,20 @@ enum UserEvent {
     UserscriptCatalogRefreshed(Result<usize, String>),
     /// WebView2 сообщил о падении процесса: kind по COREWEBVIEW2_PROCESS_FAILED_KIND.
     ProcessFailed { id: usize, kind: i32 },
+    /// Запрос контекстного меню из контентной вкладки (пресет Firefox).
+    /// Координаты — клиентские DIP WebView2 (x, y от левого верхнего угла
+    /// страницы), в координаты окна их переводит App::show_ctx_menu.
+    CtxMenu {
+        id: usize,
+        x: i32,
+        y: i32,
+        kind: i32,
+        link: String,
+        src: String,
+        sel: String,
+        editable: bool,
+        page: String,
+    },
     /// Завершилась попытка заморозки (TrySuspend).
     Frozen { id: usize, ok: bool },
     Quit,
@@ -846,6 +863,13 @@ struct App {
     /// в логических пикселях нужен, чтобы chrome-слой был выше страницы и не
     /// обрезался регионом: иначе виден только верхний край меню над строкой.
     dom_overlay: Option<(f64, f64, f64, f64)>,
+    /// Вкладка, для которой сейчас открыто наше контекстное меню (пресет Firefox).
+    ctx_menu_tab: Option<usize>,
+    /// Пресет Firefox активен — обработчик ContextMenuRequested заменяет меню Chromium.
+    /// Флаг общий для всех WebView, значение обновляет state().
+    ff_ctx: Arc<AtomicBool>,
+    /// Время последнего жеста правой кнопкой (мс Unix): после него меню не открываем.
+    gesture_at: Arc<AtomicU64>,
     clean_size: u64,
     clean_scanning: bool,
     usage: Vec<(String, u64)>,
@@ -1045,6 +1069,14 @@ fn probe_proxy(host: &str, port: &str) -> String {
     "Прокси не отвечает. Проверь адрес, порт и что сервер включён.".to_string()
 }
 
+/// Текущее время в миллисекундах Unix — для отметки последнего жеста.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Создаёт webview вкладки. Вынесено из App, чтобы не путаться с заимствованиями
 /// контекстов (обычный и музыкальный прокси-профиль).
 #[allow(clippy::too_many_arguments)]
@@ -1067,6 +1099,8 @@ fn spawn_webview(
     net_guard: Arc<AtomicBool>,
     id: usize,
     background: (u8, u8, u8, u8),
+    ff_ctx: Arc<AtomicBool>,
+    gesture_at: Arc<AtomicU64>,
 ) -> wry::Result<WebView> {
     let p1 = proxy.clone();
     let p2 = proxy.clone();
@@ -1162,6 +1196,89 @@ fn spawn_webview(
         }));
         let mut token = 0i64;
         let _ = unsafe { core.add_ProcessFailed(&handler, &mut token) };
+    }
+    // Пресет Firefox: вместо меню Chromium рисуем своё в chrome-слое
+    // (ui.html #ctxmenu). В остальных пресетах событие не трогаем.
+    if let Ok(core) = wv.webview().cast::<ICoreWebView2_11>() {
+        let p = proxy.clone();
+        let ff = ff_ctx.clone();
+        let ga = gesture_at.clone();
+        let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_wv, args| {
+            let Some(args) = args else { return Ok(()) };
+            if !ff.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            // Жест правой кнопкой (назад/вперёд/верх/низ) не должен
+            // открывать меню поверх только что выполненной навигации.
+            let last = ga.load(Ordering::Relaxed);
+            if last != 0 && now_ms().saturating_sub(last) < 700 {
+                let _ = unsafe { args.SetHandled(true) };
+                return Ok(());
+            }
+            let mut pt = POINT { x: 0, y: 0 };
+            let _ = unsafe { args.Location(&mut pt) };
+            let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND(0);
+            let mut editable = false;
+            let mut link = String::new();
+            let mut src = String::new();
+            let mut sel = String::new();
+            let mut page = String::new();
+            if let Ok(t) = unsafe { args.ContextMenuTarget() } {
+                let _ = unsafe { t.Kind(&mut kind) };
+                let mut b = BOOL(0);
+                if unsafe { t.IsEditable(&mut b) }.is_ok() {
+                    editable = b.as_bool();
+                }
+                let mut has = BOOL(0);
+                if unsafe { t.HasLinkUri(&mut has) }.is_ok() && has.as_bool() {
+                    let mut s = PWSTR::null();
+                    if unsafe { t.LinkUri(&mut s) }.is_ok() {
+                        link = webview2_com::take_pwstr(s);
+                    }
+                }
+                let mut has = BOOL(0);
+                if unsafe { t.HasSourceUri(&mut has) }.is_ok() && has.as_bool() {
+                    let mut s = PWSTR::null();
+                    if unsafe { t.SourceUri(&mut s) }.is_ok() {
+                        src = webview2_com::take_pwstr(s);
+                    }
+                }
+                let mut has = BOOL(0);
+                if unsafe { t.HasSelection(&mut has) }.is_ok() && has.as_bool() {
+                    let mut s = PWSTR::null();
+                    if unsafe { t.SelectionText(&mut s) }.is_ok() {
+                        sel = webview2_com::take_pwstr(s);
+                    }
+                }
+                let mut s = PWSTR::null();
+                if unsafe { t.PageUri(&mut s) }.is_ok() {
+                    page = webview2_com::take_pwstr(s);
+                }
+            }
+            // Своё меню показываем только для обычных веб-страниц: внутренние
+            // страницы ORVYN и about:blank оставляем с меню Chromium.
+            if page.starts_with("http://")
+                || page.starts_with("https://")
+                || page.starts_with("file://")
+                || page.is_empty()
+            {
+                let _ = unsafe { args.SetHandled(true) };
+                let _ = p.send_event(UserEvent::CtxMenu {
+                    id,
+                    x: pt.x,
+                    y: pt.y,
+                    kind: kind.0,
+                    link,
+                    src,
+                    sel,
+                    editable,
+                    page,
+                });
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = unsafe { core.add_ContextMenuRequested(&handler, &mut token) };
     }
     attach_permissions(&wv, perms);
     let sink: downloads::Sink = Arc::new(move |msg| {
@@ -1388,6 +1505,9 @@ impl App {
             ms_auto_level: 0,
             tab_menu: None,
             dom_overlay: None,
+            ctx_menu_tab: None,
+            ff_ctx: Arc::new(AtomicBool::new(false)),
+            gesture_at: Arc::new(AtomicU64::new(0)),
             clean_size: 0,
             clean_scanning: false,
             usage: Vec::new(),
@@ -2173,6 +2293,8 @@ impl App {
         let perms = self.perms.clone();
         let dl_guard = self.dl_guard.clone();
         let net_guard = self.net_guard.clone();
+        let ff_ctx = self.ff_ctx.clone();
+        let gesture_at = self.gesture_at.clone();
 
         let vpn_port = self.vpn_proxy_port;
         let built = if proxied {
@@ -2181,6 +2303,7 @@ impl App {
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
                 &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                ff_ctx.clone(), gesture_at.clone(),
             )
         } else if let Some(port) = vpn_port {
             let extra = self.proxy_extra_args(&args);
@@ -2189,6 +2312,7 @@ impl App {
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
                 &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                ff_ctx.clone(), gesture_at.clone(),
             )
         } else {
             spawn_webview(
@@ -2210,6 +2334,8 @@ impl App {
                 net_guard,
                 id,
                 background,
+                ff_ctx.clone(),
+                gesture_at.clone(),
             )
         };
 
@@ -2325,6 +2451,8 @@ impl App {
         let perms = self.perms.clone();
         let dl_guard = self.dl_guard.clone();
         let net_guard = self.net_guard.clone();
+        let ff_ctx = self.ff_ctx.clone();
+        let gesture_at = self.gesture_at.clone();
 
         let vpn_port = self.vpn_proxy_port;
         let built = if proxied {
@@ -2333,6 +2461,7 @@ impl App {
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
                 &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                ff_ctx.clone(), gesture_at.clone(),
             )
         } else if let Some(port) = vpn_port {
             let extra = self.proxy_extra_args(&args);
@@ -2341,6 +2470,7 @@ impl App {
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
                 &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                ff_ctx.clone(), gesture_at.clone(),
             )
         } else {
             spawn_webview(
@@ -2362,6 +2492,8 @@ impl App {
                 net_guard,
                 id,
                 background,
+                ff_ctx.clone(),
+                gesture_at.clone(),
             )
         };
 
@@ -2421,6 +2553,9 @@ impl App {
     fn select(&mut self, idx: usize) {
         if idx >= self.tabs.len() {
             return;
+        }
+        if idx != self.active && self.ctx_menu_tab.is_some() {
+            self.close_ctx_menu();
         }
         if idx != self.active {
             // Уходящая вкладка могла держать поле ввода/TSF-контекст.
@@ -7095,6 +7230,9 @@ pub fn run(profile_id: &str) {
                         app.set_minimized(true);
                     } else {
                         app.set_minimized(false);
+                        if app.ctx_menu_tab.is_some() {
+                            app.close_ctx_menu();
+                        }
                         app.layout();
                         app.sync_maximized();
                     }

@@ -38,6 +38,11 @@ impl App {
     }
 
     pub(super) fn state(&self) -> Value {
+        // Обработчик контекстного меню вкладок читает этот флаг на UI-потоке.
+        self.ff_ctx.store(
+            self.store.settings.ui_style == "firefox",
+            Ordering::Relaxed,
+        );
         let chrome_rows = self.chrome_rows();
         let tabs: Vec<Value> = self
             .tabs

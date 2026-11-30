@@ -173,8 +173,8 @@ impl App {
                 }
             }
             "domOverlay" => {
-                // Прямоугольник меню, нарисованного в ui.html (#bmmenu), в
-                // логических пикселях. null означает «меню закрыто».
+                // Прямоугольник меню, нарисованного в ui.html (#bmmenu/#ctxmenu),
+                // в логических пикселях. null означает «меню закрыто».
                 self.dom_overlay = v.get("rect").and_then(|r| r.as_array()).and_then(|a| {
                     if a.len() != 4 {
                         return None;
@@ -197,6 +197,14 @@ impl App {
                 }
                 self.layout();
                 self.refresh();
+            }
+            "ctxAct" => {
+                let act = v["act"].as_str().unwrap_or("").to_string();
+                self.ctx_action(&act, &v);
+            }
+            "ctxClose" => {
+                // Меню закрыл сам ui.html (Escape/клик): оверлей уже снят.
+                self.ctx_menu_tab = None;
             }
             "discardTab" => {
                 let id = v["id"].as_u64().unwrap_or(0) as usize;

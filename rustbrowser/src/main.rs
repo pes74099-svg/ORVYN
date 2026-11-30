@@ -7,6 +7,7 @@ mod app;
 mod backup;
 mod capture;
 mod cleaner;
+mod clipboard;
 mod db;
 mod downloads;
 mod import;

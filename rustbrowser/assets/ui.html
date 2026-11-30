@@ -1787,6 +1787,42 @@
   #bmmenu .bmedit .acts button { flex: 1; height: 26px; border: 0; border-radius: 6px;
     background: var(--surface2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
   #bmmenu .bmedit .acts button.primary { background: var(--accent); color: var(--accent-fg, #fff); }
+  /* Контекстное меню страницы (пресет Firefox). Рисуется в chrome-слое:
+     его прямоугольник уходит в Rust через domOverlay, иначе меню уедет под
+     контентный WebView. */
+  #ctxmenu {
+    position: fixed; z-index: 95; min-width: 238px;
+    max-width: min(360px, calc(100vw - 16px));
+    padding: 4px; border-radius: 8px;
+    background: #2b2a33; color: #fbfbfe; border: 1px solid #52525e;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .45);
+    font: 13px/1.25 "Segoe UI", system-ui, sans-serif;
+    opacity: 0; transform: scale(.985);
+    transform-origin: var(--ctx-origin, top left);
+    /* Firefox Proton: короткое появление без пружины. */
+    transition: opacity 90ms cubic-bezier(.2, 0, 0, 1),
+                transform 90ms cubic-bezier(.2, 0, 0, 1);
+    contain: layout paint;
+  }
+  #ctxmenu.open { opacity: 1; transform: none; }
+  #ctxmenu.hidden { display: none; }
+  body.light #ctxmenu {
+    background: #f9f9fb; color: #15141a; border-color: #cfcfd8;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .22);
+  }
+  #ctxmenu .ci {
+    display: flex; align-items: center; height: 24px; padding: 0 10px;
+    border-radius: 4px; cursor: default; white-space: nowrap; overflow: hidden;
+  }
+  #ctxmenu .ci .lbl { overflow: hidden; text-overflow: ellipsis; }
+  #ctxmenu .ci:hover:not(.dis),
+  #ctxmenu .ci.sel:not(.dis) { background: #0a84ff; color: #fff; }
+  body.light #ctxmenu .ci:hover:not(.dis),
+  body.light #ctxmenu .ci.sel:not(.dis) { background: #0060df; color: #fff; }
+  #ctxmenu .ci.dis { opacity: .45; }
+  #ctxmenu .sep { height: 1px; margin: 4px 8px; background: #52525e; }
+  body.light #ctxmenu .sep { background: #d7d7db; }
+
   /* Клик/ПКМ не должны оставлять синее кольцо фокуса на закладке. */
   body[data-ui-preset="chrome"] #bookmarksbar .bm:focus,
   body[data-ui-preset="chrome"] #bookmarksbar .bm:focus-visible { outline: none; box-shadow: none; }
@@ -1992,6 +2028,7 @@
   <div id="tabcard" aria-hidden="true"></div>
   <div id="tabmenu" class="hidden"></div>
   <div id="bmmenu" class="hidden"></div>
+  <div id="ctxmenu" class="hidden" role="menu" aria-label="Контекстное меню"></div>
   <div id="tabsettings" class="hidden"></div>
   <div id="mstip" class="hidden"></div>
   <div id="downloadBubble" class="hidden">
@@ -6987,6 +7024,8 @@
   }
   window.__orvynHideBmMenu = hideBmMenu;
   function showBmMenu(ev, url) {
+    // Контекстное меню страницы и меню закладки одновременно не нужны.
+    if (window.__orvynHideCtxMenu) window.__orvynHideCtxMenu();
     const el = $("bmmenu");
     if (!el) return;
     ev.preventDefault();
@@ -7066,6 +7105,221 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideBmMenu(); }, true);
   // При ресайзе старый прямоугольник меню уже неверен — закрываем его.
   window.addEventListener("resize", hideBmMenu);
+
+  // --- контекстное меню страницы (пресет Firefox) ---
+  // Пункты повторяют порядок Firefox; действия выполняет Rust по ipc ctxAct.
+  let ctxData = null, ctxOpen = false;
+
+  function ctxRows() {
+    const el = $("ctxmenu");
+    return el ? Array.from(el.querySelectorAll(".ci")) : [];
+  }
+
+  function ctxBuild(p) {
+    const items = [];
+    const sel = String(p.sel || "").trim();
+    if (p.editable) {
+      items.push({ label: "Отменить", act: "undo" });
+      items.push({ label: "Вернуть", act: "redo" });
+      items.push("sep");
+      items.push({ label: "Вырезать", act: "cut", dis: !sel });
+      items.push({ label: "Копировать", act: "copy", dis: !sel });
+      items.push({ label: "Вставить", act: "paste", dis: !p.paste });
+      items.push({ label: "Удалить", act: "delete", dis: !sel });
+      items.push("sep");
+      items.push({ label: "Выделить всё", act: "selectall" });
+    } else if (sel) {
+      const q = sel.length > 30 ? sel.slice(0, 30).trimEnd() + "…" : sel;
+      items.push({ label: "Копировать", act: "copy" });
+      items.push("sep");
+      items.push({ label: "Искать «" + q + "» в " + (p.engineName || "поиске"), act: "sel.search" });
+    } else if (p.kind === 1 && p.src) {
+      items.push({ label: "Открыть изображение в новой вкладке", act: "img.open" });
+      items.push({ label: "Сохранить изображение", act: "img.save" });
+      items.push({ label: "Копировать адрес изображения", act: "img.copyurl" });
+      items.push("sep");
+      items.push({ label: "Открыть изображение в приватной вкладке", act: "img.private" });
+      if (p.link) {
+        items.push("sep");
+        items.push({ label: "Открыть ссылку в новой вкладке", act: "link.open" });
+      }
+    } else if (p.link) {
+      items.push({ label: "Открыть ссылку в новой вкладке", act: "link.open" });
+      items.push({ label: "Открыть ссылку в приватной вкладке", act: "link.private" });
+      items.push("sep");
+      items.push({ label: "Сохранить ссылку", act: "link.save" });
+      items.push({ label: "Копировать ссылку", act: "link.copy" });
+    } else {
+      items.push({ label: "Назад", act: "back", dis: !p.back });
+      items.push({ label: "Вперёд", act: "forward", dis: !p.forward });
+      items.push({ label: "Обновить", act: "reload" });
+      items.push("sep");
+      items.push({ label: "Сохранить страницу", act: "savepage" });
+      items.push({ label: "Печать…", act: "print" });
+      items.push("sep");
+      items.push({ label: "Исходный код страницы", act: "viewsource" });
+      items.push({ label: "Исследовать элемент", act: "inspect" });
+    }
+    return items;
+  }
+
+  function ctxRender(items) {
+    const el = $("ctxmenu");
+    if (!el) return;
+    el.innerHTML = items.map((it) => {
+      if (it === "sep") return '<div class="sep" role="separator"></div>';
+      return '<div class="ci' + (it.dis ? " dis" : "") + '" role="menuitem" data-ctx="' +
+        esc(it.act) + '" aria-disabled="' + (it.dis ? "true" : "false") + '">' +
+        '<span class="lbl">' + esc(it.label) + '</span></div>';
+    }).join("");
+  }
+
+  function ctxHideDom() {
+    const el = $("ctxmenu");
+    ctxOpen = false;
+    ctxData = null;
+    if (!el) return;
+    el.classList.remove("open");
+    el.classList.add("hidden");
+    el.innerHTML = "";
+  }
+
+  function hideCtxMenu(notify) {
+    const el = $("ctxmenu");
+    if (!el || el.classList.contains("hidden")) {
+      ctxOpen = false;
+      ctxData = null;
+      return;
+    }
+    ctxHideDom();
+    if (notify !== false) {
+      ipc({ cmd: "domOverlay", rect: null });
+      ipc({ cmd: "ctxClose" });
+    }
+  }
+  window.__orvynHideCtxMenu = () => hideCtxMenu(false);
+
+  function ctxRun(row) {
+    if (!row || row.classList.contains("dis")) return;
+    const act = row.getAttribute("data-ctx");
+    const d = ctxData || {};
+    ctxHideDom();
+    ipc({
+      cmd: "ctxAct",
+      act,
+      ctx: {
+        link: d.link || "",
+        src: d.src || "",
+        sel: d.sel || "",
+        page: d.page || "",
+      },
+    });
+  }
+
+  function ctxMove(dir) {
+    const rows = ctxRows();
+    if (!rows.length) return;
+    let idx = rows.findIndex((r) => r.classList.contains("sel"));
+    if (idx < 0) idx = dir > 0 ? -1 : 0;
+    for (let n = 0; n < rows.length; n++) {
+      idx = (idx + dir + rows.length) % rows.length;
+      if (!rows[idx].classList.contains("dis")) break;
+    }
+    rows.forEach((r) => r.classList.remove("sel"));
+    const pick = rows[idx];
+    if (pick && !pick.classList.contains("dis")) {
+      pick.classList.add("sel");
+      pick.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function ctxEdge(last) {
+    const rows = ctxRows().filter((r) => !r.classList.contains("dis"));
+    if (!rows.length) return;
+    ctxRows().forEach((r) => r.classList.remove("sel"));
+    rows[last ? rows.length - 1 : 0].classList.add("sel");
+  }
+
+  function ctxActivate() {
+    const rows = ctxRows();
+    const row = rows.find((r) => r.classList.contains("sel")) ||
+      rows.find((r) => !r.classList.contains("dis"));
+    if (row) ctxRun(row);
+  }
+
+  window.__orvynCtxOpen = function (p) {
+    const el = $("ctxmenu");
+    if (!el || !p) return;
+    if (!$("bmmenu").classList.contains("hidden")) hideBmMenu();
+    ctxData = p;
+    ctxRender(ctxBuild(p));
+    el.classList.remove("hidden", "open");
+    el.style.left = "0px";
+    el.style.top = "0px";
+    // Размер до анимации (transform не влияет на offsetWidth/Height).
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let x = Math.round(p.x || 0);
+    let y = Math.round(p.y || 0);
+    let flipX = false;
+    let flipY = false;
+    if (x + w > vw - 6) { x = Math.max(6, x - w); flipX = true; }
+    if (y + h > vh - 6) { y = Math.max(6, y - h); flipY = true; }
+    el.style.setProperty("--ctx-origin",
+      (flipY ? "bottom" : "top") + " " + (flipX ? "right" : "left"));
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    ctxOpen = true;
+    void el.offsetWidth;
+    el.classList.add("open");
+    // Chrome-слой обрезается до верхней строки + прямоугольника меню.
+    ipc({ cmd: "domOverlay", rect: [x - 6, y - 6, w + 12, h + 12] });
+  };
+
+  $("ctxmenu").addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("pointerdown", (e) => {
+    if (!ctxOpen) return;
+    const el = $("ctxmenu");
+    if (!el.contains(e.target)) { hideCtxMenu(true); return; }
+    const row = e.target.closest && e.target.closest(".ci");
+    if (row) {
+      e.preventDefault();
+      e.stopPropagation();
+      ctxRun(row);
+    }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!ctxOpen) return;
+    const k = e.key;
+    if (k === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hideCtxMenu(true);
+      return;
+    }
+    if (k === "ArrowDown" || k === "ArrowUp" || k === "Home" || k === "End") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (k === "Home") ctxEdge(false);
+      else if (k === "End") ctxEdge(true);
+      else ctxMove(k === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (k === "Enter" || k === " ") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ctxActivate();
+      return;
+    }
+    if (k === "Tab" || k === "ArrowLeft" || k === "ArrowRight") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hideCtxMenu(true);
+    }
+  }, true);
+  window.addEventListener("resize", () => { if (ctxOpen) hideCtxMenu(true); });
 
   // download bubble: узкая панель внизу окна при активной загрузке.
   function renderDownloadBubble(s) {
