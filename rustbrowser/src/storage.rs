@@ -1642,6 +1642,14 @@ pub fn clean_lang(code: &str) -> String {
 }
 
 fn data_root() -> PathBuf {
+    // ORVYN_DATA_DIR — альтернативный корень данных (аналог %APPDATA%) для
+    // переносимых сборок и изолированных прогонов. Пустое значение игнорируем.
+    if let Some(dir) = std::env::var_os("ORVYN_DATA_DIR") {
+        let p = PathBuf::from(dir);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
     dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
