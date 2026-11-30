@@ -1274,6 +1274,40 @@ fn inject_script_ex(
       }}
       return;
     }}
+    // Меню клавиатурой: Shift+F10 и клавиша Menu (Firefox открывает его
+    // у выделения/поля ввода). WebView2 для клавиатуры событие не шлёт.
+    if ((k === "f10" && e.shiftKey) || k === "contextmenu") {{
+      e.preventDefault();
+      e.stopPropagation();
+      var cx = 12, cy = 12;
+      try {{
+        var sel = window.getSelection();
+        if (sel && sel.rangeCount && !sel.isCollapsed) {{
+          var rr = sel.getRangeAt(0).getBoundingClientRect();
+          cx = Math.round(rr.left); cy = Math.round(rr.bottom + 4);
+        }} else if (document.activeElement && document.activeElement.getBoundingClientRect) {{
+          var ar = document.activeElement.getBoundingClientRect();
+          cx = Math.round(ar.left + 8); cy = Math.round(ar.bottom + 4);
+        }}
+        if (cx < 4) cx = 4;
+        if (cy < 4) cy = 4;
+      }} catch (err) {{}}
+      var ae = document.activeElement;
+      var ed = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable));
+      var st = "";
+      var link = "";
+      try {{
+        var s2 = window.getSelection();
+        st = s2 ? String(s2) : "";
+        var an = s2 && s2.anchorNode;
+        var ne = an && (an.nodeType === 1 ? an : an.parentElement);
+        var aa = ne && ne.closest ? ne.closest("a[href]") : null;
+        if (aa) link = aa.href;
+      }} catch (err) {{}}
+      orvynPost({{ rb: "ctxkey", x: cx, y: cy, editable: ed, sel: st,
+                  link: link, kind: st ? 2 : 0, secret: PW_SECRET }});
+      return;
+    }}
     var combo = "";
     if (e.ctrlKey) combo += "ctrl+";
     if (e.altKey) combo += "alt+";

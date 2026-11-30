@@ -7267,6 +7267,10 @@
     let flipY = false;
     if (x + w > vw - 6) { x = Math.max(6, x - w); flipX = true; }
     if (y + h > vh - 6) { y = Math.max(6, y - h); flipY = true; }
+    // Клавиатурный вызов может дать координаты ниже окна (например, body
+    // целиком): после переворота всё равно прижимаем меню к краю.
+    x = Math.min(Math.max(6, x), Math.max(6, vw - w - 6));
+    y = Math.min(Math.max(6, y), Math.max(6, vh - h - 6));
     el.style.setProperty("--ctx-origin",
       (flipY ? "bottom" : "top") + " " + (flipX ? "right" : "left"));
     el.style.left = x + "px";

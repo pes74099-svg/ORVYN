@@ -50,6 +50,7 @@ impl App {
             && matches!(
                 kind,
                 "key" | "fullscreen" | "gesture" | "pointer" | "escape" | "newtab" | "proxytab"
+                    | "ctxkey"
             )
         {
             return;
@@ -61,7 +62,7 @@ impl App {
         let secret_ok = v["secret"].as_str() == Some(crate::adblock::bridge_secret());
         if matches!(
             kind,
-            "key" | "escape" | "pointer" | "gesture" | "fullscreen"
+            "key" | "escape" | "pointer" | "gesture" | "fullscreen" | "ctxkey"
         ) && !secret_ok
         {
             warn_ipc("page IPC: действие без секрета моста отклонено");
@@ -205,6 +206,41 @@ impl App {
                         t.heap_mb = mb.max(0.0);
                     }
                 }
+            }
+            "ctxkey" => {
+                // Shift+F10/Menu: WebView2 не поднимает ContextMenuRequested,
+                // поэтому страница присылает координаты и контекст сама.
+                let Some(url) = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.url.clone())
+                else {
+                    return;
+                };
+                if !(url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("file://"))
+                {
+                    return;
+                }
+                let x = v["x"].as_i64().unwrap_or(12) as i32;
+                let y = v["y"].as_i64().unwrap_or(12) as i32;
+                let editable = v["editable"].as_bool().unwrap_or(false);
+                let sel = v["sel"].as_str().unwrap_or("").to_string();
+                let link = v["link"].as_str().unwrap_or("").to_string();
+                let kind = v["kind"].as_i64().unwrap_or(0) as i32;
+                self.show_ctx_menu(
+                    id,
+                    x,
+                    y,
+                    kind,
+                    link,
+                    String::new(),
+                    sel,
+                    editable,
+                    url,
+                );
             }
             "gesture" => {
                 // Отметка для контекстного меню: после жеста правой кнопкой
