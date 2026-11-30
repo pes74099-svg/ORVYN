@@ -74,7 +74,10 @@ const TOOLBAR_FIREFOX_H: f64 = 44.0;
 const TABBAR_APPLE_H: f64 = 40.0;
 const TOOLBAR_APPLE_H: f64 = 48.0;
 const TOOLBAR_ROW_H: f64 = 88.0;
-const BOOKMARKS_H: f64 = 32.0;
+// Полоса закладок: 28px элемент + 3px воздуха сверху и снизу (см. #bookmarksbar
+// и .bm в ui.html). Раньше Rust считал 32px, а CSS с 5c25986 — 34px, из-за чего
+// контент начинался на 2px выше полосы.
+const BOOKMARKS_H: f64 = 34.0;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Снимает фокус с поля ввода, включая shadow DOM и same-origin iframe.
 /// Нужен перед заморозкой/выгрузкой/закрытием WebView: живой TSF-контекст
@@ -1661,38 +1664,51 @@ impl App {
         }
     }
 
-    fn chrome_bar_height(&self) -> f64 {
-        if self.fullscreen {
-            // Полный экран как в Chrome: остаётся только страница.
-            return 0.0;
-        }
-        // Высота полос зависит от пресета: значения совпадают с CSS в ui.html.
+    /// Реальные высоты трёх рядов верхней строки в логических пикселях.
+    /// Это единственный источник истины: ui.html выставляет эти значения
+    /// напрямую, а content_rect() отдаёт их сумму контентному WebView2.
+    /// Ноль означает, что ряд скрыт (скрытый тулбар/полоса закладок).
+    fn chrome_rows(&self) -> (f64, f64, f64) {
+        // Высота полос зависит от пресета. ui.html получает эти числа в
+        // состоянии и ставит их inline, поэтому CSS-значения пресетов — только
+        // запасные для самого первого кадра до window.render().
         let (tabbar, toolbar) = match self.store.settings.ui_style.as_str() {
             "chrome" => (TABBAR_CHROME_H, TOOLBAR_CHROME_H),
             "firefox" => (TABBAR_FIREFOX_H, TOOLBAR_FIREFOX_H),
             "apple" => (TABBAR_APPLE_H, TOOLBAR_APPLE_H),
             _ => (TABBAR_H, TOOLBAR_H),
         };
-        let mut h = tabbar;
-        if !self.store.settings.toolbar_hidden {
-            h += if self.store.settings.address_row {
-                TOOLBAR_ROW_H
-            } else {
-                toolbar
-            };
-        }
-        if self.bookmarks_bar_visible() {
-            h += BOOKMARKS_H;
-        }
-        h
+        let toolbar = if self.store.settings.toolbar_hidden {
+            0.0
+        } else if self.store.settings.address_row {
+            TOOLBAR_ROW_H
+        } else {
+            toolbar
+        };
+        let bookmarks = if self.bookmarks_bar_visible() {
+            BOOKMARKS_H
+        } else {
+            0.0
+        };
+        (tabbar, toolbar, bookmarks)
     }
 
+    fn chrome_bar_height(&self) -> f64 {
+        if self.fullscreen {
+            // Полный экран как в Chrome: остаётся только страница. Высоты рядов
+            // при этом не обнуляем — их получает ui.html, чтобы после выхода
+            // из fullscreen не было кадра с нулевой верхней строкой.
+            return 0.0;
+        }
+        let (tabbar, toolbar, bookmarks) = self.chrome_rows();
+        tabbar + toolbar + bookmarks
+    }
 
-    /// Полоса закладок доступна во всех пресетах и включается настройкой.
+    /// Полоса закладок включена настройкой и видна, пока не скрыт весь тулбар.
+    /// Пустой список закладок не скрывает полосу: ui.html рисует её с кнопкой
+    /// «+», и высота в Rust обязана совпадать с тем, что реально видно.
     fn bookmarks_bar_visible(&self) -> bool {
-        self.store.settings.bookmarks_bar
-            && !self.store.settings.toolbar_hidden
-            && !self.store.bookmarks.is_empty()
+        self.store.settings.bookmarks_bar && !self.store.settings.toolbar_hidden
     }
 
     fn layout(&mut self) {

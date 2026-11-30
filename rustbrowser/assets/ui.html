@@ -6843,11 +6843,27 @@
       '<path d="M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/></svg>';
     return '<span class="bmfav">' + img + '<span>' + esc(letter) + '</span>' + globe + '</span>';
   }
+  // Высоты трёх рядов верхней строки задаёт Rust (chrome_rows): таб-стрип,
+  // тулбар и полоса закладок. Inline-высота перекрывает CSS-константы пресетов,
+  // поэтому UI и content_rect() всегда совпадают (включая пустую полосу закладок
+  // и двухстрочную адресную строку).
+  function applyChromeRows(s) {
+    const set = (el, v) => {
+      if (!el) return;
+      const px = Math.max(0, Number(v) || 0) + "px";
+      if (el.style.height !== px) el.style.height = px;
+    };
+    set($("tabbar"), s.chromeTabbar);
+    set($("toolbar"), s.chromeToolbar);
+    set($("bookmarksbar"), s.chromeBookmarks);
+  }
   function renderBookmarksBar(s) {
     const bb = $("bookmarksbar");
     if (!bb) return;
     const items = s.bookmarks || [];
-    const show = !!s.bookmarksBar;
+    // Видимость полосы — тоже из Rust: он учитывает настройку и скрытый тулбар.
+    const bh = Number(s.chromeBookmarks);
+    const show = Number.isFinite(bh) ? bh > 0 : !!s.bookmarksBar;
     bb.style.display = show ? "flex" : "none";
     if (!show) { bb.innerHTML = ""; lastBarSig = ""; return; }
     const MAX = 12;
@@ -7055,6 +7071,7 @@
     renderPanel();
     syncSnowFx();
     syncDecor();
+    applyChromeRows(s);
     renderBookmarksBar(s);
     // Значок на кнопке расширений: сколько скриптов активно на этой странице.
     const extBtn = $("extbtn");

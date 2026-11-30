@@ -38,6 +38,7 @@ impl App {
     }
 
     pub(super) fn state(&self) -> Value {
+        let chrome_rows = self.chrome_rows();
         let tabs: Vec<Value> = self
             .tabs
             .iter()
@@ -550,6 +551,13 @@ impl App {
             // Видео-фуллскрин: хром скрыт, украшения надо приглушать/паузить.
             "videoFullscreen": self.video_fullscreen_tab.is_some(),
             "chromeTop": self.chrome_bar_height(),
+            // Единственный источник высот рядов — Rust. ui.html ставит эти
+            // значения напрямую, поэтому CSS-константы больше не расходятся
+            // с content_rect() (раньше полоса закладок была 34px в CSS и 32px
+            // в Rust, а при пустом списке UI показывал её, а Rust — нет).
+            "chromeTabbar": chrome_rows.0,
+            "chromeToolbar": chrome_rows.1,
+            "chromeBookmarks": chrome_rows.2,
             "windowMode": self.store.settings.window_mode,
             "zoom": cur.map(|t| t.zoom).unwrap_or(1.0),
             "theme": self.store.settings.theme,
