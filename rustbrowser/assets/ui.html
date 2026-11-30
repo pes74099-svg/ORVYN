@@ -4356,6 +4356,7 @@
         (tags ? '<div class="usrow ustags">' + tags + '</div>' : '') +
         '<div class="usacts"><button class="pbtn' + (it.installed ? "" : " primary") + '" data-usc="install" data-id="' + it.id + '">' +
         (it.installed ? "Переустановить" : "Установить") + '</button>' +
+        '<button class="pbtn" data-usc="download" data-id="' + it.id + '">Скачать файл</button>' +
         '<button class="pbtn" data-usc="page" data-url="' + esc(it.url) + '">Страница</button></div></div>';
     }).join("");
   }
@@ -4564,6 +4565,16 @@
         renderUsBody();
       }
     }
+  };
+  window.usDownloadDone = function (res) {
+    if (res && res.ok) {
+      usNotice = "Файл сохранён: " + (res.path || "");
+      usNoticeBad = false;
+    } else {
+      usNotice = (res && res.error) || "Не удалось скачать файл скрипта.";
+      usNoticeBad = true;
+    }
+    renderUsBody();
   };
   window.usCatalogRefresh = function (res) {
     // Промежуточный ответ: Rust только запустил сетевой поток.
@@ -8166,6 +8177,13 @@
     } else if (act === "page") {
       const url = el.getAttribute("data-url") || "";
       if (url) ipc({ cmd: "userscriptsCatalog", act: "open", url });
+    } else if (act === "download") {
+      const id = Number(el.getAttribute("data-id"));
+      if (id > 0) {
+        el.disabled = true;
+        el.textContent = "Скачивание…";
+        ipc({ cmd: "userscriptsCatalog", act: "download", id });
+      }
     } else if (act === "refresh") {
       usCatalog.refreshing = true;
       usCatalog.error = "";

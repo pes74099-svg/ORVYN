@@ -1138,6 +1138,14 @@ impl App {
                         let token = v["token"].as_str().unwrap_or("");
                         self.pending_userscripts.remove(token);
                     }
+                    "download" => {
+                        let Some(id) = v["id"].as_u64() else { return };
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            let result = crate::userscripts_catalog::download(id);
+                            let _ = proxy.send_event(UserEvent::UserscriptDownloaded(result));
+                        });
+                    }
                     "refresh" => {
                         let q = v["q"].as_str().unwrap_or("").to_string();
                         let proxy = self.proxy.clone();

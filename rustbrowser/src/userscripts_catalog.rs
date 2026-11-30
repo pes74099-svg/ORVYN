@@ -432,6 +432,26 @@ pub fn install(prepared: &Prepared) -> Result<userscripts::Meta, String> {
     )
 }
 
+/// Скачивает код скрипта в `Downloads\ORVYN` как обычный `.user.js`, не
+/// устанавливая его. Нужно для случая, когда пользователь хочет сохранить
+/// файл, а не включать скрипт в браузере.
+pub fn download(id: u64) -> Result<String, String> {
+    let script = find(id).ok_or_else(|| "Скрипт не найден в каталоге.".to_string())?;
+    if script.code_url.is_empty() {
+        return Err("У скрипта нет ссылки на код.".to_string());
+    }
+    let code = http_get_text(&script.code_url, MAX_CODE, 30)
+        .map_err(|e| format!("Не удалось скачать скрипт: {e}"))?;
+    if !code.contains("==UserScript==") || !code.contains("==/UserScript==") {
+        return Err("Greasy Fork вернул не userscript: нет заголовка ==UserScript==.".to_string());
+    }
+    let dir = crate::capture::downloads_dir();
+    let path = dir.join(format!("{}-{}.user.js", id, slug(&script.name)));
+    std::fs::write(&path, code.as_bytes())
+        .map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
+    Ok(path.display().to_string())
+}
+
 static LAST_REFRESH: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
 fn last_refresh() -> &'static Mutex<Option<Instant>> {

@@ -235,6 +235,22 @@ impl App {
                     "window.usInstallDone && window.usInstallDone({js});"
                 ));
             }
+            UserEvent::UserscriptDownloaded(result) => {
+                let js = match &result {
+                    Ok(path) => {
+                        self.status = format!("Файл скрипта сохранён: {path}");
+                        json!({ "ok": true, "path": path })
+                    }
+                    Err(e) => {
+                        self.status = format!("Не удалось скачать файл скрипта: {e}");
+                        json!({ "ok": false, "error": e })
+                    }
+                };
+                self.refresh();
+                let _ = self.chrome.evaluate_script(&format!(
+                    "window.usDownloadDone && window.usDownloadDone({js});"
+                ));
+            }
             UserEvent::UserscriptCatalogRefreshed(result) => {
                 let js = match &result {
                     Ok(n) => {
