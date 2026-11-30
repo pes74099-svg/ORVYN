@@ -237,9 +237,11 @@ impl App {
             }
             UserEvent::UserscriptDownloaded(result) => {
                 let js = match &result {
-                    Ok(path) => {
-                        self.status = format!("Файл скрипта сохранён: {path}");
-                        json!({ "ok": true, "path": path })
+                    Ok((path, name)) => {
+                        self.status = format!("Скрипт «{name}» скачан и установлен: {path}");
+                        self.rebuild_inject();
+                        self.push_userscripts_installed();
+                        json!({ "ok": true, "path": path, "name": name })
                     }
                     Err(e) => {
                         self.status = format!("Не удалось скачать файл скрипта: {e}");

@@ -525,8 +525,8 @@ enum UserEvent {
     UserscriptFetched(Result<crate::userscripts_catalog::Prepared, String>),
     /// Установка подтверждённого скрипта завершилась.
     UserscriptInstalled(Result<String, String>),
-    /// Скачивание `.user.js` из каталога в Downloads без установки.
-    UserscriptDownloaded(Result<String, String>),
+    /// Скачивание `.user.js` из каталога в Downloads и установка.
+    UserscriptDownloaded(Result<(String, String), String>),
     /// Попытка обновить каталог из Greasy Fork завершилась.
     UserscriptCatalogRefreshed(Result<usize, String>),
     /// WebView2 сообщил о падении процесса: kind по COREWEBVIEW2_PROCESS_FAILED_KIND.

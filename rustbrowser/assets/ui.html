@@ -4356,7 +4356,7 @@
         (tags ? '<div class="usrow ustags">' + tags + '</div>' : '') +
         '<div class="usacts"><button class="pbtn' + (it.installed ? "" : " primary") + '" data-usc="install" data-id="' + it.id + '">' +
         (it.installed ? "Переустановить" : "Установить") + '</button>' +
-        '<button class="pbtn" data-usc="download" data-id="' + it.id + '">Скачать файл</button>' +
+        '<button class="pbtn" data-usc="download" data-id="' + it.id + '">Скачать + установить</button>' +
         '<button class="pbtn" data-usc="page" data-url="' + esc(it.url) + '">Страница</button></div></div>';
     }).join("");
   }
@@ -4568,8 +4568,10 @@
   };
   window.usDownloadDone = function (res) {
     if (res && res.ok) {
-      usNotice = "Файл сохранён: " + (res.path || "");
+      usNotice = "Скрипт «" + (res.name || "") + "» скачан и установлен. Файл: " + (res.path || "");
       usNoticeBad = false;
+      usInstalledLoaded = false;
+      requestUsInstalled();
     } else {
       usNotice = (res && res.error) || "Не удалось скачать файл скрипта.";
       usNoticeBad = true;

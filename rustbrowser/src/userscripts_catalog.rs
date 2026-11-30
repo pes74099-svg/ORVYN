@@ -432,10 +432,9 @@ pub fn install(prepared: &Prepared) -> Result<userscripts::Meta, String> {
     )
 }
 
-/// Скачивает код скрипта в `Downloads\ORVYN` как обычный `.user.js`, не
-/// устанавливая его. Нужно для случая, когда пользователь хочет сохранить
-/// файл, а не включать скрипт в браузере.
-pub fn download(id: u64) -> Result<String, String> {
+/// Скачивает код скрипта в `Downloads\ORVYN` как обычный `.user.js` и сразу
+/// устанавливает его, чтобы он появился в списке «Установленные».
+pub fn download(id: u64) -> Result<(String, String), String> {
     let script = find(id).ok_or_else(|| "Скрипт не найден в каталоге.".to_string())?;
     if script.code_url.is_empty() {
         return Err("У скрипта нет ссылки на код.".to_string());
@@ -445,11 +444,13 @@ pub fn download(id: u64) -> Result<String, String> {
     if !code.contains("==UserScript==") || !code.contains("==/UserScript==") {
         return Err("Greasy Fork вернул не userscript: нет заголовка ==UserScript==.".to_string());
     }
+    let file = format!("{}-{}.user.js", id, slug(&script.name));
     let dir = crate::capture::downloads_dir();
-    let path = dir.join(format!("{}-{}.user.js", id, slug(&script.name)));
+    let path = dir.join(&file);
     std::fs::write(&path, code.as_bytes())
         .map_err(|e| format!("Не удалось сохранить файл: {e}"))?;
-    Ok(path.display().to_string())
+    let meta = userscripts::install_catalog_script(id, &code, &file, &script.code_url)?;
+    Ok((path.display().to_string(), meta.name))
 }
 
 static LAST_REFRESH: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
