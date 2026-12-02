@@ -2144,12 +2144,26 @@ pub fn write_session_file(tabs: &[SessionTab], active: usize) {
 }
 
 fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_impl(path, bytes, true)
+}
+
+/// Атомарная запись без fsync: для данных, которые можно восстановить
+/// (session.json). Не блокирует UI-поток на flush диска.
+fn write_atomic_relaxed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_impl(path, bytes, false)
+}
+
+fn write_atomic_impl(path: &std::path::Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("tmp");
     let result = (|| -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
-        f.sync_all()?;
+        if sync {
+            f.sync_all()?;
+        } else {
+            f.flush()?;
+        }
         drop(f);
         std::fs::rename(&tmp, path)
     })();
@@ -2621,7 +2635,7 @@ pub fn write_session_file_profile(profile_id: &str, tabs: &[SessionTab], active:
     if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(e) = write_atomic(&p, json.as_bytes()) {
+    if let Err(e) = write_atomic_relaxed(&p, json.as_bytes()) {
         crate::logging::error(&format!("не удалось сохранить сессию профиля {profile_id}: {e}"));
     }
 }
