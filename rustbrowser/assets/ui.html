@@ -1869,6 +1869,16 @@
   #tabmenu .mi.off:hover { background: none; }
   #tabmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--muted); }
   #tabmenu .sep { height: 1px; margin: 5px 6px; background: var(--surface3); }
+  /* Выбор вкладки для второй панели split view: тот же #tabmenu, но
+     прокручиваемый и с двухстрочными подписями. */
+  #tabmenu.picking { max-height: min(62vh, 520px); overflow-y: auto; min-width: 288px; }
+  #tabmenu .sphead { padding: 6px 10px 4px; font-size: 11px; color: var(--muted); }
+  #tabmenu .sprow { height: auto; min-height: 34px; flex-direction: column; align-items: flex-start;
+                    justify-content: center; gap: 1px; padding: 5px 10px; white-space: normal; }
+  #tabmenu .sprow .spt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                         font-size: 12.5px; }
+  #tabmenu .sprow .spu { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                         font-size: 10.5px; color: var(--muted); }
 
   /* Минималистичное меню полосы закладок: как в macOS — стекло, один акцент,
      никаких тяжёлых иконок и лишних отступов. */
@@ -2864,6 +2874,7 @@
   }
   let tabMenuMode = "tab";
   let tabMenuAt = null;
+  let tabMenuSig = "";
   let tabSettingsId = null;
   let tabSettingsSig = "";
   function closeTabSettings() {
@@ -2932,11 +2943,41 @@
       return;
     }
     const strip = tabMenuMode === "strip";
+    const pick = tabMenuMode === "splitpick";
     const t = (st.tabs || []).find((x) => x.id === id);
     if (!strip && !t) { m.classList.add("hidden"); m.classList.remove("on"); return; }
+    // Пока открыт выбор вкладки, Rust может присылать состояние на каждую
+    // загрузку/заголовок. Перерисовываем список только при изменении данных,
+    // иначе прокрутка сбрасывалась бы под курсором.
+    if (pick) {
+      const sig = id + "|" + (st.tabs || [])
+        .map((x) => x.id + "\u0001" + (x.title || "") + "\u0001" + (x.url || ""))
+        .join("\u0002");
+      if (sig === tabMenuSig && !m.classList.contains("hidden")) return;
+      tabMenuSig = sig;
+    } else {
+      tabMenuSig = "";
+    }
     let can = false;
     let h = "";
-    if (strip) {
+    if (pick) {
+      // Список вкладок для правой панели. Текущая (source) исключена: она
+      // остаётся левой панелью. Выбор не закрывает исходную вкладку — URL
+      // просто открывается второй страницей, история не теряется.
+      const rows = (st.tabs || []).filter((x) => x.id !== id);
+      h += '<div class="sphead">Вторая панель</div>' +
+           '<div class="mi" data-sp="new">＋ Новая вкладка</div>';
+      if (rows.length) h += '<div class="sep"></div>';
+      for (const x of rows) {
+        const title = x.title || x.url || "Вкладка";
+        const sub = hostOf(x.url) || x.url || "";
+        h += '<div class="mi sprow" data-sp="' + x.id + '"><span class="spt">' +
+             esc(title) + '</span>' +
+             (sub && sub !== title ? '<span class="spu">' + esc(sub) + '</span>' : '') + '</div>';
+      }
+      if (!rows.length) h += '<div class="mi off">Других вкладок нет</div>';
+      h += '<div class="sep"></div><div class="mi" data-sp="back">← Назад</div>';
+    } else if (strip) {
       h += '<div class="mi" data-tm="new">Новая вкладка</div>' +
            '<div class="mi" data-tm="reopen">Вернуть закрытую вкладку</div>' +
            '<div class="sep"></div>' +
@@ -2952,8 +2993,9 @@
            '<div class="mi" data-tm="dup">Дублировать</div>' +
            (t.split
              ? '<div class="mi" data-tm="splitswap">Поменять панели местами</div>' +
+               '<div class="mi" data-tm="splitpick">Выбрать вкладку во вторую панель…</div>' +
                '<div class="mi" data-tm="splitclose">Закрыть разделение</div>'
-             : '<div class="mi" data-tm="split">Открыть в разделённом виде</div>') +
+             : '<div class="mi" data-tm="split">Открыть в разделённом виде…</div>') +
            '<div class="sep"></div>' +
            '<div class="mi" data-tm="pin">' + (t.pinned ? "Открепить" : "Закрепить") + '</div>' +
            '<div class="mi" data-tm="mute">' + (t.muted ? "Включить звук" : "Выключить звук") + '</div>' +
@@ -2968,7 +3010,10 @@
            '<div class="sep"></div>' +
            '<div class="mi" data-tm="tabsettings">Настройки вкладки…</div>';
     }
+    const keepScroll = m.scrollTop;
     m.innerHTML = h;
+    m.scrollTop = keepScroll;
+    m.classList.toggle("picking", pick);
     m.classList.remove("hidden");
     requestAnimationFrame(() => {
       if (tabMenuMode === "strip" ? !tabMenuAt : !st.tabMenu) return;
@@ -2983,9 +3028,10 @@
       m.classList.add("on");
     });
     m.onclick = (e) => {
+      const sp = e.target.closest("[data-sp]");
       const it = e.target.closest("[data-tm]");
-      if (!it) return;
-      const act = it.getAttribute("data-tm");
+      if (!it && !sp) return;
+      const act = it ? it.getAttribute("data-tm") : "";
       const close = () => {
         tabMenuMode = "tab";
         tabMenuAt = null;
@@ -2993,13 +3039,38 @@
         m.classList.add("hidden");
         m.classList.remove("on");
       };
+      if (sp) {
+        // Выбор второй панели. Исходная вкладка не закрывается: её URL
+        // просто открывается справа, поэтому история и состояние остаются.
+        const v = sp.getAttribute("data-sp");
+        if (v === "back") {
+          tabMenuMode = "tab";
+          renderTabMenu();
+          return;
+        }
+        if (v === "new") {
+          close();
+          ipc({ cmd: "splitOpen", id, url: "orvyn://newtab", title: "Новая вкладка" });
+          return;
+        }
+        const src = (st.tabs || []).find((x) => x.id === Number(v));
+        if (src) {
+          close();
+          ipc({ cmd: "splitOpen", id, url: src.url || "orvyn://newtab", title: src.title || "" });
+        }
+        return;
+      }
       if (act === "new") { close(); ipc({ cmd: "newTab" }); }
       else if (act === "reopen") { close(); ipc({ cmd: "reopenTab" }); }
       else if (act === "tabsearch") { close(); ipc({ cmd: "panel", name: "tabs" }); }
       else if (act === "settings") { close(); setSec = "memory"; ipc({ cmd: "panel", name: "settings" }); }
       else if (act === "reload" && t && !t.sleeping) { close(); ipc({ cmd: "reloadTab", id }); }
       else if (act === "dup") { close(); ipc({ cmd: "dupTab", id }); }
-      else if (act === "split") { close(); ipc({ cmd: "splitOpen", id }); }
+      else if (act === "split" || act === "splitpick") {
+        // Не закрываем меню: тот же #tabmenu перерисовывается списком вкладок.
+        tabMenuMode = "splitpick";
+        renderTabMenu();
+      }
       else if (act === "splitclose") { close(); ipc({ cmd: "splitClose", id }); }
       else if (act === "splitswap") { close(); ipc({ cmd: "splitSwap", id }); }
       else if (act === "pin") { close(); ipc({ cmd: "pinTab", id }); }

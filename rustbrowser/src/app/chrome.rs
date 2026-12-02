@@ -24,7 +24,8 @@ impl App {
                     }
                 }
                 let url = v["url"].as_str().map(|s| s.to_string());
-                self.split_open(url);
+                let title = v["title"].as_str().map(|s| s.to_string());
+                self.split_open(url, title);
             }
             "splitClose" => {
                 if let Some(id) = v["id"].as_u64() {

@@ -3057,12 +3057,22 @@ impl App {
     }
 
     /// Открывает вторую страницу справа от текущей. Без URL — новая вкладка.
-    fn split_open(&mut self, url: Option<String>) {
+    /// Если правая панель уже открыта, URL навигирует её (выбор вкладки из
+    /// меню), а не открывает третью.
+    fn split_open(&mut self, url: Option<String>, title: Option<String>) {
         let Some(idx) = self.tabs.get(self.active).map(|_| self.active) else { return };
         if self.tabs[idx].split.is_some() {
-            self.active_pane = 1;
-            self.layout();
-            self.refresh();
+            match url.filter(|u| !u.trim().is_empty()) {
+                Some(u) => {
+                    self.navigate_split_titled(&u, title);
+                    self.save_session();
+                }
+                None => {
+                    self.active_pane = 1;
+                    self.layout();
+                    self.refresh();
+                }
+            }
             return;
         }
         if matches!(self.tabs[idx].kind, TabKind::Search(_)) {
@@ -3071,10 +3081,10 @@ impl App {
             return;
         }
         let url = url.filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "orvyn://newtab".to_string());
-        let title = if url == "orvyn://newtab" {
-            "Новая вкладка".to_string()
-        } else {
-            url.clone()
+        let title = match title.filter(|t| !t.trim().is_empty()) {
+            Some(t) => t,
+            None if url == "orvyn://newtab" => "Новая вкладка".to_string(),
+            None => url.clone(),
         };
         if let Some(t) = self.tabs.get_mut(idx) {
             t.split = Some(Box::new(SplitPane::new(url, title)));
@@ -3166,6 +3176,12 @@ impl App {
 
     /// Навигация в правой панели (адресная строка, ссылка, разрешение сайта).
     fn navigate_split(&mut self, url: &str) {
+        self.navigate_split_titled(url, None);
+    }
+
+    /// То же, но с готовым заголовком: при выборе вкладки из меню показываем
+    /// его сразу, не дожидаясь page-load события WebView2.
+    fn navigate_split_titled(&mut self, url: &str, title: Option<String>) {
         let Some(idx) = self.tabs.get(self.active).map(|_| self.active) else { return };
         if self.tabs[idx].split.is_none() {
             return;
@@ -3174,7 +3190,9 @@ impl App {
         if let Some(t) = self.tabs.get_mut(idx) {
             if let Some(sp) = t.split.as_mut() {
                 sp.url = url.to_string();
-                sp.title = "Загрузка…".to_string();
+                sp.title = title
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| "Загрузка…".to_string());
                 sp.loading = true;
                 if let Some(wv) = sp.webview.as_ref() {
                     let _ = wv.load_url(url);
