@@ -4,12 +4,25 @@
 <meta charset="utf-8">
 <style>
   :root {
-    --motion-fast: .15s;
-    --motion: .15s;
-    --motion-slow: .15s;
-    /* Панели: открытие 150 ms, закрытие 100 ms, как у меню Chromium. */
-    --panel-dur: .15s;
-    --panel-close: .1s;
+    /* Этап 3: все длительности — в одном месте.
+       --anim-tab: 200 ms — views::BoundsAnimator, значение по умолчанию
+       (ui/views/animation/bounds_animator.h: animation_duration_ = 200 ms);
+       этим аниматором Chromium двигает вкладки при открытии/закрытии.
+       --anim-tab-title: 100 ms — chrome/browser/ui/views/tabs/tab.cc:419
+       (title_animation_.SetDuration(base::Milliseconds(100))). */
+    --anim-tab: 200ms;
+    --anim-tab-title: 100ms;
+    --anim-hover: 100ms;
+    /* Панели ORVYN: открытие 150 ms, закрытие 100 ms; замер живого Chrome
+       для боковых панелей пока не сделан (см. docs/CHROME_ANIM.md). */
+    --anim-panel: 150ms;
+    --anim-panel-close: 100ms;
+    --anim-slow: 250ms;
+    --motion-fast: var(--anim-hover);
+    --motion: var(--anim-panel);
+    --motion-slow: var(--anim-slow);
+    --panel-dur: var(--anim-panel);
+    --panel-close: var(--anim-panel-close);
     /* Стандартная кривая Chromium/Material: без пружин и перелётов. */
     --ease-out: cubic-bezier(0.4, 0, 0.2, 1);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
@@ -366,7 +379,7 @@
   }
   /* Как в Chrome: новая вкладка просто проявляется, без масштабирования —
      так анимация не пересчитывает геометрию полосы вкладок. */
-  .tab.tab-enter { animation: tabIn .12s var(--ease-out); }
+  .tab.tab-enter { animation: tabIn var(--anim-tab) var(--ease-out); }
   @keyframes tabIn {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -2370,6 +2383,19 @@
       return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     } catch (e) { return false; }
   }
+  // Длительности/кривые берём из :root (--anim-*), чтобы не держать
+  // вторую копию чисел в JS.
+  function cssVar(name, fallback) {
+    try {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    } catch (e) { return fallback; }
+  }
+  function cssMs(name, fallback) {
+    const m = /^([\d.]+)(ms|s)$/.exec(cssVar(name, ""));
+    if (!m) return fallback;
+    return parseFloat(m[1]) * (m[2] === "s" ? 1000 : 1);
+  }
   function n1(n) {
     n = Number(n) || 0;
     return Math.round(n * 10) / 10;
@@ -2443,12 +2469,13 @@
       ipc({ cmd: "closeTab", id: id });
     };
     if (typeof el.animate !== "function") { done(); return; }
+    const dur = cssMs("--anim-tab", 200);
     const a = el.animate(
       [
         { minWidth: w + "px", maxWidth: w + "px", paddingLeft: "10px", paddingRight: "8px", opacity: 1 },
         { minWidth: "0px", maxWidth: "0px", paddingLeft: "0px", paddingRight: "0px", opacity: 0 },
       ],
-      { duration: 200, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }
+      { duration: dur, easing: cssVar("--ease-out", "cubic-bezier(.4, 0, .2, 1)"), fill: "forwards" }
     );
     a.onfinish = done;
     a.oncancel = done;
@@ -2456,7 +2483,7 @@
     const t0 = performance.now();
     const guard = () => {
       if (sent) return;
-      if (performance.now() - t0 >= 230) { done(); return; }
+      if (performance.now() - t0 >= dur + 30) { done(); return; }
       requestAnimationFrame(guard);
     };
     requestAnimationFrame(guard);
@@ -2499,7 +2526,19 @@
         el.classList.toggle("muted", !!t.muted);
         const title = t.incognito ? "Инкогнито" : ((t.title || hostOf(t.url) || "Новая вкладка").slice(0, 80));
         const ttl = el.querySelector(".ttl");
-        if (ttl && ttl.textContent !== title) ttl.textContent = title;
+        if (ttl && ttl.textContent !== title) {
+          ttl.textContent = title;
+          // Chrome меняет заголовок вкладки за 100 ms (tab.cc: title_animation_).
+          if (!prefersReducedMotion() && typeof ttl.animate === "function") {
+            try {
+              if (ttl._titleAnim) ttl._titleAnim.cancel();
+              ttl._titleAnim = ttl.animate(
+                [{ opacity: .35 }, { opacity: 1 }],
+                { duration: cssMs("--anim-tab-title", 100), easing: cssVar("--ease-out", "cubic-bezier(.4, 0, .2, 1)") }
+              );
+            } catch (e) {}
+          }
+        }
         // Фавикон-буква зависит от домена: при переходе на другой сайт
         // в той же вкладке она должна смениться сразу, а не после закрытия.
         const host = hostOf(t.url);
