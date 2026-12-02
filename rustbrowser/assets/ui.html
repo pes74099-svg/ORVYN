@@ -3508,7 +3508,7 @@
         // syncDownloads без перестройки строк. Перестраиваем только при
         // добавлении/удалении и смене состояния.
         c.dlLib = dlLib;
-        c.downloads = (s.downloads || []).map((d) => ({
+        c.downloads = (st.downloads || s.downloads || []).map((d) => ({
           id: d.id, name: d.name, url: d.url, state: d.state
         }));
         return JSON.stringify(c);
@@ -3522,7 +3522,7 @@
         pinned: t.pinned, muted: t.muted, incognito: t.incognito,
         sleeping: t.sleeping, group: t.group
       }));
-      c.downloads = (s.downloads || []).map((d) => ({
+      c.downloads = (st.downloads || s.downloads || []).map((d) => ({
         id: d.id, name: d.name, path: d.path, bytes: d.bytes,
         total: d.total, state: d.state, reason: d.reason, speed: d.speed
       }));
@@ -7490,7 +7490,7 @@
     const b = $("downloadBubble");
     if (!b) return;
     const id = s.downloadBubble;
-    const d = id != null ? (s.downloads || []).find((x) => x.id === id) : null;
+    const d = id != null ? (st.downloads || []).find((x) => x.id === id) : null;
     if (!d) { b.classList.add("hidden"); return; }
     const pct = d.total > 0 ? Math.min(100, Math.round(d.bytes / d.total * 100)) : 0;
     const size = fmtBytes(d.bytes) + (d.total > 0 ? " из " + fmtBytes(d.total) : "");
@@ -7699,7 +7699,7 @@
     // Загрузки: иконка как в Firefox — стрелка в лоток. Пока идёт загрузка,
     // стрелка скрыта и вокруг неё тонкое кольцо прогресса. После завершения
     // стрелка подсвечивается акцентом, пока пользователь не откроет панель.
-    const dls = s.downloads || [];
+    const dls = st.downloads || [];
     const dlActive = dls.filter((d) => d.state === "progress" || d.state === "paused" || d.state === "blocked");
     const dlRunning = dlActive.filter((d) => d.state === "progress");
     const dlDone = dls.filter((d) => d.state === "completed");
@@ -7739,7 +7739,7 @@
     const pr = $("progress");
     pr.classList.toggle("on", !!s.loading);
     pr.style.width = s.loading ? "72%" : "0";
-    renderDownloadBubble(s);
+    renderDownloadBubble(st);
   };
 
   window.setBlocked = function (n) { $("blockedn").textContent = n > 999 ? "999+" : String(n); };

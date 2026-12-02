@@ -864,6 +864,7 @@ struct App {
     /// не сериализуем в каждый refresh: у профиля с 1000 закладок state ~120 КБ.
     history_sig: u64,
     bookmarks_sig: u64,
+    downloads_sig: u64,
     lists_sent: bool,
     proxy_status: String,
     proxy: EventLoopProxy<UserEvent>,
@@ -1541,6 +1542,7 @@ impl App {
             newtab_cache: None,
             history_sig: 0,
             bookmarks_sig: 0,
+            downloads_sig: 0,
             lists_sent: false,
             proxy_status: status,
             proxy,

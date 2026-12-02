@@ -38,13 +38,13 @@ impl App {
     }
 
     pub(super) fn state(&self) -> Value {
-        self.state_ex(true, true)
+        self.state_ex(true, true, true)
     }
 
-    /// Собирает состояние для UI. `with_history`/`with_bookmarks` позволяют не
-    /// сериализовать неизменённые большие массивы в каждый refresh: JavaScript
-    /// сохраняет предыдущие значения и обновляет их, когда приходят новые.
-    fn state_ex(&self, with_history: bool, with_bookmarks: bool) -> Value {
+    /// Собирает состояние для UI. Флаги позволяют не сериализовать неизменённые
+    /// большие массивы в каждый refresh: JavaScript сохраняет предыдущие значения
+    /// и обновляет их, когда приходят новые.
+    fn state_ex(&self, with_history: bool, with_bookmarks: bool, with_downloads: bool) -> Value {
         // Обработчик контекстного меню вкладок читает этот флаг на UI-потоке.
         self.ff_ctx.store(
             self.store.settings.ui_style == "firefox",
@@ -100,25 +100,28 @@ impl App {
         } else {
             None
         };
-        let dl: Vec<Value> = self
-            .downloads
-            .iter()
-            .map(|d| {
-                json!({
-                    "id": d.id,
-                    "name": d.name,
-                    "url": d.url,
-                    "path": d.path,
-                    "bytes": d.bytes,
-                    "total": d.total,
-                    "speed": d.speed,
-                    "state": d.state,
-                    "reason": d.reason,
-                    "created": d.created,
-                    "finished": d.finished,
+        let dl: Vec<Value> = if with_downloads {
+            self.downloads
+                .iter()
+                .map(|d| {
+                    json!({
+                        "id": d.id,
+                        "name": d.name,
+                        "url": d.url,
+                        "path": d.path,
+                        "bytes": d.bytes,
+                        "total": d.total,
+                        "speed": d.speed,
+                        "state": d.state,
+                        "reason": d.reason,
+                        "created": d.created,
+                        "finished": d.finished,
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        } else {
+            Vec::new()
+        };
         let sleeping = self.tabs.iter().filter(|t| t.webview.is_none()).count();
         let dl_active = self
             .downloads
@@ -714,7 +717,6 @@ impl App {
             "permCamera": self.store.settings.perm_camera,
             "permMicrophone": self.store.settings.perm_microphone,
             "status": self.status,
-            "downloads": dl,
             "downloadBubble": self.download_bubble,
             "dlActive": dl_active,
             "closedCount": self.closed.len(),
@@ -731,6 +733,9 @@ impl App {
         }
         if with_history {
             out["history"] = json!(history);
+        }
+        if with_downloads {
+            out["downloads"] = json!(dl);
         }
         out
     }
@@ -769,15 +774,18 @@ impl App {
         }
         let hs = history_sig(&self.store.history);
         let bs = bookmarks_sig(&self.store.bookmarks);
+        let ds = downloads_sig(&self.downloads);
         let send_history = !self.lists_sent || hs != self.history_sig;
         let send_bookmarks = !self.lists_sent || bs != self.bookmarks_sig;
+        let send_downloads = !self.lists_sent || ds != self.downloads_sig;
         let js = format!(
             "window.render && window.render({});",
-            self.state_ex(send_history, send_bookmarks)
+            self.state_ex(send_history, send_bookmarks, send_downloads)
         );
         if self.chrome.evaluate_script(&js).is_ok() {
             self.history_sig = hs;
             self.bookmarks_sig = bs;
+            self.downloads_sig = ds;
             self.lists_sent = true;
         }
     }
@@ -832,6 +840,26 @@ fn bookmarks_sig(items: &[storage::Bookmark]) -> u64 {
     for b in items {
         b.url.hash(&mut h);
         b.title.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn downloads_sig(items: &[DownloadItem]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    items.len().hash(&mut h);
+    for d in items {
+        d.id.hash(&mut h);
+        d.name.hash(&mut h);
+        d.url.hash(&mut h);
+        d.path.hash(&mut h);
+        d.bytes.hash(&mut h);
+        d.total.hash(&mut h);
+        d.speed.hash(&mut h);
+        d.state.hash(&mut h);
+        d.reason.hash(&mut h);
+        d.created.hash(&mut h);
+        d.finished.hash(&mut h);
     }
     h.finish()
 }
