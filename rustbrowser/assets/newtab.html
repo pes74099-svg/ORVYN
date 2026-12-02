@@ -920,6 +920,40 @@
   body.light.search-chrome .search input:hover { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.18); }
   body.light.search-chrome .search input:focus { background: #fff; box-shadow: 0 1px 6px rgba(32,33,36,.24); }
 
+  /* ---------- Helium: чистая новая вкладка ----------
+     Официально: плоский фон, только Most Visited (до 10) + «Add shortcut»,
+     без логотипа, поиска, рекомендаций и промо. Тёмный NTP #2A2C2E. */
+  body.style-helium { color: #e3e2e2; background: #2a2c2e; justify-content: center; padding: 24px; }
+  body.style-helium.light { color: #1c1c1c; background: #f4f4f4; }
+  body.style-helium.amoled { color: #e3e2e2; background: #000000; }
+  body.style-helium .orb, body.style-helium .wordmark, body.style-helium .search,
+  body.style-helium .clock, body.style-helium .date,
+  body.style-helium .cust, body.style-helium .hint, body.style-helium .badge,
+  body.style-helium .sign, body.style-helium .editlink,
+  body.style-helium .nycd { display: none !important; }
+  body.style-helium #nytree, body.style-helium #ntpSnow,
+  body.style-helium #particleCanvas, body.style-helium #fw { display: none !important; }
+  body.style-helium .tiles {
+    display: flex !important; flex-wrap: wrap; justify-content: center;
+    gap: 14px; margin-top: 0;
+  }
+  body.style-helium .tile {
+    width: 96px; height: 92px; border-radius: 10px;
+    background: transparent; border: 0; box-shadow: none;
+  }
+  body.style-helium .tile:hover {
+    background: rgba(255, 255, 255, .06); border: 0; transform: none; box-shadow: none;
+  }
+  body.style-helium.light .tile:hover { background: rgba(0, 0, 0, .05); }
+  body.style-helium .tile .tile-link {
+    flex-direction: column; justify-content: center; gap: 8px;
+    padding: 10px 4px; text-align: center;
+  }
+  body.style-helium .tile .logo {
+    width: 46px; height: 46px; flex: 0 0 46px; border-radius: 8px; font-size: 17px;
+  }
+  body.style-helium .tile .ttl { font-size: 12px; max-width: 88px; }
+
   /* ---------- Firefox: about:newtab ---------- */
   /* Геометрия и палитра из browser/extensions/newtab: фон #2b2a33, карточка
      ярлыка #42414d, поиск 52px с радиусом 8. Логотип Firefox не показываем. */

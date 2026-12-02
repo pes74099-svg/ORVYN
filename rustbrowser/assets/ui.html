@@ -1726,6 +1726,79 @@
   body[data-ui-preset="chrome"] #showbar { margin-top: 6px; }
   body[data-ui-preset="chrome"] #incogTabBadge { margin-top: 6px; }
 
+  /* ---------- Helium: минимальный плоский пресет ----------
+     Метрики из патчей imputnet/helium (ui/layout-constants, tabs, location-bar):
+     полоса вкладок 34 px, вкладка 31 px (ширина 190), тулбар 34 px,
+     кнопки 28 px, омнибокс 28 px, радиусы 8 px. Палитра dark:
+     frame/toolbar #202124, активная вкладка и омнибокс #353737,
+     текст #E3E2E2, разделители #5D5E5F, NTP #2A2C2E. */
+  body[data-ui-preset="chrome"].helium {
+    --bg: #202124;
+    --load-bg: #2a2c2e;
+    --surface: #353737;
+    --surface2: #3c3e3e;
+    --surface3: #5d5e5f;
+    --text: #e3e2e2;
+    --muted: #b4b6b8;
+    --chrome-frame: #202124;
+    --chrome-bar: #202124;
+    --chrome-hover: #2f3132;
+    --chrome-tab-hover: #2a2c2d;
+    --chrome-line: #3c3e3e;
+    --chrome-text: #e3e2e2;
+    --chrome-tab-text: #b4b6b8;
+    --chrome-icon: #d7d8d9;
+    --chrome-ring: #8e909b;
+    --chrome-omni: #353737;
+    --chrome-omni-line: transparent;
+  }
+  body[data-ui-preset="chrome"].helium.light {
+    --bg: #f4f4f4; --load-bg: #f4f4f4;
+    --surface: #ffffff; --surface2: #ededed; --surface3: #d4d4d4;
+    --text: #1c1c1c; --muted: #5f5f5f;
+    --chrome-frame: #f4f4f4; --chrome-bar: #f4f4f4; --chrome-hover: #e8e8e8;
+    --chrome-tab-hover: #e4e4e4; --chrome-line: #d9d9d9; --chrome-text: #1c1c1c;
+    --chrome-tab-text: #5a5a5a; --chrome-icon: #444444; --chrome-ring: #1a73e8;
+    --chrome-omni: #ffffff; --chrome-omni-line: transparent;
+  }
+  body[data-ui-preset="chrome"].helium.amoled {
+    --bg: #000000; --load-bg: #000000;
+    --chrome-frame: #000000; --chrome-bar: #000000;
+    --chrome-hover: #1a1a1a; --chrome-tab-hover: #121212; --chrome-line: #1e1e1e;
+    --chrome-omni: #1a1a1a; --chrome-omni-line: transparent;
+  }
+  body[data-ui-preset="chrome"].helium #tabbar { height: 34px; padding: 0 0 0 3px; }
+  body[data-ui-preset="chrome"].helium #tablist {
+    height: 31px; margin: 3px -3px 0; padding: 0 3px;
+  }
+  body[data-ui-preset="chrome"].helium .tab {
+    height: 31px; width: 190px; flex: 0 1 190px; min-width: 56px; max-width: 190px;
+    padding: 0 8px; border-radius: 8px 8px 0 0;
+  }
+  body[data-ui-preset="chrome"].helium .tab:not(.active)::after { display: none; }
+  body[data-ui-preset="chrome"].helium .tab.active .ear { display: none; }
+  body[data-ui-preset="chrome"].helium #winctl { height: 34px; margin-top: 0; }
+  body[data-ui-preset="chrome"].helium .wbtn { width: 46px; height: 34px; }
+  body[data-ui-preset="chrome"].helium #toolbar {
+    height: 34px; padding: 0 3px; gap: 2px; border-bottom: 0;
+  }
+  body[data-ui-preset="chrome"].helium .btn { width: 28px; height: 28px; border-radius: 8px; }
+  body[data-ui-preset="chrome"].helium .btn svg { width: 16px; height: 16px; }
+  body[data-ui-preset="chrome"].helium #back,
+  body[data-ui-preset="chrome"].helium #menu { width: 28px; }
+  body[data-ui-preset="chrome"].helium #omni {
+    height: 28px; margin: 0 3px; padding: 0 8px;
+    border: 0; border-radius: 8px; background: var(--chrome-omni);
+  }
+  body[data-ui-preset="chrome"].helium #omni:focus-within {
+    border: 0; box-shadow: 0 0 0 2px var(--chrome-ring);
+  }
+  body[data-ui-preset="chrome"].helium .omni-pw { width: 24px; height: 24px; border-radius: 50%; }
+  body[data-ui-preset="chrome"].helium .omni-pw svg { width: 15px; height: 15px; }
+  body[data-ui-preset="chrome"].helium #addtab { border-radius: 8px; align-self: center; }
+  /* Helium — минимальный пресет: зимний декор и гирлянду не показываем. */
+  body[data-ui-preset="chrome"].helium #garland { display: none !important; }
+
   /* ---------- Memory Saver: вкладки, карточка, меню, подсказка ---------- */
   .tab.sleep .ttl, .tab.frozen .ttl { opacity: .55; }
   .tab.sleep .fav {
@@ -5505,12 +5578,13 @@
       h += '<div class="setsec" data-sec="look">';
       h += '<div class="sect">Внешний вид</div>';
       h += '<div class="sform"><div class="fline"><span class="note" style="flex:1 1 auto">Пресет интерфейса</span><select data-set="uiStyle" data-k="uiStyle">' +
-           '<option value="orvyn"' + (st.uiStyle !== "chrome" && st.uiStyle !== "firefox" && st.uiStyle !== "apple" ? " selected" : "") + '>ORVYN — Chrome-подобный, свой</option>' +
+           '<option value="orvyn"' + (st.uiStyle !== "chrome" && st.uiStyle !== "firefox" && st.uiStyle !== "apple" && st.uiStyle !== "helium" ? " selected" : "") + '>ORVYN — Chrome-подобный, свой</option>' +
            '<option value="chrome"' + (st.uiStyle === "chrome" ? " selected" : "") + '>Chrome — точный стиль (по умолчанию)</option>' +
            '<option value="firefox"' + (st.uiStyle === "firefox" ? " selected" : "") + '>Firefox — Proton</option>' +
            '<option value="apple"' + (st.uiStyle === "apple" ? " selected" : "") + '>Apple — стекло и мягкие формы</option>' +
+           '<option value="helium"' + (st.uiStyle === "helium" ? " selected" : "") + '>Helium — минимальный, без лишнего</option>' +
            '</select></div>' +
-           '<div class="note">«ORVYN» — знакомая раскладка Chrome (вкладки, полная строка навигации, омнибокс-пилюля) с собственным характером и плавностью Firefox. «Chrome» — точное оформление с «ушками» вкладок и слиянием активной вкладки с панелью. «Firefox» — цвета и вкладки Proton. «Apple» — светлые поверхности, стеклянные панели и спокойный синий акцент. Тема, акценты и видимость элементов работают во всех пресетах.</div></div>';
+           '<div class="note">«ORVYN» — знакомая раскладка Chrome (вкладки, полная строка навигации, омнибокс-пилюля) с собственным характером и плавностью Firefox. «Chrome» — точное оформление с «ушками» вкладок и слиянием активной вкладки с панелью. «Firefox» — цвета и вкладки Proton. «Apple» — светлые поверхности, стеклянные панели и спокойный синий акцент. «Helium» — минимальный интерфейс, плоские поверхности и чистая новая вкладка без плиток. Тема, акценты и видимость элементов работают во всех пресетах.</div></div>';
       h += '<div class="item" data-t="bookmarksBar"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Полоса закладок</div><div class="l2">под панелью, как в Chrome</div></div>' + switchRow(st.bookmarksBar) + '</div>';
       h += '<div class="sform"><div class="fline"><select data-set="theme" data-k="theme">' +
            '<option value="dark"' + (st.theme === "dark" ? " selected" : "") + '>Тёмная тема</option>' +
@@ -7483,9 +7557,11 @@
       document.body.classList.toggle("haspanel", !!s.panel);
       document.body.classList.toggle("light", s.theme === "light");
       document.body.classList.toggle("amoled", s.theme === "amoled");
-      const preset = (s.uiStyle === "chrome" || s.uiStyle === "firefox" || s.uiStyle === "apple")
-        ? s.uiStyle : "orvyn";
+      const isHelium = s.uiStyle === "helium";
+      const preset = isHelium ? "chrome" : ((s.uiStyle === "chrome" || s.uiStyle === "firefox" || s.uiStyle === "apple")
+        ? s.uiStyle : "orvyn");
       document.body.setAttribute("data-ui-preset", preset);
+      document.body.classList.toggle("helium", isHelium);
       document.body.classList.toggle("style-chrome", preset === "chrome");
       document.body.classList.toggle("style-firefox", preset === "firefox");
       document.body.classList.toggle("style-apple", preset === "apple");

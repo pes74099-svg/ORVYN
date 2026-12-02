@@ -599,7 +599,7 @@ impl Settings {
         }
         if !matches!(
             self.ui_style.as_str(),
-            "orvyn" | "chrome" | "firefox" | "apple"
+            "orvyn" | "chrome" | "firefox" | "apple" | "helium"
         ) {
             // Chrome — основной пресет по умолчанию (согласовано с Settings::default).
             self.ui_style = "chrome".to_string();
@@ -2703,6 +2703,11 @@ mod tests {
         s.ui_style = "apple".into();
         s.sanitize_appearance();
         assert_eq!(s.ui_style, "apple");
+
+        let mut s = Settings::default();
+        s.ui_style = "helium".into();
+        s.sanitize_appearance();
+        assert_eq!(s.ui_style, "helium");
 
         let mut s = Settings::default();
         s.ui_style = "netscape".into();

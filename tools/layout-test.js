@@ -477,7 +477,7 @@ async function main() {
   );
 
   const evidence = [];
-  const presets = ["orvyn", "chrome", "firefox", "apple"];
+  const presets = ["orvyn", "chrome", "firefox", "apple", "helium"];
 
   for (const preset of presets) {
     for (const bm of [false, true]) {

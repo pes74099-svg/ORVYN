@@ -76,6 +76,10 @@ const TOOLBAR_FIREFOX_H: f64 = 40.0;
 // Apple: компактная полоса вкладок и тулбар с воздухом.
 const TABBAR_APPLE_H: f64 = 40.0;
 const TOOLBAR_APPLE_H: f64 = 48.0;
+// Helium: официальные метрики из патчей imputnet/helium/ui: полоса вкладок
+// 34 px, вкладка 31 px, тулбар 34 px, кнопки 28 px, омнибокс 28 px.
+const TABBAR_HELIUM_H: f64 = 34.0;
+const TOOLBAR_HELIUM_H: f64 = 34.0;
 const TOOLBAR_ROW_H: f64 = 88.0;
 // Полоса закладок: 28px элемент + 3px воздуха сверху и снизу (см. #bookmarksbar
 // и .bm в ui.html). Раньше Rust считал 32px, а CSS с 5c25986 — 34px, из-за чего
@@ -254,9 +258,22 @@ const UI_HTML: &str = include_str!("../assets/ui.html");
 fn ui_html_for(preset: &str) -> String {
     let p = match preset {
         "chrome" | "firefox" | "apple" => preset,
+        // Helium использует раскладку Chrome; отличие — класс body.helium
+        // (плоские поверхности) и чистая новая вкладка.
+        "helium" => "chrome",
         _ => "orvyn",
     };
-    UI_HTML.replace("__UI_PRESET__", p)
+    let html = UI_HTML.replace("__UI_PRESET__", p);
+    if preset == "helium" {
+        // Класс сразу в разметке: до первого window.render() нет вспышки
+        // цветов Chrome.
+        html.replace(
+            "<body data-ui-preset=\"chrome\">",
+            "<body data-ui-preset=\"chrome\" class=\"helium\">",
+        )
+    } else {
+        html
+    }
 }
 const FIND_JS: &str = include_str!("../assets/findbar.js");
 const READER_JS: &str = include_str!("../assets/reader.js");
@@ -1312,6 +1329,9 @@ fn newtab_base_for(s: &storage::Settings) -> ((u8, u8, u8, u8), &'static str) {
         (_, "amoled") => ("#000000", (0x00, 0x00, 0x00)),
         ("apple", "light") if wall_none => ("#f5f5f7", (0xf5, 0xf5, 0xf7)),
         ("apple", _) if wall_none => ("#1c1c1e", (0x1c, 0x1c, 0x1e)),
+        // Helium: нейтральный тёмный/светлый фон без синевы.
+        ("helium", "light") if wall_none => ("#f4f4f4", (0xf4, 0xf4, 0xf4)),
+        ("helium", _) if wall_none => ("#2a2c2e", (0x2a, 0x2c, 0x2e)),
         _ if theme == "light" => ("#ffffff", (0xff, 0xff, 0xff)),
         _ => ("#070a10", (0x07, 0x0a, 0x10)),
     };
@@ -1591,6 +1611,8 @@ impl App {
             (_, "amoled") => (0x00, 0x00, 0x00),        // #000000
             ("apple", "light") => (0xf5, 0xf5, 0xf7),   // #f5f5f7
             ("apple", _) => (0x1c, 0x1c, 0x1e),         // #1c1c1e
+            ("helium", "light") => (0xf4, 0xf4, 0xf4),  // #f4f4f4
+            ("helium", _) => (0x20, 0x21, 0x24),        // #202124
             _ if light => (0xf2, 0xf5, 0xfa),           // #f2f5fa
             _ => (0x0c, 0x10, 0x18),                    // #0c1018
         };
@@ -1824,6 +1846,7 @@ impl App {
         // запасные для самого первого кадра до window.render().
         let (tabbar, toolbar) = match self.store.settings.ui_style.as_str() {
             "chrome" => (TABBAR_CHROME_H, TOOLBAR_CHROME_H),
+            "helium" => (TABBAR_HELIUM_H, TOOLBAR_HELIUM_H),
             "firefox" => (TABBAR_FIREFOX_H, TOOLBAR_FIREFOX_H),
             "apple" => (TABBAR_APPLE_H, TOOLBAR_APPLE_H),
             _ => (TABBAR_H, TOOLBAR_H),
@@ -2164,6 +2187,9 @@ impl App {
                     "style-firefox"
                 } else if s.ui_style == "apple" {
                     "style-apple"
+                } else if s.ui_style == "helium" {
+                    // Раскладка Chrome + собственные плоские цвета и чистая NTP.
+                    "style-chrome style-helium"
                 } else {
                     "style-chrome"
                 },
@@ -6277,6 +6303,7 @@ impl App {
                     Some("chrome") => "chrome".to_string(),
                     Some("firefox") => "firefox".to_string(),
                     Some("apple") => "apple".to_string(),
+                    Some("helium") => "helium".to_string(),
                     _ => "orvyn".to_string(),
                 };
                 self.layout();
