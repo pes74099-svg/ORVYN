@@ -183,6 +183,11 @@ impl App {
                 }
             }
             "ready" => {
+                if !self.start_trace_frame {
+                    self.start_trace_frame = true;
+                    self.start_trace
+                        .mark(&format!("content: first frame ready tab {id}"));
+                }
                 // newtab.html: первый кадр реально отрисован. Только теперь
                 // показываем вкладку — до этого она лежала под старой/фоном.
                 let active = self.tabs.get(self.active).map(|t| t.id) == Some(id);

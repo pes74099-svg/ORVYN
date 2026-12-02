@@ -10,6 +10,11 @@ impl App {
             UserEvent::Chrome(raw) => self.on_chrome(&raw),
             UserEvent::Page(id, raw) => self.on_page(id, &raw),
             UserEvent::Loaded { id, url, done } => {
+                if done && !self.start_trace_load {
+                    self.start_trace_load = true;
+                    self.start_trace
+                        .mark(&format!("content: first load finished tab {id} {url}"));
+                }
                 // Новая навигация — старые команды меню от прежней страницы
                 // больше не существуют.
                 if !done {

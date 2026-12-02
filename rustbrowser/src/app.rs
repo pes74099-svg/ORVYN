@@ -888,6 +888,12 @@ struct App {
     /// Порт локального SOCKS-прокси WARP, через который идёт трафик ORVYN.
     vpn_proxy_port: Option<u16>,
     startup_ms: u64,
+    /// Тайминги фаз старта (Stage 2.B). Пишут только при ORVYN_STARTUP_TRACE.
+    start_trace: StartTrace,
+    /// Первый Finished уже отмечен в start_trace (чтобы не дублировать).
+    start_trace_load: bool,
+    /// Первый кадр контента уже отмечен в start_trace.
+    start_trace_frame: bool,
     /// Открытый сейф паролей (None — закрыт).
     vault: Option<vault::Vault>,
     vault_exists: bool,
@@ -1320,8 +1326,10 @@ impl App {
         args: String,
         store: storage::Store,
         profile_id: &str,
+        trace: StartTrace,
     ) -> wry::Result<Self> {
         adblock::ensure_userscripts();
+        trace.mark("app: userscripts on disk ready");
         let guest = profile_id == storage::GUEST_PROFILE_ID;
         // Глобальные имена/цвета профилей: переносим старые цвета из store.json
         // один раз, чтобы меню профилей выглядело одинаково из любого профиля.
@@ -1339,6 +1347,7 @@ impl App {
         } else {
             storage::list_profiles()
         };
+        trace.mark("app: profiles listed");
         let sf = window.scale_factor();
         let size = window.inner_size();
         let w = size.width as f64 / sf;
@@ -1358,6 +1367,7 @@ impl App {
                 let _ = p.send_event(UserEvent::Chrome(req.body().clone()));
             })
             .build_as_child(&window)?;
+        trace.mark("app: chrome WebView built");
 
         let status = if store.settings.proxy_ready() {
             "Прокси включён для музыки.".to_string()
@@ -1372,7 +1382,9 @@ impl App {
         let net_guard = Arc::new(AtomicBool::new(store.settings.protection_on));
         let ipc_tx = ipc_tx.clone();
         adblock::init();
+        trace.mark("app: adblock init");
         crate::userscripts::refresh();
+        trace.mark("app: userscripts registry");
         {
             let p = proxy.clone();
             let pid = profile_id.to_string();
@@ -1385,6 +1397,7 @@ impl App {
         }
         let inject = adblock::inject_script(&store.settings, &store.site_rules);
         let inject_private = adblock::inject_script_private(&store.settings, &store.site_rules);
+        trace.mark("app: inject scripts built");
         let ai_history = store.ai_history.clone();
         let rules_url = store.settings.adblock_rules_url.clone();
         let rules_auto = store.settings.adblock_rules_auto_update;
@@ -1524,6 +1537,9 @@ impl App {
             warp_auto_pending: false,
             vpn_proxy_port: None,
             startup_ms: 0,
+            start_trace: trace,
+            start_trace_load: false,
+            start_trace_frame: false,
             vault: None,
             vault_exists: vault::exists(),
             vault_error: String::new(),
@@ -7054,8 +7070,37 @@ fn app_icon() -> Option<Icon> {
     Icon::from_rgba(rgba, info.width, info.height).ok()
 }
 
+/// Тайминги фаз старта (Stage 2.B). Включаются только переменной окружения
+/// ORVYN_STARTUP_TRACE=1: в обычном запуске mark() ничего не пишет, поэтому
+/// инструментирование не меняет поведение и не засоряет журнал.
+struct StartTrace {
+    t0: Instant,
+    on: bool,
+}
+
+impl StartTrace {
+    fn new() -> Self {
+        Self {
+            t0: Instant::now(),
+            on: std::env::var_os("ORVYN_STARTUP_TRACE").is_some(),
+        }
+    }
+
+    fn mark(&self, phase: &str) {
+        if self.on {
+            crate::logging::info(&format!(
+                "startup: {} ms  {}",
+                self.t0.elapsed().as_millis(),
+                phase
+            ));
+        }
+    }
+}
+
 pub fn run(profile_id: &str) {
     let started = Instant::now();
+    let trace = StartTrace::new();
+    trace.mark("run: enter");
     storage::set_current_profile(profile_id);
     let crashed = storage::begin_run();
     if let Some(m) = &crashed {
@@ -7065,6 +7110,7 @@ pub fn run(profile_id: &str) {
         ));
     }
     let store = storage::load_profile(profile_id);
+    trace.mark("run: store loaded");
     // Снимок для кнопки «Восстановить»: после сбоя не открываем вкладки
     // автоматически, а ждём решения. Копия нужна потому, что периодическое
     // сохранение сессии может перезаписать store.session до клика.
@@ -7107,6 +7153,7 @@ pub fn run(profile_id: &str) {
         .with_background_color(newtab_base_for(&store.settings).0)
         .build(&event_loop)
         .expect("не удалось создать окно");
+    trace.mark("run: window built");
 
     // DWM Glass/Mica/Acrylic — полупрозрачный фон окна через Win32 DWM API.
     // DWMWA_MICA_ENABLED = 1019.
@@ -7122,8 +7169,9 @@ pub fn run(profile_id: &str) {
         )
     };
 
-    let mut app = App::new(window, proxy, ipc_tx, args, store, profile_id)
+    let mut app = App::new(window, proxy, ipc_tx, args, store, profile_id, trace)
         .expect("не удалось инициализировать браузер");
+    app.start_trace.mark("run: app initialized");
     app.apply_window_mode();
 
     // Аргументы запуска: --profile <id> — не URL. Раньше значение флага
@@ -7165,10 +7213,13 @@ pub fn run(profile_id: &str) {
     } else if !app.restore_session() {
         app.new_tab(None, true);
     }
+    app.start_trace.mark("run: first tab selected");
 
     app.auto_clean_if_due();
     app.auto_warp_if_due();
     app.startup_ms = started.elapsed().as_millis() as u64;
+    app.start_trace
+        .mark(&format!("run: startup_ms={} (before event loop)", app.startup_ms));
 
     fn now_ms() -> u64 {
         SystemTime::now()
