@@ -317,7 +317,11 @@ impl App {
                         .map(|(i, _)| i)
                         .collect();
                     for i in idxs {
-                        self.tabs[i].webview = None;
+                        // Смена VPN-прокси пересоздаёт WebView. Снимаем фокус
+                        // до destroy — иначе TSF-поток ctfmon.exe может упасть.
+                        if let Some(wv) = self.tabs[i].webview.take() {
+                            self.retire_webview(wv);
+                        }
                         self.ensure_loaded(i);
                     }
                     if let Some(p) = port {

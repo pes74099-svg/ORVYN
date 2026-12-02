@@ -3377,7 +3377,12 @@ impl App {
             .map(|(i, _)| i)
             .collect();
         for i in idxs {
-            self.tabs[i].webview = None;
+            // Не уничтожаем WebView «в лоб»: если в нём был фокус/IME, TSF-поток
+            // ctfmon.exe может получить Fail Fast. retire_webview снимает фокус
+            // и откладывает destroy (тот же путь, что у закрытия вкладки).
+            if let Some(wv) = self.tabs[i].webview.take() {
+                self.retire_webview(wv);
+            }
             self.ensure_loaded(i);
         }
         self.refresh();
@@ -3438,7 +3443,11 @@ impl App {
             .map(|(i, _)| i)
             .collect();
         for i in idxs {
-            self.tabs[i].webview = None;
+            // См. reload_youtube_tabs: фокус снимаем до destroy, иначе ctfmon
+            // может упасть с 0xC0000409.
+            if let Some(wv) = self.tabs[i].webview.take() {
+                self.retire_webview(wv);
+            }
             self.ensure_loaded(i);
         }
         self.status = if !current {
