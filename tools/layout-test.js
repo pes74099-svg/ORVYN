@@ -453,19 +453,22 @@ async function main() {
   const ui = await findUi();
   await installHook(ui);
 
-  // исходные настройки — чтобы вернуть их в конце
-  const seq0 = await evalOn(ui, "window.__layoutSeq || 0", 3000);
-  await ipc(ui, { cmd: "set", key: "uiStyle", value: "orvyn" });
+  // Исходные настройки — чтобы вернуть их в конце. Пресет не трогаем:
+  // переключаем только полосу закладок (toggle), иначе тест затирал бы
+  // выбранный пользователем пресет (был реальный баг: всегда возвращал orvyn).
+  let seq0 = await evalOn(ui, "window.__layoutSeq || 0", 3000);
+  await ipc(ui, { cmd: "toggle", name: "bookmarksBar" });
   let st = await waitSeqAfter(ui, seq0, 5000);
-  if (!st) throw new Error("render не приходит после смены пресета");
+  if (!st) throw new Error("render не приходит после toggle bookmarksBar");
   const original = {
     uiStyle: st.uiStyle,
-    bookmarksBar: st.bookmarksBar,
+    bookmarksBar: !st.bookmarksBar,
     toolbarHidden: st.toolbarHidden,
   };
+  seq0 = st.seq;
+  await ipc(ui, { cmd: "toggle", name: "bookmarksBar" });
+  st = await waitState(ui, (s) => s.seq > seq0 && s.bookmarksBar === original.bookmarksBar, 5000);
 
-  // исходный пресет мог быть не orvyn — вернуть его до замеров
-  if (original.uiStyle !== "orvyn") st = await apply(ui, "uiStyle", original.uiStyle);
   if (original.toolbarHidden) await ipc(ui, { cmd: "toggle", name: "toolbarHidden" });
   st = await waitState(ui, (s) => !s.toolbarHidden, 5000);
 

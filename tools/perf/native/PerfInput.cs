@@ -208,6 +208,8 @@ static class PerfInput
             if (!IsWindowVisible(h)) return true;
             if (GetWindow(h, 4) != IntPtr.Zero) return true; // GW_OWNER: skip tool windows
             if (GetWindowTextLength(h) == 0) return true;
+            // GetWindowRect, не DWM bounds: у свёрнутого окна DWM-границы пустые,
+            // а обычный rect сохраняет размер (пусть и за экраном).
             RECT r;
             GetWindowRect(h, out r);
             int area = Math.Max(0, r.Right - r.Left) * Math.Max(0, r.Bottom - r.Top);

@@ -54,7 +54,14 @@ async function findUi(port) {
 
 async function uiCmd(ui, payload) {
   const json = JSON.stringify(payload);
-  return evalOn(ui, `window.chrome.webview.postMessage(${JSON.stringify(json)}); true`);
+  // ORVYN (wry) принимает IPC через window.ipc; chrome.webview — запасной путь.
+  return evalOn(
+    ui,
+    `(() => { const s = ${JSON.stringify(json)};
+       if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(s);
+       else window.chrome.webview.postMessage(s);
+       return true; })()`
+  );
 }
 
 module.exports = { sleep, connect, evalOn, targets, findUi, uiCmd };
