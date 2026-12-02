@@ -2481,6 +2481,13 @@ pub fn save_profile(store: &Store, profile_id: &str) {
             return;
         }
     };
+    // Содержимое не изменилось — не тратим fsync на перезапись того же файла.
+    // Это экономит ~90 ms на каждом старте (write_atomic делает sync_all).
+    if let Ok(old) = std::fs::read(&p) {
+        if old == json.as_bytes() {
+            return;
+        }
+    }
     if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -2494,6 +2501,22 @@ pub fn save_profile(store: &Store, profile_id: &str) {
 
 /// Загружает Store профиля. Для профиля по умолчанию — существующие данные в корне.
 pub fn load_profile(profile_id: &str) -> Store {
+    let perf = std::env::var_os("ORVYN_PERF_TRACE").is_some();
+    let t0 = std::time::Instant::now();
+    let mut last = t0;
+    macro_rules! perf_mark {
+        ($name:expr) => {
+            if perf {
+                let now = std::time::Instant::now();
+                crate::logging::info(&format!(
+                    "perf store: {} {} ms",
+                    $name,
+                    now.duration_since(last).as_millis()
+                ));
+                last = now;
+            }
+        };
+    }
     let p = profile_store_path(profile_id);
     let b = p.with_extension("json.bak");
     let mut store = match read_store(&p) {
@@ -2512,10 +2535,12 @@ pub fn load_profile(profile_id: &str) -> Store {
         },
     };
     normalize(&mut store);
+    perf_mark!("read+normalize");
     crate::db::set_db_dir(profile_dir(profile_id));
     if let Err(e) = crate::db::init() {
         crate::logging::error(&format!("SQLite недоступна для профиля {profile_id}, работаю на JSON: {e}"));
     } else {
+        perf_mark!("db init");
         match crate::db::import_from(&store) {
             Ok((h, b)) if h + b > 0 => crate::logging::info(&format!(
                 "база профиля {profile_id} создана: импортировано истории {h}, закладок {b}"
@@ -2523,19 +2548,23 @@ pub fn load_profile(profile_id: &str) -> Store {
             Ok(_) => {}
             Err(e) => crate::logging::error(&format!("импорт в базу профиля {profile_id}: {e}")),
         }
+        perf_mark!("import");
         match crate::db::load_history(2000) {
             Ok(v) => store.history = v,
             Err(e) => crate::logging::error(&format!("история профиля {profile_id} не прочитана из базы: {e}")),
         }
+        perf_mark!("history");
         match crate::db::load_bookmarks() {
             Ok(v) => store.bookmarks = v,
             Err(e) => crate::logging::error(&format!("закладки профиля {profile_id} не прочитаны из базы: {e}")),
         }
+        perf_mark!("bookmarks");
         if crate::db::ready() {
             if let Ok((h, b)) = crate::db::counts() {
                 crate::logging::info(&format!("база профиля {profile_id}: истории {h}, закладок {b}"));
             }
         }
+        perf_mark!("counts");
     }
     match read_session_file_profile(profile_id) {
         Some((tabs, active)) => {
@@ -2548,7 +2577,15 @@ pub fn load_profile(profile_id: &str) -> Store {
             }
         }
     }
+    perf_mark!("session");
     save_profile(&store, profile_id);
+    perf_mark!("save");
+    if perf {
+        crate::logging::info(&format!(
+            "perf store: total {} ms",
+            t0.elapsed().as_millis()
+        ));
+    }
     store
 }
 

@@ -89,8 +89,22 @@ fn backup_path() -> PathBuf {
         .unwrap_or_else(|| crate::storage::data_dir().join("orvyn.db.bak"))
 }
 
-/// Онлайн-копия базы при старте: `VACUUM INTO` даёт цельный файл без WAL.
+/// Контрольная копия базы. `VACUUM INTO` даёт цельный файл без WAL, но стоит
+/// ~180 ms на старте, поэтому обновляем копию не чаще раза в сутки.
 fn backup_db(conn: &Connection) -> Result<(), String> {
+    let bak = backup_path();
+    if let Ok(meta) = std::fs::metadata(&bak) {
+        if meta.len() > 0 {
+            let fresh = meta
+                .modified()
+                .ok()
+                .and_then(|t| std::time::SystemTime::now().duration_since(t).ok())
+                .is_some_and(|age| age < std::time::Duration::from_secs(24 * 60 * 60));
+            if fresh {
+                return Ok(());
+            }
+        }
+    }
     let has: i64 = conn
         .query_row(
             "SELECT (SELECT COUNT(*) FROM history) + (SELECT COUNT(*) FROM bookmarks)",
@@ -101,7 +115,6 @@ fn backup_db(conn: &Connection) -> Result<(), String> {
     if has == 0 {
         return Ok(());
     }
-    let bak = backup_path();
     let tmp = crate::storage::data_dir().join("orvyn.db.bak.tmp");
     let _ = std::fs::remove_file(&tmp);
     let literal = tmp.to_string_lossy().replace('\'', "''");
