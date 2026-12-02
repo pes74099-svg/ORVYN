@@ -7550,7 +7550,8 @@
   }
 
   window.render = function (s) {
-    st = s;
+    // Rust не шлёт неизменённые bookmarks/history: сохраняем предыдущие значения.
+    st = Object.assign(st, s);
     renderTabs();
     renderTabMenu();
     renderTabSettings();
@@ -7559,7 +7560,7 @@
     syncSnowFx();
     syncDecor();
     applyChromeRows(s);
-    renderBookmarksBar(s);
+    renderBookmarksBar(st);
     // Значок на кнопке расширений: сколько скриптов активно на этой странице.
     const extBtn = $("extbtn");
     const extBadge = $("extbadge");

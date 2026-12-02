@@ -38,6 +38,13 @@ impl App {
     }
 
     pub(super) fn state(&self) -> Value {
+        self.state_ex(true, true)
+    }
+
+    /// Собирает состояние для UI. `with_history`/`with_bookmarks` позволяют не
+    /// сериализовать неизменённые большие массивы в каждый refresh: JavaScript
+    /// сохраняет предыдущие значения и обновляет их, когда приходят новые.
+    fn state_ex(&self, with_history: bool, with_bookmarks: bool) -> Value {
         // Обработчик контекстного меню вкладок читает этот флаг на UI-потоке.
         self.ff_ctx.store(
             self.store.settings.ui_style == "firefox",
@@ -337,7 +344,7 @@ impl App {
         let vault_site_count = self.vault_site_count(&vault_origin);
         let vault_open = self.vault.is_some();
 
-        json!({
+        let mut out = json!({
             "tabs": tabs,
             "pane": self.active_pane,
             "url": cur_split.map(|t| t.url.clone())
@@ -546,8 +553,6 @@ impl App {
                 .map(|(id, name)| json!({ "id": id, "name": name }))
                 .collect::<Vec<_>>(),
             "themeJson": self.appearance_json(),
-            "bookmarks": self.store.bookmarks,
-            "history": history,
             "panel": self.panel,
             "profileId": self.profile_id,
             "guest": self.guest,
@@ -720,7 +725,14 @@ impl App {
             "ram": (self.ram_mb * 10.0).round() / 10.0,
             "cpu": (self.cpu_pct * 10.0).round() / 10.0,
             "procs": self.procs,
-        })
+        });
+        if with_bookmarks {
+            out["bookmarks"] = json!(self.store.bookmarks);
+        }
+        if with_history {
+            out["history"] = json!(history);
+        }
+        out
     }
 
     pub(super) fn refresh(&mut self) {
@@ -755,8 +767,19 @@ impl App {
                 }
             }
         }
-        let js = format!("window.render && window.render({});", self.state());
-        let _ = self.chrome.evaluate_script(&js);
+        let hs = history_sig(&self.store.history);
+        let bs = bookmarks_sig(&self.store.bookmarks);
+        let send_history = !self.lists_sent || hs != self.history_sig;
+        let send_bookmarks = !self.lists_sent || bs != self.bookmarks_sig;
+        let js = format!(
+            "window.render && window.render({});",
+            self.state_ex(send_history, send_bookmarks)
+        );
+        if self.chrome.evaluate_script(&js).is_ok() {
+            self.history_sig = hs;
+            self.bookmarks_sig = bs;
+            self.lists_sent = true;
+        }
     }
 
     /// Украшения хрома (снег на кромках, гирлянда, машина) рисуются в
@@ -788,4 +811,27 @@ impl App {
             }
         }
     }
+}
+
+/// Подпись той части истории, которая реально уходит в UI (последние 150).
+fn history_sig(items: &[storage::HistoryEntry]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for e in items.iter().rev().take(150) {
+        e.url.hash(&mut h);
+        e.title.hash(&mut h);
+        e.ts.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn bookmarks_sig(items: &[storage::Bookmark]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    items.len().hash(&mut h);
+    for b in items {
+        b.url.hash(&mut h);
+        b.title.hash(&mut h);
+    }
+    h.finish()
 }

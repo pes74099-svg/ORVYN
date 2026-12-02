@@ -860,6 +860,11 @@ struct App {
     inject_private: String,
     /// Готовый HTML новой вкладки: 50+ подстановок в 160 КБ не делаем на каждый Ctrl+T.
     newtab_cache: Option<String>,
+    /// Подписи последних отправленных в UI истории/закладок. Неизменённые массивы
+    /// не сериализуем в каждый refresh: у профиля с 1000 закладок state ~120 КБ.
+    history_sig: u64,
+    bookmarks_sig: u64,
+    lists_sent: bool,
     proxy_status: String,
     proxy: EventLoopProxy<UserEvent>,
     /// Канал в высокоприоритетный IPC-поток для событий активной вкладки (исключает микрофризы при 4K/60fps).
@@ -1534,6 +1539,9 @@ impl App {
             inject,
             inject_private,
             newtab_cache: None,
+            history_sig: 0,
+            bookmarks_sig: 0,
+            lists_sent: false,
             proxy_status: status,
             proxy,
             ipc_tx,
