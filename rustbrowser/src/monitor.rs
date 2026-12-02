@@ -2,7 +2,9 @@
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2,
+};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
@@ -21,17 +23,21 @@ fn ft(v: FILETIME) -> u64 {
 
 fn usage(h: HANDLE) -> (u64, u64) {
     unsafe {
-        let mut mem = PROCESS_MEMORY_COUNTERS_EX::default();
-        mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        // PrivateWorkingSetSize — физические страницы, которые принадлежат
+        // только процессу. Это колонка «Память» в диспетчере задач.
+        // PrivateUsage (commit) больше: он включает выгруженные и ещё не
+        // занятые страницы, поэтому для панели он не подходит.
+        let mut mem = PROCESS_MEMORY_COUNTERS_EX2::default();
+        mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
         let mut ram = 0u64;
         if GetProcessMemoryInfo(
             h,
-            &mut mem as *mut PROCESS_MEMORY_COUNTERS_EX as *mut _,
+            &mut mem as *mut PROCESS_MEMORY_COUNTERS_EX2 as *mut _,
             mem.cb,
         )
         .is_ok()
         {
-            ram = mem.PrivateUsage as u64;
+            ram = mem.PrivateWorkingSetSize as u64;
         }
         let (mut c, mut e, mut k, mut u) = (
             FILETIME::default(),
@@ -47,7 +53,7 @@ fn usage(h: HANDLE) -> (u64, u64) {
     }
 }
 
-/// Приватная память и CPU-тики одного процесса.
+/// Физическая память (private working set) и CPU-тики одного процесса.
 pub fn process_usage(pid: u32) -> (u64, u64) {
     let Ok(h) = (unsafe {
         OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)

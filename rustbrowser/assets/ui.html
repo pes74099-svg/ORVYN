@@ -4977,7 +4977,7 @@
       h += '<div class="bigstats"><div class="n">' + Math.round(st.ram) + ' МБ</div>' +
            '<div class="h">вся оболочка ORVYN вместе с WebView2 · ' + st.procs + ' процессов</div>' +
            '<div class="h">CPU: ' + n1(st.cpu) + '% · вкладок: ' + st.tabs.length + ' · спят: ' + st.sleeping + '</div>' +
-           '<div class="note">Общая память — сумма приватной памяти процесса ORVYN и всех процессов WebView2 (оценка ОС). Память вкладки: JS-heap (performance.memory) и приватная память процесса вкладки. Запуск: ' + st.startupMs + ' мс.</div></div>';
+           '<div class="note">Общая память — физическая память (private working set) процесса ORVYN и всех процессов WebView2, как в диспетчере задач. Память вкладки: JS-heap (performance.memory) и private working set процесса вкладки. Запуск: ' + st.startupMs + ' мс.</div></div>';
       if (st.suggestDiscard) {
         h += '<div class="warnbox">Есть неактивные вкладки, которые можно выгрузить и вернуть память. Они откроются заново по клику.<div style="margin-top:7px"><button class="pbtn" data-a="discardIdle">Выгрузить неактивные</button></div></div>';
       }
