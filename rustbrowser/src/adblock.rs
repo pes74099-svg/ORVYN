@@ -8,6 +8,7 @@
 //! Правила (домены, поля, селекторы) лежат в `adblock-rules.json` рядом с профилем
 //! и могут обновляться без выпуска новой версии браузера.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -448,6 +449,169 @@ fn fetch_rules(url: &str) -> Result<Rules, String> {
     Ok(r)
 }
 
+/// Публичный источник списка EasyList. Файл не входит в поставку: ORVYN
+/// скачивает его только по явной команде пользователя и хранит производные
+/// правила в профиле. Условия использования — на сайте источника.
+pub const EASYLIST_URL: &str = "https://easylist.to/easylist/easylist.txt";
+
+/// Импорт локального списка в формате EasyList/uBlock (подмножество:
+/// сетевые `||host^` и общие косметические `##selector`).
+pub fn import_filter_file(path: &std::path::Path) -> Result<Rules, String> {
+    let meta = std::fs::metadata(path)
+        .map_err(|e| format!("Не смог открыть файл фильтров: {e}"))?;
+    if meta.len() > 12 * 1024 * 1024 {
+        return Err("Файл фильтров больше 12 МБ.".to_string());
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("Не смог прочитать файл фильтров: {e}"))?;
+    import_filter_text(&text)
+}
+
+/// Скачивает список EasyList/uBlock и вливает поддерживаемые правила
+/// в текущий набор. Сеть — только по кнопке, не в фоне.
+pub fn import_filter_url(url: &str) -> Result<Rules, String> {
+    let url = url.trim();
+    if url.is_empty() {
+        return Err("Адрес списка фильтров не задан.".to_string());
+    }
+    let resp = ureq::get(url)
+        .set("User-Agent", "ORVYN-adblock")
+        .timeout(Duration::from_secs(20))
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("Сервер фильтров ответил кодом {code}"),
+            other => format!("Нет связи с сервером фильтров: {other}"),
+        })?;
+    let text = resp
+        .into_string()
+        .map_err(|e| format!("Не смог прочитать список фильтров: {e}"))?;
+    if text.len() > 12 * 1024 * 1024 {
+        return Err("Список фильтров больше 12 МБ.".to_string());
+    }
+    import_filter_text(&text)
+}
+
+/// Разбирает текст EasyList/uBlock и сохраняет объединённые правила.
+/// Понимает `||host^` (включая опции `$...`) и общие `##selector`.
+/// Доменные косметические правила и scriptlet-ы `##+js(...)` пропускаются:
+/// для них нужен отдельный движок привязки к сайту.
+pub fn import_filter_text(text: &str) -> Result<Rules, String> {
+    let mut r = snapshot();
+    let (hosts, cosmetic) = merge_filter_list(text, &mut r);
+    if hosts == 0 && cosmetic == 0 {
+        return Err("В списке нет новых поддерживаемых правил EasyList/uBlock.".to_string());
+    }
+    r.version = format!("uBO/EasyList: +{hosts} доменов, +{cosmetic} селекторов");
+    r.updated = crate::storage::now();
+    // save_rules пишет копию с пересчитанным хешем; в памяти он тоже должен
+    // совпадать, иначе verify(snapshot()) ложно провалится до перезапуска.
+    r.sha256 = hash_rules(&r);
+    save_rules(&r).map_err(|e| format!("Не смог сохранить фильтры: {e}"))?;
+    if let Ok(mut w) = rules_cell().write() {
+        *w = r.clone();
+    }
+    Ok(r)
+}
+
+fn merge_filter_list(text: &str, r: &mut Rules) -> (usize, usize) {
+    let mut host_set: HashSet<String> = r
+        .blocked_hosts
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+        .collect();
+    let mut cos_set: HashSet<String> = r.cosmetic.iter().cloned().collect();
+    let (mut added_hosts, mut added_cosmetic) = (0usize, 0usize);
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty()
+            || line.starts_with('!')
+            || line.starts_with('[')
+            || line.starts_with("@@")
+            || line.starts_with("#@#")
+            || line.starts_with("#?#")
+        {
+            continue;
+        }
+        if let Some(pos) = line.find("##") {
+            // Доменные правила (`site.com##.ad`) пока не поддерживаются.
+            if pos != 0 {
+                continue;
+            }
+            let sel = line[2..].trim();
+            // 300 селекторов — предел, после которого querySelectorAll на
+            // каждой мутации DOM начинает заметно тормозить страницы.
+            if !valid_cosmetic(sel) || cos_set.len() >= 300 {
+                continue;
+            }
+            if cos_set.insert(sel.to_string()) {
+                added_cosmetic += 1;
+            }
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("||") else { continue };
+        let end = rest
+            .find(|c: char| c == '^' || c == '/' || c == '$' || c == '|' || c == '?' || c == ':')
+            .unwrap_or(rest.len());
+        let host = rest[..end]
+            .trim()
+            .trim_start_matches("*.")
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        // Каждый домен превращается в два фильтра WebView2 при создании
+        // вкладки. 3000 — компромисс: заметно расширяет EasyList, но не
+        // добавляет сотни миллисекунд к открытию каждой вкладки.
+        if !valid_filter_host(&host) || host_set.len() >= 3000 {
+            continue;
+        }
+        if host_set.insert(host) {
+            added_hosts += 1;
+        }
+    }
+    r.blocked_hosts = host_set.into_iter().collect();
+    r.blocked_hosts.sort();
+    r.cosmetic = cos_set.into_iter().collect();
+    r.cosmetic.sort();
+    (added_hosts, added_cosmetic)
+}
+
+fn valid_filter_host(host: &str) -> bool {
+    if host.len() < 4 || host.len() > 253 || !host.contains('.') {
+        return false;
+    }
+    if host.starts_with('.') || host.ends_with('.') || host.contains("..") {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
+}
+
+fn valid_cosmetic(sel: &str) -> bool {
+    if sel.is_empty() || sel.len() > 200 {
+        return false;
+    }
+    let Some(first) = sel.chars().next() else { return false };
+    if !(first == '.' || first == '#' || first == '[' || first.is_ascii_alphabetic()) {
+        return false;
+    }
+    // Никаких scriptlet-ов, CSS-блоков и нестандартных расширений.
+    sel.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                ' ' | '.' | '#' | '[' | ']' | '=' | '^' | '$' | '*' | '|' | '_' | '-'
+                    | '"' | '\'' | ':' | '(' | ')' | ',' | '>' | '+' | '~'
+            )
+    })
+}
+
 fn split_url(u: &str) -> (String, String) {
     let lower = u.trim().to_ascii_lowercase();
     let rest = match lower.find("://") {
@@ -725,7 +889,12 @@ fn inject_script_ex(
   }}
 
   var HOSTS = {hosts};
-  var SELECTORS = {selectors}.join(",");
+  var SELECTORS = {selectors}.filter(function(s) {{
+    // Импортированные списки могут содержать селекторы, которых нет в CSS
+    // Chromium. Один такой ломает querySelectorAll и отключает всю косметику,
+    // поэтому проверяем каждый на пустом фрагменте.
+    try {{ document.createDocumentFragment().querySelector(s); return true; }} catch (e) {{ return false; }}
+  }}).join(",");
   var PATHS = {paths};
   var YT_DEFAULT = {yt_default};
   var YT_SITES = {yt_sites};
@@ -1538,6 +1707,27 @@ mod tests {
         let mut no_yt = settings();
         no_yt.youtube_block_ads = false;
         assert!(inject_script(&no_yt, &[]).contains("var YT_DEFAULT = false"));
+    }
+
+    #[test]
+    fn import_easylist_subset_merges_rules() {
+        let mut r = Rules::default();
+        let text = "! title\n[Adblock Plus 2.0]\n\
+            ||ads.example.com^\n\
+            ||tracker.example^$third-party\n\
+            example.com##.sponsor\n\
+            ##.promo-ad\n\
+            ##+js(nowebrtc)\n\
+            ##.bad{color:red}\n\
+            @@||ok.example^\n\
+            ||bad_host^\n";
+        let (hosts, cosmetic) = merge_filter_list(text, &mut r);
+        assert_eq!((hosts, cosmetic), (2, 1), "hosts={hosts} cosmetic={cosmetic}");
+        assert!(r.blocked_hosts.iter().any(|h| h == "ads.example.com"));
+        assert!(r.blocked_hosts.iter().any(|h| h == "tracker.example"));
+        assert!(r.cosmetic.iter().any(|s| s == ".promo-ad"));
+        assert!(!r.cosmetic.iter().any(|s| s == ".sponsor"));
+        assert!(!r.blocked_hosts.iter().any(|h| h == "bad_host"));
     }
 
     #[test]

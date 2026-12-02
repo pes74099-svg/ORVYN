@@ -1063,6 +1063,8 @@ impl App {
             "siteProtect" => self.toggle_site_protection(),
             "siteYoutube" => self.toggle_site_youtube(),
             "adblockCheck" => self.adblock_check(),
+            "adblockImport" => self.adblock_import_file(),
+            "adblockEasyList" => self.adblock_easylist(),
             "adblockReport" => self.adblock_report(),
             "sitePerm" => {
                 let name = v["name"].as_str().unwrap_or("").to_string();

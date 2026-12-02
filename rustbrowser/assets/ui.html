@@ -5843,10 +5843,14 @@
       h += '<div class="sform"><div class="fline"><input data-set="adblockRulesUrl" data-k="adblockRulesUrl" spellcheck="false" placeholder="https://…/adblock-rules.json (пусто — встроенные правила)" value="' + esc((st.adblockRules && st.adblockRules.url) || "") + '"></div>' +
            '<div class="fline" style="flex-wrap:wrap"><button class="pbtn primary" data-a="adblock">Состояние блокировки</button>' +
            '<button class="pbtn" data-a="adblockCheck" ' + (st.adblockBusy ? "disabled" : "") + '>Проверить обновления</button>' +
+           '<button class="pbtn" data-a="adblockImport">Импорт uBO/EasyList</button>' +
+           '<button class="pbtn" data-a="adblockEasyList" ' + (st.adblockBusy ? "disabled" : "") + '>Скачать EasyList</button>' +
            '<button class="pbtn" data-a="adblockReport">Сообщить о проблеме</button></div>' +
            '<div class="note">Правила: ' + esc((st.adblockRules && st.adblockRules.version) || "встроенные") +
            ((st.adblockRules && st.adblockRules.updated) ? ", от " + fmtDay(st.adblockRules.updated) : "") +
-           '. Файл проверяется по SHA-256; если обновление не скачалось или не совпало — остаётся прошлая рабочая версия.</div></div>';
+           '. Всего: ' + ((st.adblockRules && st.adblockRules.hosts) || 0) + ' доменов, ' +
+           ((st.adblockRules && st.adblockRules.cosmetic) || 0) + ' селекторов. ' +
+           'Встроенный движок понимает подмножество формата uBlock/EasyList (сетевые домены и общие CSS-селекторы) — это не расширение uBlock Origin. Новые сетевые правила действуют на новых вкладках. Лимит: 3000 доменов и 300 селекторов, чтобы не замедлять вкладки.</div></div>';
       h += '</div>';
 
       h += '<div class="setsec" data-sec="userscripts">';
@@ -6392,6 +6396,8 @@
         else if (a === "extensions") ipc({ cmd: "panel", name: "extensions" });
         else if (a === "adblock") ipc({ cmd: "panel", name: "adblock" });
         else if (a === "adblockCheck") ipc({ cmd: "adblockCheck" });
+        else if (a === "adblockImport") ipc({ cmd: "adblockImport" });
+        else if (a === "adblockEasyList") ipc({ cmd: "adblockEasyList" });
         else if (a === "adblockReport") ipc({ cmd: "adblockReport" });
         else if (a === "extFolder") ipc({ cmd: "userscripts" });
         else if (a === "extGreasy") ipc({ cmd: "newTab", url: "https://greasyfork.org/ru/scripts" });

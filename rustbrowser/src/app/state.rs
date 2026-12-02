@@ -415,6 +415,8 @@ impl App {
                 },
                 "path": adblock::rules_path().to_string_lossy().to_string(),
                 "hash": rules.sha256,
+                "hosts": rules.blocked_hosts.len(),
+                "cosmetic": rules.cosmetic.len(),
             },
             "lastFreed": (self.last_freed * 10.0).round() / 10.0,
             "suggestDiscard": suggest_discard,

@@ -4038,6 +4038,37 @@ impl App {
         self.refresh();
     }
 
+    fn adblock_import_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Импорт фильтров EasyList / uBlock")
+            .add_filter("EasyList / uBlock", &["txt", "list"])
+            .pick_file()
+        else {
+            self.status = "Импорт фильтров отменён.".to_string();
+            self.refresh();
+            return;
+        };
+        self.adblock_busy = true;
+        self.status = "Читаю список фильтров…".to_string();
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = p.send_event(UserEvent::RulesUpdated(adblock::import_filter_file(&path)));
+        });
+        self.refresh();
+    }
+
+    fn adblock_easylist(&mut self) {
+        self.adblock_busy = true;
+        self.status = "Загружаю EasyList…".to_string();
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = p.send_event(UserEvent::RulesUpdated(adblock::import_filter_url(
+                adblock::EASYLIST_URL,
+            )));
+        });
+        self.refresh();
+    }
+
     fn adblock_report(&mut self) {
         let extra = format!(
             "blocked_total: {}\nyt_blocked: {}\nprotection: {}\nyoutube_block: {}\nsite_rules: {}\nlast_error: {}\n",
