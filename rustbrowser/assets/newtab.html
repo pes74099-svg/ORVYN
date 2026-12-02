@@ -924,6 +924,10 @@
      Официально: плоский фон, только Most Visited (до 10) + «Add shortcut»,
      без логотипа, поиска, рекомендаций и промо. Тёмный NTP #2A2C2E. */
   body.style-helium { color: #e3e2e2; background: #2a2c2e; justify-content: center; padding: 24px; }
+  /* Перебиваем более специфичный Chrome-фон (#202124): у Helium NTP светлее. */
+  body.style-chrome.style-helium.wall-none { background: #2a2c2e; }
+  body.style-chrome.style-helium.light.wall-none { background: #f4f4f4; }
+  body.style-chrome.style-helium.amoled.wall-none { background: #000000; }
   body.style-helium.light { color: #1c1c1c; background: #f4f4f4; }
   body.style-helium.amoled { color: #e3e2e2; background: #000000; }
   body.style-helium .orb, body.style-helium .wordmark, body.style-helium .search,
