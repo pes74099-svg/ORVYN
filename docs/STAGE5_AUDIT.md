@@ -10,7 +10,7 @@
 | 5.1 Пространства | частично | `storage::Workspace {id,name,icon,tabs,active}`, `workspace_new/save/open` в `app.rs`, панель «Пространства» в `ui.html`. Только `store.json`, без SQLite; цвета нет — только иконка; приватные вкладки отдельно не фильтруются |
 | 5.2 Essentials/закреплённые | частично | `Tab.pinned`, `toggle_pin`, компактные вкладки, меню «Закрепить». Ctrl+W и средний клик блокируются в `ui.html` (`closeTabGuarded`, `.tab.deny`); крестик и меню закрывают явно. Отдельного «Essentials»-списка нет |
 | 5.3 Группы | есть | `Tab.group`, `collapsed_groups`, сворачивание, переименование; цвет группы задаётся в UI |
-| 5.4 Split view | нет | поиск по коду не находит второго content-WebView в одной вкладке |
+| 5.4 Split view | нет, есть проект | второго content-WebView в одной вкладке нет. Проект на `chrome_rows()`/`layout()`/`content_rect()` — `docs/SPLIT_VIEW_PROJECT.md` |
 | 5.5 Glance | нет | `glance` в коде отсутствует |
 | 5.6 Компактный режим | нет | есть только ручное скрытие тулбара (`toolbarHidden`), авто-скрытия по наведению нет |
 | 5.7 Быстрый поиск по закладкам/истории | есть | `sugList()` в `ui.html` ищет по открытым вкладкам, `st.bookmarks` (до 3) и `st.history` (до 10), с разделами и badge «закладка/история». Проверено: ввод `git` → строка GitHub с badge «закладка» |
