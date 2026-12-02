@@ -85,6 +85,7 @@ impl App {
                         "loading": sp.loading,
                         "favicon": sp.favicon,
                         "flipped": t.split_flipped,
+                        "ratio": t.split_ratio,
                     })),
                 })
             })

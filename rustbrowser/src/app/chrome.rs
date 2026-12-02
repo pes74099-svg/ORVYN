@@ -40,6 +40,11 @@ impl App {
                     self.split_swap();
                 }
             }
+            "splitRatio" => {
+                if let Some(value) = v["value"].as_f64() {
+                    self.set_split_ratio(value, v["commit"].as_bool().unwrap_or(false));
+                }
+            }
             "closeTab" => {
                 let id = v["id"]
                     .as_u64()
@@ -1086,6 +1091,7 @@ impl App {
                 let _ = self.chrome.focus();
                 let _ = self.chrome.evaluate_script("window.focusBar && window.focusBar();");
             }
+            "focusPage" => self.focus_active_page(),
             // Ручной вызов снегоуборщика из настроек. Сама машина живёт в
             // ui.html; Rust только просит её выехать.
             "plowNow" => {

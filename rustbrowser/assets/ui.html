@@ -599,6 +599,22 @@
               transition: width var(--motion-slow) var(--ease-out), opacity var(--motion-slow) var(--ease-out); }
   #progress.on { opacity: 1; }
 
+  /* Ручка-разделитель split view. Ширина 7 px совпадает с зазором панелей
+     и клип-регионом chrome-слоя: контент не покрывает полосу, поэтому мышь
+     приходит в chrome даже когда WebView2 страницы лежит выше. */
+  #splitbar { position: fixed; top: var(--chrome-top, 88px); bottom: 0; width: 7px;
+              transform: translateX(-50%); z-index: 6; cursor: col-resize;
+              touch-action: none; background: var(--bg); outline: none; }
+  #splitbar::before { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px;
+                      background: var(--surface3); opacity: .7;
+                      transition: opacity var(--anim-panel-close) var(--ease-out), background var(--anim-panel-close) var(--ease-out); }
+  #splitbar:hover::before, #splitbar:focus-visible::before, body.split-drag #splitbar::before {
+    background: var(--accent); opacity: 1;
+  }
+  body.split-drag #splitbar { background: var(--surface); }
+  #splitbar.hidden { display: none; }
+  body.split-drag, body.split-drag * { cursor: col-resize !important; }
+
   /* ---------- панели ---------- */
   #panel {
     position: absolute; top: var(--chrome-top, 88px); right: 10px; width: 352px; max-width: calc(100vw - 20px);
@@ -2116,6 +2132,8 @@
   <div id="bookmarksbar"></div>
 
   <div id="progress"></div>
+  <div id="splitbar" class="hidden" role="separator" aria-orientation="vertical"
+       aria-label="Разделитель панелей" tabindex="0"></div>
   <div id="panel" class="hidden"></div>
   <!-- Модальное подтверждение установки скрипта. Живёт вне #panel:
        у панели contain: paint, иначе диалог обрезается её границами. -->
@@ -7553,6 +7571,63 @@
     return lum > 0.19 ? "#051018" : "#fff";
   }
 
+  // ---- split view: ручка-разделитель -------------------------------------
+  // Геометрия обязана совпадать с Rust (`split_widths`): доля ширины левой
+  // панели, минимум 240 px, зазор 7 px — он же полоса захвата ручки. Если
+  // зазор здесь меньше, ручка уезжает от реальной границы WebView2 и drag
+  // начинается с рывка.
+  const SPLIT_MIN = 240;
+  const SPLIT_GAP = 7;
+  let splitDrag = null;
+  let splitRaf = 0;
+  let splitKeyRatio = null;
+  function splitUsable() { return Math.max(2, window.innerWidth - SPLIT_GAP); }
+  function splitBounds() {
+    const usable = splitUsable();
+    const min = Math.max(1, Math.min(SPLIT_MIN, usable / 2));
+    return { usable, min, max: Math.max(min, usable - min) };
+  }
+  function splitLeftPx(ratio) {
+    const b = splitBounds();
+    const r = Number.isFinite(ratio) ? Math.min(0.95, Math.max(0.05, ratio)) : 0.5;
+    return Math.min(b.max, Math.max(b.min, Math.round(b.usable * r)));
+  }
+  function activeSplit(s) {
+    if (s.videoFullscreen) return null;
+    const t = (s.tabs || []).find((x) => x.active);
+    return t && t.split ? t.split : null;
+  }
+  function positionSplitHandle(sp) {
+    const el = $("splitbar");
+    if (!el || !sp) return;
+    el.style.left = (splitLeftPx(Number(sp.ratio)) + SPLIT_GAP / 2) + "px";
+  }
+  function syncSplitHandle(s) {
+    const el = $("splitbar");
+    if (!el) return;
+    const sp = activeSplit(s);
+    el.classList.toggle("hidden", !sp);
+    if (sp) positionSplitHandle(sp);
+  }
+  function splitMoveAt(x, commit) {
+    const b = splitBounds();
+    const px = Math.min(b.max, Math.max(b.min, x));
+    const ratio = px / b.usable; // Rust округлит ту же величину обратно в px
+    const el = $("splitbar");
+    if (el) el.style.left = (px + SPLIT_GAP / 2) + "px";
+    ipc({ cmd: "splitRatio", value: ratio, commit: !!commit });
+    return ratio;
+  }
+  function splitSchedule(x) {
+    if (!splitDrag) return;
+    splitDrag.x = x;
+    if (splitRaf) return;
+    splitRaf = requestAnimationFrame(() => {
+      splitRaf = 0;
+      if (splitDrag) splitMoveAt(splitDrag.x, false);
+    });
+  }
+
   window.render = function (s) {
     // Rust не шлёт неизменённые bookmarks/history: сохраняем предыдущие значения.
     st = Object.assign(st, s);
@@ -7565,6 +7640,7 @@
     syncDecor();
     applyChromeRows(s);
     renderBookmarksBar(st);
+    syncSplitHandle(st);
     // Значок на кнопке расширений: сколько скриптов активно на этой странице.
     const extBtn = $("extbtn");
     const extBadge = $("extbadge");
@@ -8199,6 +8275,56 @@
       if (e.target.closest(".tab, button, input, select, textarea, a")) return;
       ipc({ cmd: "windowMax" });
     });
+  }
+
+  // ---- split view: drag ручки --------------------------------------------
+  const splitbar = $("splitbar");
+  if (splitbar) {
+    splitbar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      splitDrag = { id: e.pointerId, x: e.clientX };
+      try { splitbar.setPointerCapture(e.pointerId); } catch (err) {}
+      document.body.classList.add("split-drag");
+      splitMoveAt(e.clientX, false);
+    });
+    splitbar.addEventListener("pointermove", (e) => {
+      if (!splitDrag || e.pointerId !== splitDrag.id) return;
+      splitSchedule(e.clientX);
+    });
+    const splitEnd = (e) => {
+      if (!splitDrag) return;
+      if (e.pointerId != null && e.pointerId !== splitDrag.id) return;
+      if (splitRaf) { cancelAnimationFrame(splitRaf); splitRaf = 0; }
+      const x = splitDrag.x;
+      splitDrag = null;
+      document.body.classList.remove("split-drag");
+      try { splitbar.releasePointerCapture(e.pointerId); } catch (err) {}
+      splitMoveAt(x, true);
+      // После drag клавиатура должна вернуться на страницу, а не остаться в chrome.
+      ipc({ cmd: "focusPage" });
+    };
+    splitbar.addEventListener("pointerup", splitEnd);
+    splitbar.addEventListener("pointercancel", splitEnd);
+    splitbar.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const sp = activeSplit(st);
+      if (!sp) return;
+      e.preventDefault();
+      const b = splitBounds();
+      const step = e.shiftKey ? 40 : 10;
+      const left = splitLeftPx(Number(sp.ratio));
+      const next = Math.min(b.max, Math.max(b.min, left + (e.key === "ArrowLeft" ? -step : step)));
+      splitKeyRatio = splitMoveAt(next, false);
+    });
+    splitbar.addEventListener("keyup", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (splitKeyRatio == null) return;
+      e.preventDefault();
+      ipc({ cmd: "splitRatio", value: splitKeyRatio, commit: true });
+      splitKeyRatio = null;
+    });
+    window.addEventListener("resize", () => syncSplitHandle(st));
   }
 
   function currentId() { const t = st.tabs.find((x) => x.active); return t ? t.id : 0; }

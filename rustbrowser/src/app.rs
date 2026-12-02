@@ -643,6 +643,8 @@ struct Tab {
     split: Option<Box<SplitPane>>,
     /// Поменять панели местами: главный WebView показывается справа.
     split_flipped: bool,
+    /// Доля ширины левой панели split view (0..1). Меняется ручкой-разделителем.
+    split_ratio: f64,
 }
 
 /// Вторая (правая) страница split view. Владелец — `Tab`; отдельного
@@ -661,6 +663,25 @@ struct SplitPane {
     zoom: f64,
     heap_mb: f64,
 }
+
+/// Клип-регион chrome-WebView в физических пикселях. Верхняя строка всегда
+/// видна; `pop` — карточка панели/подсказки/меню, `handle` — полоса
+/// drag-разделителя split view. -1,-1,-1,-1 означает отсутствие прямоугольника.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ChromeRegion {
+    width: i32,
+    bar_h: i32,
+    pop: (i32, i32, i32, i32),
+    handle: (i32, i32, i32, i32),
+}
+
+/// Минимальная ширина панели split view в логических пикселях.
+const SPLIT_MIN: f64 = 240.0;
+/// Ширина полосы захвата ручки-разделителя. Она же — зазор между панелями:
+/// контент не покрывает эту полосу, поэтому chrome-слой получает мышь даже
+/// под WebView2 (не зависит от асинхронного z-order после показа панели).
+const SPLIT_HANDLE: f64 = 7.0;
+const SPLIT_GAP: f64 = SPLIT_HANDLE;
 
 impl SplitPane {
     fn new(url: String, title: String) -> Self {
@@ -832,9 +853,8 @@ struct App {
     last_overlay: u8,
     /// Chrome-WebView обрезан регионом (верхняя строка + панель).
     chrome_clipped: bool,
-    /// Последний применённый клип-регион в физических пикселях:
-    /// (bar_w, bar_h, pop_x0, pop_y0, pop_x1, pop_y1); pop = -1,-1,-1,-1, если только строка.
-    chrome_region: Option<(i32, i32, i32, i32, i32, i32)>,
+    /// Последний применённый клип-регион chrome-WebView. None — регион снят.
+    chrome_region: Option<ChromeRegion>,
     /// Открыт список подсказок адресной строки: chrome-слой занимает всё окно.
     suggesting: bool,
     /// Прямоугольник списка подсказок в логических пикселях: (x, y, w, h).
@@ -1809,24 +1829,33 @@ impl App {
         rect(0.0, top, w, (h - top).max(1.0))
     }
 
+    /// Ширина левой панели и остатка для split view. Ручка не даёт панелям
+    /// стать уже SPLIT_MIN; в очень узком окне минимум уменьшается до половины.
+    fn split_widths(usable: f64, ratio: f64) -> (f64, f64) {
+        let usable = usable.max(2.0);
+        let min = SPLIT_MIN.min(usable / 2.0).max(1.0);
+        let max = (usable - min).max(min);
+        let first = (usable * ratio.clamp(0.0, 1.0))
+            .round()
+            .clamp(min, max);
+        (first, (usable - first).max(1.0))
+    }
+
     /// Прямоугольники двух панелей split view в логических пикселях.
     /// Возвращает (место главной страницы, место правой панели) с учётом swap.
-    /// Между ними 1 px фона окна — без наложения WebView2.
-    fn split_rects(&self, flipped: bool) -> (Rect, Rect) {
+    /// Между ними SPLIT_GAP фона окна — без наложения WebView2.
+    fn split_rects(&self, flipped: bool, ratio: f64) -> (Rect, Rect) {
         let (w, h) = self.logical_size();
         let top = if self.in_video_fullscreen() {
             0.0
         } else {
             self.chrome_bar_height()
         };
-        let gap = 1.0;
-        let usable = (w - gap).max(2.0);
-        let first_w = (usable / 2.0).round().max(1.0);
-        let second_w = (usable - first_w).max(1.0);
+        let (first_w, second_w) = Self::split_widths((w - SPLIT_GAP).max(2.0), ratio);
         let (main_x, main_w, split_x, split_w) = if flipped {
-            (first_w + gap, second_w, 0.0, first_w)
+            (first_w + SPLIT_GAP, second_w, 0.0, first_w)
         } else {
-            (0.0, first_w, first_w + gap, second_w)
+            (0.0, first_w, first_w + SPLIT_GAP, second_w)
         };
         (
             rect(main_x, top, main_w, (h - top).max(1.0)),
@@ -1834,15 +1863,36 @@ impl App {
         )
     }
 
-    /// Обрезает chrome-WebView до верхней строки + прямоугольника оверлея
-    /// (карточка панели или список подсказок). Так контент остаётся видимым и принимает
-    /// клики вокруг оверлея, а не под пустым полноэкранным chrome-слоем.
+    /// Полоса захвата ручки split view в логических пикселях: (x, y, w, h).
+    /// Ручка стоит по центру зазора и не зависит от swap — панели меняются
+    /// местами, а линия остаётся на том же месте.
+    fn split_handle_rect(&self) -> Option<(f64, f64, f64, f64)> {
+        if self.in_video_fullscreen() {
+            return None;
+        }
+        let t = self.tabs.get(self.active)?;
+        if t.split.is_none() {
+            return None;
+        }
+        let (w, h) = self.logical_size();
+        let top = self.chrome_bar_height();
+        let (first, _) = Self::split_widths((w - SPLIT_GAP).max(2.0), t.split_ratio);
+        let line = first + SPLIT_GAP / 2.0;
+        let x0 = (line - SPLIT_HANDLE / 2.0).max(0.0);
+        let x1 = (line + SPLIT_HANDLE / 2.0).min(w.max(1.0));
+        Some((x0, top, (x1 - x0).max(1.0), (h - top).max(1.0)))
+    }
+
+    /// Обрезает chrome-WebView до верхней строки + прямоугольников оверлея
+    /// (карточка панели, подсказки) и ручки split view. Так контент остаётся
+    /// видимым и принимает клики вокруг оверлея, а не под пустым chrome-слоем.
     fn apply_overlay_region(&mut self, overlay: u8, vf: bool) {
         let (w, h) = self.logical_size();
         let top = self.chrome_bar_height();
         let sf = self.window.scale_factor();
         let hwnd = self.chrome.hwnd();
-        if vf || overlay == 0 || overlay == 3 {
+        // Меню вкладки (3) — нативное окно поверх всего: регион не нужен.
+        if vf || overlay == 3 {
             if self.chrome_clipped {
                 self.chrome_clipped = false;
                 self.chrome_region = None;
@@ -1865,7 +1915,11 @@ impl App {
         };
         // Прямоугольник оверлея в логических пикселях: карточка панели,
         // список подсказок или меню, нарисованное в ui.html (#bmmenu).
-        let pop = if overlay == 1 {
+        // При overlay == 0 подсказки уже закрыты: их старый прямоугольник
+        // не должен оставлять лишнюю полосу.
+        let pop = if overlay == 0 {
+            None
+        } else if overlay == 1 {
             // Панель: клипим только по реальной высоте карточки, а не всей колонке до низа окна.
             self.panel_rect.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
         } else if overlay == 4 {
@@ -1882,36 +1936,49 @@ impl App {
                 (x0, y0, x1, y1)
             })
         };
-        let (px0, py0, px1, py1) = match pop {
-            Some((x0, y0, x1, y1)) => (
-                ((x0 * sf).round() as i32),
-                ((y0 * sf).round() as i32),
-                ((x1 * sf).round() as i32),
-                ((y1 * sf).round() as i32),
-            ),
-            None => (-1, -1, -1, -1),
+        // Ручка-разделитель живёт в chrome-слое и должна получать мышь,
+        // поэтому её полоса входит в регион даже без открытой панели.
+        let handle = self
+            .split_handle_rect()
+            .map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph));
+        let to_px = |r: (f64, f64, f64, f64)| {
+            (
+                (r.0 * sf).round() as i32,
+                (r.1 * sf).round() as i32,
+                (r.2 * sf).round() as i32,
+                (r.3 * sf).round() as i32,
+            )
         };
-        // Ключ дедупликации: размер верхней строки + прямоугольник оверлея.
-        let key = (
-            (w * sf).round() as i32,
-            (top * sf).round() as i32,
-            px0,
-            py0,
-            px1,
-            py1,
-        );
+        let pop_px = pop.map(to_px).unwrap_or((-1, -1, -1, -1));
+        let handle_px = handle.map(to_px).unwrap_or((-1, -1, -1, -1));
+        if pop_px.0 == -1 && handle_px.0 == -1 {
+            if self.chrome_clipped {
+                self.chrome_clipped = false;
+                self.chrome_region = None;
+                let _ = unsafe { SetWindowRgn(hwnd.0 as isize, 0, 1) };
+            }
+            return;
+        }
+        // Ключ дедупликации: верхняя строка + оба прямоугольника.
+        let key = ChromeRegion {
+            width: (w * sf).round() as i32,
+            bar_h: (top * sf).round() as i32,
+            pop: pop_px,
+            handle: handle_px,
+        };
         if self.chrome_clipped && self.chrome_region == Some(key) {
             return;
         }
         self.chrome_clipped = true;
         self.chrome_region = Some(key);
-        let bar_h = (top * sf).round() as i32;
         unsafe {
-            let bar = CreateRectRgn(0, 0, (w * sf).round() as i32, bar_h);
-            if px0 != -1 {
-                let pop = CreateRectRgn(px0, py0, px1, py1);
-                CombineRgn(bar, bar, pop, RGN_OR);
-                DeleteObject(pop);
+            let bar = CreateRectRgn(0, 0, key.width, key.bar_h);
+            for (x0, y0, x1, y1) in [pop_px, handle_px] {
+                if x0 != -1 {
+                    let r = CreateRectRgn(x0, y0, x1, y1);
+                    CombineRgn(bar, bar, r, RGN_OR);
+                    DeleteObject(r);
+                }
             }
             if SetWindowRgn(hwnd.0 as isize, bar, 1) == 0 {
                 // Не удалось — снимаем регион, chrome останется полноэкранным.
@@ -1992,10 +2059,10 @@ impl App {
         } else {
             self.tabs
                 .get(self.active)
-                .and_then(|t| t.split.as_ref().map(|_| t.split_flipped))
+                .and_then(|t| t.split.as_ref().map(|_| (t.split_flipped, t.split_ratio)))
         };
         let (cr, split_cr) = match split_meta {
-            Some(flipped) => self.split_rects(flipped),
+            Some((flipped, ratio)) => self.split_rects(flipped, ratio),
             None => {
                 let full = self.content_rect();
                 (full, full)
@@ -2209,6 +2276,22 @@ impl App {
                         let _ = wv.set_visible(false);
                     }
                 }
+            }
+        }
+
+        // Полоса ручки split view — это зазор между панелями, поэтому она
+        // никогда не перекрыта WebView2. Без оверлея поднимаем контент:
+        // chrome-слой остаётся снизу и не перехватывает клики по странице.
+        if !vf && overlay == 0 {
+            if let Some(wv) = self
+                .tabs
+                .get(self.active)
+                .filter(|t| !t.first_load)
+                .and_then(|t| t.webview.as_ref())
+            {
+                let _ = unsafe {
+                    SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                };
             }
         }
     }
@@ -2456,6 +2539,7 @@ impl App {
                     ms_block: String::new(),
                     split: None,
                     split_flipped: false,
+                    split_ratio: 0.5,
                 },
             );
             self.layout();
@@ -2578,6 +2662,7 @@ impl App {
             ms_block: String::new(),
             split: None,
             split_flipped: false,
+            split_ratio: 0.5,
         };
 
         let pos = if pinned {
@@ -2724,7 +2809,7 @@ impl App {
     /// Создаёт WebView правой панели split view. Зеркалит `ensure_loaded`,
     /// но с pane=1 и половинным прямоугольником.
     fn ensure_split_loaded(&mut self, idx: usize) {
-        let (id, url, zoom, incognito, mut proxied, flipped) = {
+        let (id, url, zoom, incognito, mut proxied, flipped, ratio) = {
             let Some(t) = self.tabs.get(idx) else { return };
             let Some(sp) = t.split.as_ref() else { return };
             if sp.webview.is_some() {
@@ -2737,6 +2822,7 @@ impl App {
                 t.incognito,
                 t.proxied && self.store.settings.proxy_ready(),
                 t.split_flipped,
+                t.split_ratio,
             )
         };
         if proxied && !self.prepare_music_ctx() {
@@ -2759,7 +2845,7 @@ impl App {
         } else {
             self.theme_bg()
         };
-        let bounds = self.split_rects(flipped).1;
+        let bounds = self.split_rects(flipped, ratio).1;
         let env = self.chrome.environment();
         let args = self.args.clone();
         let inject = if incognito {
@@ -3038,6 +3124,43 @@ impl App {
     fn split_swap(&mut self) {
         if let Some(id) = self.current_tab().map(|t| t.id) {
             self.split_swap_for(id);
+        }
+    }
+
+    /// Двигает ручку split view. Пока идёт drag, сохраняем только геометрию:
+    /// `layout()` переставляет WebView2, а session/store не трогаем на каждом
+    /// кадре. `commit` приходит на pointerup — тогда пишем сессию и состояние.
+    fn set_split_ratio(&mut self, value: f64, commit: bool) {
+        let Some(idx) = self.tabs.get(self.active).map(|_| self.active) else { return };
+        if self.tabs[idx].split.is_none() {
+            return;
+        }
+        let next = value.clamp(0.05, 0.95);
+        if (self.tabs[idx].split_ratio - next).abs() < f64::EPSILON {
+            if commit {
+                self.save_session();
+                self.refresh();
+            }
+            return;
+        }
+        self.tabs[idx].split_ratio = next;
+        self.layout();
+        if commit {
+            self.save_session();
+            self.refresh();
+        }
+    }
+
+    /// Возвращает фокус на страницу активной панели после drag ручки split view.
+    fn focus_active_page(&mut self) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let wv = if self.active_pane == 1 {
+            t.split.as_ref().and_then(|sp| sp.webview.as_ref())
+        } else {
+            t.webview.as_ref()
+        };
+        if let Some(wv) = wv {
+            let _ = wv.focus();
         }
     }
 
@@ -4121,6 +4244,7 @@ impl App {
                     .map(|sp| sp.title.clone())
                     .unwrap_or_default(),
                 split_flipped: t.split_flipped,
+                split_ratio: t.split_ratio,
             });
         }
         (session, active_pos)
@@ -4327,6 +4451,7 @@ impl App {
                             )))
                         },
                         split_flipped: s.split_flipped,
+                        split_ratio: s.split_ratio.clamp(0.05, 0.95),
                     },
                 );
             }
@@ -5412,6 +5537,7 @@ impl App {
                         )))
                     },
                     split_flipped: s.split_flipped,
+                    split_ratio: s.split_ratio.clamp(0.05, 0.95),
                 },
             );
         }
@@ -7910,5 +8036,23 @@ mod browser_args_tests {
         assert!(!a.contains("process-per-site"), "{a}");
         assert!(!a.contains("NetworkServiceInProcess"), "{a}");
         assert!(!a.contains("enable-low-end-device-mode"), "{a}");
+    }
+
+    #[test]
+    fn split_widths_keep_both_panes_at_least_minimum() {
+        let (a, b) = App::split_widths(999.0, 0.5);
+        assert_eq!((a, b), (500.0, 499.0));
+
+        // Ручку нельзя утащить в край: обе панели сохраняют SPLIT_MIN.
+        let (a, b) = App::split_widths(999.0, 0.0);
+        assert_eq!((a, b), (SPLIT_MIN, 999.0 - SPLIT_MIN));
+        let (a, b) = App::split_widths(999.0, 1.0);
+        assert_eq!((a, b), (999.0 - SPLIT_MIN, SPLIT_MIN));
+
+        // В узком окне минимум уменьшается до половины, паники нет.
+        let (a, b) = App::split_widths(300.0, 0.0);
+        assert_eq!((a, b), (150.0, 150.0));
+        let (a, b) = App::split_widths(2.0, 0.5);
+        assert_eq!((a, b), (1.0, 1.0));
     }
 }

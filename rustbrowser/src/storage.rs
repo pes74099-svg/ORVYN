@@ -80,6 +80,13 @@ pub struct SessionTab {
     pub split_url: String,
     pub split_title: String,
     pub split_flipped: bool,
+    /// Доля ширины левой панели split view (0..1). По умолчанию 50/50.
+    #[serde(default = "default_split_ratio")]
+    pub split_ratio: f64,
+}
+
+fn default_split_ratio() -> f64 {
+    0.5
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -2961,6 +2968,7 @@ mod tests {
         assert!(t.split_url.is_empty());
         assert!(t.split_title.is_empty());
         assert!(!t.split_flipped);
+        assert!((t.split_ratio - 0.5).abs() < f64::EPSILON);
     }
 
     #[test]
