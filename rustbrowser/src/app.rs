@@ -2392,6 +2392,7 @@ impl App {
         pinned: bool,
         incognito: bool,
     ) {
+        self.start_trace.mark("tab: new_tab_full enter");
         let id = self.next_id;
         self.next_id += 1;
 
@@ -2403,6 +2404,7 @@ impl App {
         let html = if target.is_none() { Some(newtab.as_str()) } else { None };
         let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
         let auto_music = raw_url.as_deref().map(music::is_music_url).unwrap_or(false);
+        self.start_trace.mark("tab: NTP html ready");
         let initial_url = raw_url.clone().unwrap_or_else(|| "orvyn://newtab".to_string());
         let internal_page = target.is_none() || initial_url.starts_with("orvyn://");
         if !activate && self.store.settings.lazy_tabs && !auto_music && !incognito {
@@ -2535,6 +2537,7 @@ impl App {
         };
         // До первого Finished держим WebView скрытым: показываем theme-фон, не чёрный слой.
         let _ = wv.set_visible(false);
+        self.start_trace.mark("tab: webview created");
 
         let initial_url = raw_url.unwrap_or_else(|| "orvyn://newtab".to_string());
         let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
@@ -2593,6 +2596,7 @@ impl App {
         } else {
             self.layout();
         }
+        self.start_trace.mark("tab: selected");
         if !self.restoring {
             self.save_session();
         }
