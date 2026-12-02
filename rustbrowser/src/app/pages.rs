@@ -21,18 +21,26 @@ fn warn_ipc(message: &str) {
 }
 
 impl App {
-    pub(super) fn on_page(&mut self, id: usize, raw: &str) {
+    pub(super) fn on_page(&mut self, id: usize, pane: u8, raw: &str) {
         let Ok(v) = serde_json::from_str::<Value>(raw) else { return };
         let kind = v["rb"].as_str().unwrap_or("");
         // Привилегированные сообщения принимаем только от внутренних страниц.
         // tab.url не подходит: about:blank не обновляет его, и обычная вкладка
         // выглядит как orvyn://newtab. Флаг выставляется в момент загрузки.
-        let internal = self
-            .tabs
-            .iter()
-            .find(|t| t.id == id)
-            .map(|t| t.internal_page)
-            .unwrap_or(false);
+        let internal = if pane == 1 {
+            self.tabs
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.split.as_ref())
+                .map(|sp| sp.url.is_empty() || sp.url.starts_with("orvyn://"))
+                .unwrap_or(false)
+        } else {
+            self.tabs
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| t.internal_page)
+                .unwrap_or(false)
+        };
         if !internal
             && matches!(
                 kind,
@@ -46,6 +54,15 @@ impl App {
         // вкладки. Фоновая страница (рекламный iframe, старая вкладка) не должна
         // закрывать вкладки, звать hotkey, включать fullscreen или открывать окна.
         let active = self.tabs.get(self.active).map(|t| t.id) == Some(id);
+        // Клик/клавиша в панели делают её целью адресной строки и Ctrl+W.
+        if active && matches!(kind, "pointer" | "key" | "gesture" | "escape" | "ctxkey") {
+            let next_pane = pane.min(1);
+            if self.active_pane != next_pane {
+                self.active_pane = next_pane;
+                // Адресная строка/статус показывают активную панель.
+                self.refresh();
+            }
+        }
         if !active
             && matches!(
                 kind,
@@ -98,6 +115,11 @@ impl App {
                 self.close_overlays();
             }
             "fullscreen" => {
+                // Полноэкранное видео в правой панели пока не поддерживаем:
+                // иначе split пришлось бы прятать и менять геометрию окна.
+                if pane == 1 {
+                    return;
+                }
                 // Видео вошло/вышло из полноэкранного режима элемента (YouTube F и т.п.).
                 // Скрываем хром-бар, расширяем контент на всё окно и убираем панель
                 // задач через borderless-fullscreen — как в Firefox.
@@ -183,6 +205,16 @@ impl App {
                 }
             }
             "ready" => {
+                if pane == 1 {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if let Some(sp) = t.split.as_mut() {
+                            sp.first_load = false;
+                        }
+                    }
+                    self.layout();
+                    self.refresh();
+                    return;
+                }
                 if !self.start_trace_frame {
                     self.start_trace_frame = true;
                     self.start_trace
@@ -208,11 +240,22 @@ impl App {
             "heap" => {
                 if let Some(mb) = v["mb"].as_f64() {
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                        t.heap_mb = mb.max(0.0);
+                        if pane == 1 {
+                            if let Some(sp) = t.split.as_mut() {
+                                sp.heap_mb = mb.max(0.0);
+                            }
+                        } else {
+                            t.heap_mb = mb.max(0.0);
+                        }
                     }
                 }
             }
             "ctxkey" => {
+                // Правая панель не имеет своего chrome-меню Firefox:
+                // не подменяем координаты и оставляем стандартное меню.
+                if pane == 1 {
+                    return;
+                }
                 // Shift+F10/Menu: WebView2 не поднимает ContextMenuRequested,
                 // поэтому страница присылает координаты и контекст сама.
                 let Some(url) = self
@@ -252,8 +295,18 @@ impl App {
                 // меню не открываем (оно всплывало бы поверх навигации).
                 self.gesture_at.store(now_ms(), Ordering::Relaxed);
                 let action = v["action"].as_str().unwrap_or("");
-                let Some(tab) = self.tabs.iter().find(|t| t.id == id) else { return };
-                if let Some(wv) = tab.webview.as_ref() {
+                let wv = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == id)
+                    .and_then(|t| {
+                        if pane == 1 {
+                            t.split.as_ref().and_then(|sp| sp.webview.as_ref())
+                        } else {
+                            t.webview.as_ref()
+                        }
+                    });
+                if let Some(wv) = wv {
                     match action {
                         "back" => {
                             let _ = wv.go_back();
@@ -346,7 +399,13 @@ impl App {
                     if q.trim().is_empty() {
                         return;
                     }
-                    if let Some(idx) = self.tabs.iter().position(|t| t.id == id) {
+                    if pane == 1 {
+                        let url = format!(
+                            "https://duckduckgo.com/?q={}",
+                            encode_query(q)
+                        );
+                        self.navigate_split(&url);
+                    } else if let Some(idx) = self.tabs.iter().position(|t| t.id == id) {
                         self.start_search_at(idx, q);
                     }
                 }
@@ -355,7 +414,7 @@ impl App {
             "allowbad" => {
                 // Разрешение опасного сайта принимаем только от той вкладки,
                 // которой Rust сам показал страницу предупреждения.
-                if self.bad_override != Some(id) {
+                if self.bad_override != Some(id) || self.bad_override_pane != pane {
                     warn_ipc("page IPC: allowbad без страницы предупреждения отклонён");
                     return;
                 }
@@ -364,12 +423,20 @@ impl App {
                     if let Some(host) = security::host_of(url) {
                         self.guard.allow(&host);
                     }
-                    self.navigate(url);
+                    if pane == 1 {
+                        self.navigate_split(url);
+                    } else {
+                        self.navigate(url);
+                    }
                 }
             }
             "gonav" => {
                 if let Some(url) = v["url"].as_str() {
-                    self.navigate(url);
+                    if pane == 1 {
+                        self.navigate_split(url);
+                    } else {
+                        self.navigate(url);
+                    }
                 }
             }
             _ => {}
@@ -433,7 +500,11 @@ impl App {
             "ctrl+shift+t" => self.reopen_closed(),
             "ctrl+shift+n" => self.new_incognito(),
             "ctrl+w" => {
-                if let Some(t) = self.current_tab() {
+                if self.active_pane == 1
+                    && self.current_tab().and_then(|t| t.split.as_ref()).is_some()
+                {
+                    self.split_close();
+                } else if let Some(t) = self.current_tab() {
                     let id = t.id;
                     self.close_tab(id);
                 }
@@ -448,18 +519,18 @@ impl App {
             "ctrl+tab" => self.cycle(1),
             "ctrl+shift+tab" => self.cycle(-1),
             "ctrl+shift+i" => {
-                if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+                if let Some(wv) = self.active_webview() {
                     wv.open_devtools();
                 }
             }
             "alt+arrowleft" => {
-                if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+                if let Some(wv) = self.active_webview() {
                     let _ = wv.go_back();
                 }
                 self.refresh();
             }
             "alt+arrowright" => {
-                if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+                if let Some(wv) = self.active_webview() {
                     let _ = wv.go_forward();
                 }
                 self.refresh();

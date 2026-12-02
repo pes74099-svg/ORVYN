@@ -74,6 +74,7 @@ mod tests {
             nav_history: Vec::new(),
             nav_pos: 0,
             favicon: String::new(),
+            ..Default::default()
         }]);
         let text = serde_json::to_string(&b).unwrap();
         let back: Backup = serde_json::from_str(&text).unwrap();

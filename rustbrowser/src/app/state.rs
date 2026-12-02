@@ -72,6 +72,13 @@ impl App {
                     "pid": t.pid,
                     "idle": t.last_active.elapsed().as_secs() / 60,
                     "discardable": self.can_discard(i),
+                    "split": t.split.as_ref().map(|sp| json!({
+                        "url": sp.url,
+                        "title": sp.title,
+                        "loading": sp.loading,
+                        "favicon": sp.favicon,
+                        "flipped": t.split_flipped,
+                    })),
                 })
             })
             .collect();
@@ -81,6 +88,11 @@ impl App {
         history.reverse();
 
         let cur = self.current_tab();
+        let cur_split = if self.active_pane == 1 {
+            cur.and_then(|t| t.split.as_ref())
+        } else {
+            None
+        };
         let dl: Vec<Value> = self
             .downloads
             .iter()
@@ -124,7 +136,10 @@ impl App {
             })
             .collect();
 
-        let cur_url = cur.map(|t| t.url.clone()).unwrap_or_default();
+        let cur_url = cur_split
+            .map(|t| t.url.clone())
+            .or_else(|| cur.map(|t| t.url.clone()))
+            .unwrap_or_default();
         let cur_host = security::host_of(&cur_url).unwrap_or_default();
         let internal = cur_url.is_empty()
             || cur_url.starts_with("orvyn://")
@@ -324,17 +339,26 @@ impl App {
 
         json!({
             "tabs": tabs,
-            "url": cur.map(|t| t.url.clone()).unwrap_or_default(),
-            "title": cur.map(|t| t.title.clone()).unwrap_or_default(),
-            "canBack": cur.map(|t| {
-                t.webview.as_ref().and_then(|w| w.can_go_back().ok()).unwrap_or(false) || t.nav_pos > 0
-            }).unwrap_or(false),
-            "canForward": cur.map(|t| {
-                t.webview.as_ref().and_then(|w| w.can_go_forward().ok()).unwrap_or(false)
-                    || t.nav_pos + 1 < t.nav_history.len()
-            }).unwrap_or(false),
-            "loading": cur.map(|t| t.loading).unwrap_or(false),
-            "bookmarked": cur.map(|t| self.is_bookmarked(&t.url)).unwrap_or(false),
+            "pane": self.active_pane,
+            "url": cur_split.map(|t| t.url.clone())
+                .or_else(|| cur.map(|t| t.url.clone())).unwrap_or_default(),
+            "title": cur_split.map(|t| t.title.clone())
+                .or_else(|| cur.map(|t| t.title.clone())).unwrap_or_default(),
+            "canBack": cur_split.map(|t| t.nav_pos > 0).unwrap_or_else(|| {
+                cur.map(|t| {
+                    t.webview.as_ref().and_then(|w| w.can_go_back().ok()).unwrap_or(false) || t.nav_pos > 0
+                }).unwrap_or(false)
+            }),
+            "canForward": cur_split.map(|t| t.nav_pos + 1 < t.nav_history.len()).unwrap_or_else(|| {
+                cur.map(|t| {
+                    t.webview.as_ref().and_then(|w| w.can_go_forward().ok()).unwrap_or(false)
+                        || t.nav_pos + 1 < t.nav_history.len()
+                }).unwrap_or(false)
+            }),
+            "loading": cur_split.map(|t| t.loading)
+                .or_else(|| cur.map(|t| t.loading)).unwrap_or(false),
+            "bookmarked": cur_split.map(|t| self.is_bookmarked(&t.url))
+                .or_else(|| cur.map(|t| self.is_bookmarked(&t.url))).unwrap_or(false),
             "incognito": cur.map(|t| t.incognito).unwrap_or(false),
             "muted": cur.map(|t| t.muted).unwrap_or(false),
             "blocked": self.blocked,

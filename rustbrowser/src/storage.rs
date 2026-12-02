@@ -76,6 +76,10 @@ pub struct SessionTab {
     pub nav_pos: usize,
     /// Фавикон вкладки (URL) для заглушки и карточки.
     pub favicon: String,
+    /// Правая панель split view (пусто — split не было).
+    pub split_url: String,
+    pub split_title: String,
+    pub split_flipped: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -2900,6 +2904,15 @@ mod tests {
     }
 
     #[test]
+    fn session_tab_without_split_fields_reads_as_plain() {
+        let t: SessionTab =
+            serde_json::from_str(r#"{"url":"https://example.com","title":"E"}"#).unwrap();
+        assert!(t.split_url.is_empty());
+        assert!(t.split_title.is_empty());
+        assert!(!t.split_flipped);
+    }
+
+    #[test]
     fn session_roundtrip() {
         let mut st = Store::default();
         st.session.push(SessionTab {
@@ -2912,6 +2925,7 @@ mod tests {
             nav_history: Vec::new(),
             nav_pos: 0,
             favicon: String::new(),
+            ..Default::default()
         });
         st.session_active = 0;
         let json = serde_json::to_string(&st).unwrap();

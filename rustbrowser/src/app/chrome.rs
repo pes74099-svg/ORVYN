@@ -15,6 +15,31 @@ impl App {
                 self.new_tab_full(url, true, false, false, incog);
             }
             "newIncognito" => self.new_incognito(),
+            "splitOpen" => {
+                if let Some(id) = v["id"].as_u64() {
+                    if let Some(pos) = self.tabs.iter().position(|t| t.id == id as usize) {
+                        if pos != self.active {
+                            self.select(pos);
+                        }
+                    }
+                }
+                let url = v["url"].as_str().map(|s| s.to_string());
+                self.split_open(url);
+            }
+            "splitClose" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.split_close_for(id as usize);
+                } else {
+                    self.split_close();
+                }
+            }
+            "splitSwap" => {
+                if let Some(id) = v["id"].as_u64() {
+                    self.split_swap_for(id as usize);
+                } else {
+                    self.split_swap();
+                }
+            }
             "closeTab" => {
                 let id = v["id"]
                     .as_u64()
@@ -145,13 +170,13 @@ impl App {
                 self.navigate(&text);
             }
             "back" => {
-                if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+                if let Some(wv) = self.active_webview() {
                     let _ = wv.go_back();
                 }
                 self.refresh();
             }
             "forward" => {
-                if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+                if let Some(wv) = self.active_webview() {
                     let _ = wv.go_forward();
                 }
                 self.refresh();

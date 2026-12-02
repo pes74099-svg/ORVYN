@@ -8,8 +8,34 @@ impl App {
     pub(super) fn on_user_event(&mut self, ev: UserEvent) {
         match ev {
             UserEvent::Chrome(raw) => self.on_chrome(&raw),
-            UserEvent::Page(id, raw) => self.on_page(id, &raw),
-            UserEvent::Loaded { id, url, done } => {
+            UserEvent::Page(id, pane, raw) => self.on_page(id, pane, &raw),
+            UserEvent::Loaded { id, pane, url, done } => {
+                if pane == 1 {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if let Some(sp) = t.split.as_mut() {
+                            if !url.is_empty() && !url.starts_with("about:blank") {
+                                sp.url = url.clone();
+                            }
+                            sp.loading = !done;
+                            if !done {
+                                sp.heap_mb = 0.0;
+                            }
+                            if done {
+                                sp.first_load = false;
+                                if url.starts_with("http") && sp.nav_history.last() != Some(&url) {
+                                    sp.nav_history.push(url.clone());
+                                    if sp.nav_history.len() > 50 {
+                                        sp.nav_history.remove(0);
+                                    }
+                                    sp.nav_pos = sp.nav_history.len().saturating_sub(1);
+                                }
+                            }
+                        }
+                    }
+                    self.layout();
+                    self.refresh();
+                    return;
+                }
                 if done && !self.start_trace_load {
                     self.start_trace_load = true;
                     self.start_trace
@@ -113,7 +139,16 @@ impl App {
                 }
                 self.refresh();
             }
-            UserEvent::Title { id, title } => {
+            UserEvent::Title { id, pane, title } => {
+                if pane == 1 {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if let Some(sp) = t.split.as_mut() {
+                            sp.title = title;
+                        }
+                    }
+                    self.refresh();
+                    return;
+                }
                 let mut changed = false;
                 let mut incognito = false;
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
@@ -185,8 +220,14 @@ impl App {
                 self.status = "Скрипты обновлены.".to_string();
                 self.refresh();
             }
-            UserEvent::UserscriptUrl { id, url } => {
-                self.userscript_install_open(id, url);
+            UserEvent::UserscriptUrl { id, pane, url } => {
+                // Установка скрипта из правой панели открывается отдельной
+                // вкладкой: страница установки не должна занять левую страницу.
+                if pane == 1 {
+                    self.new_tab_full(Some(url), true, false, false, false);
+                } else {
+                    self.userscript_install_open(id, url);
+                }
             }
             UserEvent::UserscriptPageFetched {
                 id,
@@ -441,8 +482,35 @@ impl App {
                 }
                 self.refresh();
             }
-            UserEvent::BadSite { id, url, reason } => {
+            UserEvent::BadSite { id, pane, url, reason } => {
                 let light = self.store.settings.light();
+                if pane == 1 {
+                    let mut shown = false;
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if let Some(sp) = t.split.as_mut() {
+                            sp.url = url.clone();
+                            sp.title = "Опасный сайт".to_string();
+                            sp.loading = false;
+                            if let Some(wv) = sp.webview.as_ref() {
+                                shown = wv
+                                    .load_html(&security::warning_page(
+                                        &url,
+                                        reason.as_deref(),
+                                        light,
+                                    ))
+                                    .is_ok();
+                            }
+                        }
+                    }
+                    if shown {
+                        self.bad_override = Some(id);
+                        self.bad_override_pane = 1;
+                    }
+                    self.panel = None;
+                    self.layout();
+                    self.refresh();
+                    return;
+                }
                 let mut shown = false;
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     t.url = url.clone();
@@ -461,6 +529,7 @@ impl App {
                 // load_html флаг остался бы у прежней страницы.
                 if shown {
                     self.bad_override = Some(id);
+                    self.bad_override_pane = 0;
                 }
                 self.panel = None;
                 self.layout();
@@ -468,6 +537,7 @@ impl App {
             }
             UserEvent::CtxMenu {
                 id,
+                pane,
                 x,
                 y,
                 kind,
@@ -476,13 +546,53 @@ impl App {
                 sel,
                 editable,
                 page,
-            } => self.show_ctx_menu(id, x, y, kind, link, src, sel, editable, page),
-            UserEvent::ProcessFailed { id, kind } => {
-                log_err(&format!("WebView2 process failed: id={id} kind={kind}"));
+            } => {
+                // Своё меню Firefox живёт в chrome-слое и действует на главную
+                // страницу вкладки. Для правой панели оставляем меню Chromium.
+                if pane == 0 {
+                    self.show_ctx_menu(id, x, y, kind, link, src, sel, editable, page);
+                }
+            }
+            UserEvent::ProcessFailed { id, pane, kind } => {
+                log_err(&format!(
+                    "WebView2 process failed: id={id} pane={pane} kind={kind}"
+                ));
                 // 1 — renderer, 3 — frame renderer: страницу можно перезагрузить.
                 let reload = matches!(kind, 1 | 3);
                 let mut title = None;
                 let mut wv_reload = false;
+                if pane == 1 {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        if let Some(sp) = t.split.as_mut() {
+                            if reload {
+                                sp.loading = true;
+                                wv_reload = sp.webview.is_some();
+                            } else {
+                                sp.loading = false;
+                                sp.title = "Страница недоступна".to_string();
+                            }
+                        }
+                    }
+                    if wv_reload {
+                        if let Some(wv) = self
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .and_then(|t| t.split.as_ref())
+                            .and_then(|sp| sp.webview.as_ref())
+                        {
+                            let _ = wv.reload();
+                        }
+                        self.status =
+                            "Процесс правой панели упал — перезагружаю её.".to_string();
+                    } else {
+                        self.status = format!(
+                            "Процесс WebView2 правой панели завершился (код {kind})."
+                        );
+                    }
+                    self.refresh();
+                    return;
+                }
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                     if reload {
                         t.loading = true;

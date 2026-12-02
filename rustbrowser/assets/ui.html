@@ -2551,6 +2551,17 @@
     closeTabAnimated(id, el);
   }
 
+  // Ctrl+W: если активна правая панель split view — закрываем панель,
+  // а не всю вкладку. Закреплённую вкладку по-прежнему не закрываем случайно.
+  function closePaneGuarded(id, el) {
+    const t = (st.tabs || []).find((x) => x.id === id);
+    if (t && t.split && st.pane === 1) {
+      ipc({ cmd: "splitClose" });
+      return;
+    }
+    closeTabGuarded(id, el);
+  }
+
   function closeTabAnimated(id, el) {
     if (!el || el._closing || el.classList.contains("closing") || prefersReducedMotion()) {
       ipc({ cmd: "closeTab", id: id });
@@ -2917,6 +2928,10 @@
       h += '<div class="mi" data-tm="new">Новая вкладка</div>' +
            '<div class="mi' + (t.sleeping ? " off" : "") + '" data-tm="reload">Перезагрузить</div>' +
            '<div class="mi" data-tm="dup">Дублировать</div>' +
+           (t.split
+             ? '<div class="mi" data-tm="splitswap">Поменять панели местами</div>' +
+               '<div class="mi" data-tm="splitclose">Закрыть разделение</div>'
+             : '<div class="mi" data-tm="split">Открыть в разделённом виде</div>') +
            '<div class="sep"></div>' +
            '<div class="mi" data-tm="pin">' + (t.pinned ? "Открепить" : "Закрепить") + '</div>' +
            '<div class="mi" data-tm="mute">' + (t.muted ? "Включить звук" : "Выключить звук") + '</div>' +
@@ -2962,6 +2977,9 @@
       else if (act === "settings") { close(); setSec = "memory"; ipc({ cmd: "panel", name: "settings" }); }
       else if (act === "reload" && t && !t.sleeping) { close(); ipc({ cmd: "reloadTab", id }); }
       else if (act === "dup") { close(); ipc({ cmd: "dupTab", id }); }
+      else if (act === "split") { close(); ipc({ cmd: "splitOpen", id }); }
+      else if (act === "splitclose") { close(); ipc({ cmd: "splitClose", id }); }
+      else if (act === "splitswap") { close(); ipc({ cmd: "splitSwap", id }); }
       else if (act === "pin") { close(); ipc({ cmd: "pinTab", id }); }
       else if (act === "mute") { close(); ipc({ cmd: "muteTab", id }); }
       else if (act === "group" && t) {
@@ -7565,9 +7583,11 @@
     if (ub) {
       const eng = s.searchEngine || "ddg";
       const nm = eng === "google" ? "Google" : (eng === "own" ? "ORVYN" : "DuckDuckGo");
-      ub.placeholder = s.uiStyle === "firefox"
-        ? "Поиск в " + nm + " или введите адрес"
-        : "Поиск или адрес";
+      ub.placeholder = s.pane === 1
+        ? "Правая панель: поиск или адрес"
+        : (s.uiStyle === "firefox"
+          ? "Поиск в " + nm + " или введите адрес"
+          : "Поиск или адрес");
     }
 
     const skin = [s.glow, s.anim, s.panel, s.theme, s.uiStyle, s.maximized, s.fullscreen,
@@ -8075,7 +8095,7 @@
     else if (ctrl && k === "t") { e.preventDefault(); ipc({ cmd: "newTab" }); }
     else if (ctrl && k === "w") {
       e.preventDefault();
-      closeTabGuarded(currentId(), document.querySelector(".tab.active"));
+      closePaneGuarded(currentId(), document.querySelector(".tab.active"));
     }
     else if (ctrl && k === "l") { e.preventDefault(); window.focusBar(); }
     else if (ctrl && k === "r") { e.preventDefault(); ipc({ cmd: "reload" }); }

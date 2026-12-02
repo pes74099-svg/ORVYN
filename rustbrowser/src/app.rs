@@ -501,13 +501,14 @@ fn apply_bits_to_core(core: &ICoreWebView2, origin: &str, bits: u8) {
 #[derive(Debug)]
 enum UserEvent {
     Chrome(String),
-    Page(usize, String),
-    Loaded { id: usize, url: String, done: bool },
-    Title { id: usize, title: String },
+    /// pane: 0 — левая/главная страница вкладки, 1 — правая панель split view.
+    Page(usize, u8, String),
+    Loaded { id: usize, pane: u8, url: String, done: bool },
+    Title { id: usize, pane: u8, title: String },
     NewWindow { url: String, proxied: bool, incognito: bool },
     SearchDone { id: usize, q: String, html: String },
     ProxyTest(String),
-    BadSite { id: usize, url: String, reason: Option<String> },
+    BadSite { id: usize, pane: u8, url: String, reason: Option<String> },
     Download(downloads::Msg),
     Usage(String, u64),
     CleanSize(u64),
@@ -530,7 +531,7 @@ enum UserEvent {
     /// @require/@resource докачаны: пересобрать внедряемый бандл.
     ScriptsChanged,
     /// Переход на `.user.js`: показать страницу установки, а не скачивать файл.
-    UserscriptUrl { id: usize, url: String },
+    UserscriptUrl { id: usize, pane: u8, url: String },
     /// Код для страницы установки скачан.
     UserscriptPageFetched {
         id: usize,
@@ -547,12 +548,13 @@ enum UserEvent {
     /// Попытка обновить каталог из Greasy Fork завершилась.
     UserscriptCatalogRefreshed(Result<usize, String>),
     /// WebView2 сообщил о падении процесса: kind по COREWEBVIEW2_PROCESS_FAILED_KIND.
-    ProcessFailed { id: usize, kind: i32 },
+    ProcessFailed { id: usize, pane: u8, kind: i32 },
     /// Запрос контекстного меню из контентной вкладки (пресет Firefox).
     /// Координаты — клиентские DIP WebView2 (x, y от левого верхнего угла
     /// страницы), в координаты окна их переводит App::show_ctx_menu.
     CtxMenu {
         id: usize,
+        pane: u8,
         x: i32,
         y: i32,
         kind: i32,
@@ -637,6 +639,45 @@ struct Tab {
     ms_streams: u32,
     /// Почему вкладку нельзя трогать (для карточки/отладки).
     ms_block: String,
+    /// Вторая страница split view. None — обычная вкладка.
+    split: Option<Box<SplitPane>>,
+    /// Поменять панели местами: главный WebView показывается справа.
+    split_flipped: bool,
+}
+
+/// Вторая (правая) страница split view. Владелец — `Tab`; отдельного
+/// элемента в списке вкладок нет, поэтому Ctrl+Tab и сессия видят одну вкладку.
+struct SplitPane {
+    webview: Option<WebView>,
+    pid: u32,
+    url: String,
+    title: String,
+    loading: bool,
+    /// Первый кадр ещё не показан — WebView скрыт до Loaded/ready.
+    first_load: bool,
+    favicon: String,
+    nav_history: Vec<String>,
+    nav_pos: usize,
+    zoom: f64,
+    heap_mb: f64,
+}
+
+impl SplitPane {
+    fn new(url: String, title: String) -> Self {
+        Self {
+            webview: None,
+            pid: 0,
+            url,
+            title,
+            loading: false,
+            first_load: true,
+            favicon: String::new(),
+            nav_history: Vec::new(),
+            nav_pos: 0,
+            zoom: 1.0,
+            heap_mb: 0.0,
+        }
+    }
 }
 
 /// Возвращает PID процесса WebView2 по его окну (hwnd).
@@ -764,6 +805,9 @@ struct App {
     profiles_running: std::collections::HashSet<String>,
     tabs: Vec<Tab>,
     active: usize,
+    /// Какая панель активной вкладки принимает адресную строку и Ctrl+W:
+    /// 0 — главная, 1 — правая (split view).
+    active_pane: u8,
     /// Последний активный индекс, для которого применена видимость/уровень памяти.
     /// usize::MAX означает «ещё не инициализирован», чтобы первая смена активной вкладки
     /// всегда применяла set_visible/set_memory_usage_level.
@@ -838,6 +882,8 @@ struct App {
     /// Вкладка, которой сейчас показана страница предупреждения об опасном сайте.
     /// Только она имеет право прислать `allowbad`; обычная веб-страница — нет.
     bad_override: Option<usize>,
+    /// Панель, которой показана страница предупреждения (0/1).
+    bad_override_pane: u8,
     /// WebView, снятые с вкладки, но уничтожаемые с задержкой: даём blur/TSF
     /// контексту отвалиться, иначе ctfmon.exe может упасть с Fail Fast.
     pending_destroy: Vec<(Instant, WebView)>,
@@ -1123,6 +1169,7 @@ fn spawn_webview(
     dl_guard: Arc<AtomicBool>,
     net_guard: Arc<AtomicBool>,
     id: usize,
+    pane: u8,
     background: (u8, u8, u8, u8),
     ff_ctx: Arc<AtomicBool>,
     gesture_at: Arc<AtomicU64>,
@@ -1154,18 +1201,19 @@ fn spawn_webview(
         .with_background_color(background)
         .with_navigation_handler(move |u| {
             if g.blocks(&u) {
-                let _ = p5.send_event(UserEvent::BadSite { id, url: u, reason: None });
+                let _ = p5.send_event(UserEvent::BadSite { id, pane, url: u, reason: None });
                 false
             } else if let Some(reason) = g.warn(&u) {
                 let _ = p5.send_event(UserEvent::BadSite {
                     id,
+                    pane,
                     url: u.clone(),
                     reason: Some(reason),
                 });
                 false
             } else if crate::userscripts_install::is_install_url(&u) {
                 // .user.js не скачиваем: показываем страницу установки ORVYN.
-                let _ = p5.send_event(UserEvent::UserscriptUrl { id, url: u });
+                let _ = p5.send_event(UserEvent::UserscriptUrl { id, pane, url: u });
                 false
             } else {
                 true
@@ -1188,13 +1236,13 @@ fn spawn_webview(
         })
         .with_on_page_load_handler(move |ev, u| {
             let done = matches!(ev, PageLoadEvent::Finished);
-            let _ = p2.send_event(UserEvent::Loaded { id, url: u, done });
+            let _ = p2.send_event(UserEvent::Loaded { id, pane, url: u, done });
         })
         .with_document_title_changed_handler(move |t| {
-            let _ = p3.send_event(UserEvent::Title { id, title: t });
+            let _ = p3.send_event(UserEvent::Title { id, pane, title: t });
         })
         .with_ipc_handler(move |req| {
-            let _ = p4.send(UserEvent::Page(id, req.body().clone()));
+            let _ = p4.send(UserEvent::Page(id, pane, req.body().clone()));
         });
 
     // HTML новой вкладки отдаём сразу в NavigateToString: без промежуточного
@@ -1216,7 +1264,7 @@ fn spawn_webview(
             let mut k = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND(0);
             let _ = unsafe { args.ProcessFailedKind(&mut k) };
             let kind = k.0;
-            let _ = p6.send_event(UserEvent::ProcessFailed { id, kind });
+            let _ = p6.send_event(UserEvent::ProcessFailed { id, pane, kind });
             Ok(())
         }));
         let mut token = 0i64;
@@ -1290,6 +1338,7 @@ fn spawn_webview(
                 let _ = unsafe { args.SetHandled(true) };
                 let _ = p.send_event(UserEvent::CtxMenu {
                     id,
+                    pane,
                     x: pt.x,
                     y: pt.y,
                     kind: kind.0,
@@ -1462,6 +1511,7 @@ impl App {
             vpn_context: None,
             tabs: Vec::new(),
             active: 0,
+            active_pane: 0,
             last_active_idx: usize::MAX,
             shown_tab: None,
             preload_tab: None,
@@ -1515,6 +1565,7 @@ impl App {
             recovery_session: Vec::new(),
             recovery_active: 0,
             bad_override: None,
+            bad_override_pane: 0,
             pending_destroy: Vec::new(),
             ram_mb: 0.0,
             cpu_pct: 0.0,
@@ -1748,6 +1799,31 @@ impl App {
         rect(0.0, top, w, (h - top).max(1.0))
     }
 
+    /// Прямоугольники двух панелей split view в логических пикселях.
+    /// Возвращает (место главной страницы, место правой панели) с учётом swap.
+    /// Между ними 1 px фона окна — без наложения WebView2.
+    fn split_rects(&self, flipped: bool) -> (Rect, Rect) {
+        let (w, h) = self.logical_size();
+        let top = if self.in_video_fullscreen() {
+            0.0
+        } else {
+            self.chrome_bar_height()
+        };
+        let gap = 1.0;
+        let usable = (w - gap).max(2.0);
+        let first_w = (usable / 2.0).round().max(1.0);
+        let second_w = (usable - first_w).max(1.0);
+        let (main_x, main_w, split_x, split_w) = if flipped {
+            (first_w + gap, second_w, 0.0, first_w)
+        } else {
+            (0.0, first_w, first_w + gap, second_w)
+        };
+        (
+            rect(main_x, top, main_w, (h - top).max(1.0)),
+            rect(split_x, top, split_w, (h - top).max(1.0)),
+        )
+    }
+
     /// Обрезает chrome-WebView до верхней строки + прямоугольника оверлея
     /// (карточка панели или список подсказок). Так контент остаётся видимым и принимает
     /// клики вокруг оверлея, а не под пустым полноэкранным chrome-слоем.
@@ -1897,8 +1973,24 @@ impl App {
             self.last_chrome_size = (w, h);
             let _ = self.chrome.set_bounds(rect(0.0, 0.0, w, h));
         }
-        let cr = self.content_rect();
         let vf = self.in_video_fullscreen();
+        // Split view: главная страница получает свою половину, правая панель —
+        // вторую. Без split (и в полноэкранном видео) cr совпадает с полным
+        // content_rect(), как раньше.
+        let split_meta = if vf {
+            None
+        } else {
+            self.tabs
+                .get(self.active)
+                .and_then(|t| t.split.as_ref().map(|_| t.split_flipped))
+        };
+        let (cr, split_cr) = match split_meta {
+            Some(flipped) => self.split_rects(flipped),
+            None => {
+                let full = self.content_rect();
+                (full, full)
+            }
+        };
         // Видео в fullscreen: хром скрыт, контент занимает всё окно и лежит сверху.
         if vf != self.last_video_fullscreen {
             self.last_video_fullscreen = vf;
@@ -2069,6 +2161,44 @@ impl App {
                     SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
                 let _ = wv.focus();
+            }
+        }
+
+        // Правая панель активной вкладки. Размер задаём всегда (в т.ч. пока
+        // скрыта), показываем только после первого кадра — как главную.
+        let split_state = self.tabs.get(self.active).and_then(|t| {
+            t.split
+                .as_ref()
+                .map(|sp| (sp.first_load, sp.webview.is_some()))
+        });
+        if let Some((first_load, alive)) = split_state {
+            if alive {
+                if let Some(wv) = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|t| t.split.as_ref())
+                    .and_then(|sp| sp.webview.as_ref())
+                {
+                    let _ = wv.set_bounds(split_cr);
+                    if !first_load && !vf {
+                        let _ = wv.set_visible(true);
+                        let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
+                        if overlay != 0 {
+                            let _ = unsafe {
+                                SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                            };
+                        } else {
+                            let _ = unsafe {
+                                SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                            };
+                            if self.active_pane == 1 {
+                                let _ = wv.focus();
+                            }
+                        }
+                    } else {
+                        let _ = wv.set_visible(false);
+                    }
+                }
             }
         }
     }
@@ -2312,6 +2442,8 @@ impl App {
                     ms_pip: false,
                     ms_streams: 0,
                     ms_block: String::new(),
+                    split: None,
+                    split_flipped: false,
                 },
             );
             self.layout();
@@ -2346,7 +2478,7 @@ impl App {
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 0, background,
                 ff_ctx.clone(), gesture_at.clone(),
             )
         } else if let Some(port) = vpn_port {
@@ -2355,7 +2487,7 @@ impl App {
             let ctx = &mut self.vpn_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 0, background,
                 ff_ctx.clone(), gesture_at.clone(),
             )
         } else {
@@ -2377,6 +2509,7 @@ impl App {
                 dl_guard,
                 net_guard,
                 id,
+                0,
                 background,
                 ff_ctx.clone(),
                 gesture_at.clone(),
@@ -2430,6 +2563,8 @@ impl App {
             ms_pip: false,
             ms_streams: 0,
             ms_block: String::new(),
+            split: None,
+            split_flipped: false,
         };
 
         let pos = if pinned {
@@ -2504,7 +2639,7 @@ impl App {
             let ctx = &mut self.music_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 0, background,
                 ff_ctx.clone(), gesture_at.clone(),
             )
         } else if let Some(port) = vpn_port {
@@ -2513,7 +2648,7 @@ impl App {
             let ctx = &mut self.vpn_context.as_mut().unwrap().1;
             spawn_webview(
                 &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
-                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, background,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 0, background,
                 ff_ctx.clone(), gesture_at.clone(),
             )
         } else {
@@ -2535,6 +2670,7 @@ impl App {
                 dl_guard,
                 net_guard,
                 id,
+                0,
                 background,
                 ff_ctx.clone(),
                 gesture_at.clone(),
@@ -2566,6 +2702,132 @@ impl App {
                 log_err(&format!("не удалось разбудить вкладку: {e}"));
                 if let Some(t) = self.tabs.get_mut(idx) {
                     t.loading = false;
+                }
+            }
+        }
+    }
+
+    /// Создаёт WebView правой панели split view. Зеркалит `ensure_loaded`,
+    /// но с pane=1 и половинным прямоугольником.
+    fn ensure_split_loaded(&mut self, idx: usize) {
+        let (id, url, zoom, incognito, mut proxied, flipped) = {
+            let Some(t) = self.tabs.get(idx) else { return };
+            let Some(sp) = t.split.as_ref() else { return };
+            if sp.webview.is_some() {
+                return;
+            }
+            (
+                t.id,
+                sp.url.clone(),
+                sp.zoom,
+                t.incognito,
+                t.proxied && self.store.settings.proxy_ready(),
+                t.split_flipped,
+            )
+        };
+        if proxied && !self.prepare_music_ctx() {
+            proxied = false;
+        }
+        if let Some(t) = self.tabs.get_mut(idx) {
+            if let Some(sp) = t.split.as_mut() {
+                sp.loading = true;
+            }
+        }
+        let target = if url.is_empty() || url == "orvyn://newtab" {
+            None
+        } else {
+            Some(url.as_str())
+        };
+        let newtab = if target.is_none() { self.newtab_html() } else { String::new() };
+        let html = if target.is_none() { Some(newtab.as_str()) } else { None };
+        let background = if target.is_none() {
+            self.newtab_base().0
+        } else {
+            self.theme_bg()
+        };
+        let bounds = self.split_rects(flipped).1;
+        let env = self.chrome.environment();
+        let args = self.args.clone();
+        let inject = if incognito {
+            self.inject_private.clone()
+        } else {
+            self.inject.clone()
+        };
+        let proxy = self.proxy.clone();
+        let guard = self.guard.clone();
+        let perms = self.perms.clone();
+        let dl_guard = self.dl_guard.clone();
+        let net_guard = self.net_guard.clone();
+        let ff_ctx = self.ff_ctx.clone();
+        let gesture_at = self.gesture_at.clone();
+        let vpn_port = self.vpn_proxy_port;
+
+        let built = if proxied {
+            let extra = self.proxy_extra_args(&args);
+            let ctx = &mut self.music_context.as_mut().unwrap().1;
+            spawn_webview(
+                &self.window, ctx, None, &extra, incognito, true, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 1,
+                background, ff_ctx.clone(), gesture_at.clone(),
+            )
+        } else if let Some(port) = vpn_port {
+            let extra = self.proxy_extra_args(&args);
+            self.prepare_vpn_ctx(port);
+            let ctx = &mut self.vpn_context.as_mut().unwrap().1;
+            spawn_webview(
+                &self.window, ctx, None, &extra, incognito, false, target, html, bounds,
+                &inject, proxy, self.ipc_tx.clone(), guard, perms, dl_guard, net_guard, id, 1,
+                background, ff_ctx.clone(), gesture_at.clone(),
+            )
+        } else {
+            spawn_webview(
+                &self.window,
+                &mut self.web_context,
+                Some(env),
+                &args,
+                incognito,
+                false,
+                target,
+                html,
+                bounds,
+                &inject,
+                proxy,
+                self.ipc_tx.clone(),
+                guard,
+                perms,
+                dl_guard,
+                net_guard,
+                id,
+                1,
+                background,
+                ff_ctx.clone(),
+                gesture_at.clone(),
+            )
+        };
+
+        match built {
+            Ok(wv) => {
+                let pid = webview_pid_by_hwnd(wv.hwnd().0);
+                let _ = wv.set_visible(false);
+                let _ = wv.zoom(zoom);
+                if self.tabs.get(idx).map(|t| t.muted).unwrap_or(false) {
+                    set_core_muted(&wv.webview(), true);
+                }
+                if let Some(t) = self.tabs.get_mut(idx) {
+                    if let Some(sp) = t.split.as_mut() {
+                        sp.webview = Some(wv);
+                        sp.pid = pid;
+                        sp.loading = true;
+                        sp.first_load = true;
+                    }
+                }
+            }
+            Err(e) => {
+                log_err(&format!("не удалось создать правую панель: {e}"));
+                if let Some(t) = self.tabs.get_mut(idx) {
+                    if let Some(sp) = t.split.as_mut() {
+                        sp.loading = false;
+                    }
                 }
             }
         }
@@ -2604,6 +2866,18 @@ impl App {
         if idx != self.active {
             // Уходящая вкладка могла держать поле ввода/TSF-контекст.
             // Снимаем фокус до скрытия, иначе ctfmon.exe может упасть.
+            // Правую панель прячем сразу: иначе она остаётся видимой поверх
+            // новой вкладки, у которой split нет.
+            if let Some(wv) = self
+                .tabs
+                .get(self.active)
+                .and_then(|t| t.split.as_ref())
+                .and_then(|sp| sp.webview.as_ref())
+            {
+                let _ = wv.set_visible(false);
+                let _ = wv.evaluate_script(DEFOCUS_JS);
+                let _ = wv.focus_parent();
+            }
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
                 let _ = wv.focus_parent();
                 let _ = wv.evaluate_script(DEFOCUS_JS);
@@ -2624,9 +2898,11 @@ impl App {
         }
         self.resume_tab(idx);
         self.active = idx;
+        self.active_pane = 0;
         self.panel = None;
         self.tab_menu = None;
         self.ensure_loaded(idx);
+        self.ensure_split_loaded(idx);
         if let Some(t) = self.tabs.get_mut(idx) {
             t.last_active = Instant::now();
         }
@@ -2663,6 +2939,11 @@ impl App {
             // уводим фокус и уничтожаем WebView с небольшой задержкой.
             self.retire_webview(wv);
         }
+        if let Some(mut sp) = tab.split.take() {
+            if let Some(wv) = sp.webview.take() {
+                self.retire_webview(wv);
+            }
+        }
         drop(tab);
         if self.tabs.is_empty() {
             self.new_tab(None, true);
@@ -2673,6 +2954,109 @@ impl App {
             .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
         self.select(self.active);
         self.save_session();
+    }
+
+    /// Открывает вторую страницу справа от текущей. Без URL — новая вкладка.
+    fn split_open(&mut self, url: Option<String>) {
+        let Some(idx) = self.tabs.get(self.active).map(|_| self.active) else { return };
+        if self.tabs[idx].split.is_some() {
+            self.active_pane = 1;
+            self.layout();
+            self.refresh();
+            return;
+        }
+        if matches!(self.tabs[idx].kind, TabKind::Search(_)) {
+            self.status = "Разделить можно обычную вкладку, не поиск.".to_string();
+            self.refresh();
+            return;
+        }
+        let url = url.filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "orvyn://newtab".to_string());
+        let title = if url == "orvyn://newtab" {
+            "Новая вкладка".to_string()
+        } else {
+            url.clone()
+        };
+        if let Some(t) = self.tabs.get_mut(idx) {
+            t.split = Some(Box::new(SplitPane::new(url, title)));
+        }
+        self.active_pane = 1;
+        self.ensure_split_loaded(idx);
+        self.layout();
+        self.refresh();
+        self.save_session();
+    }
+
+    /// Закрывает правую панель вкладки `id` (не обязательно активной).
+    fn split_close_for(&mut self, id: usize) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let Some(mut sp) = self.tabs[pos].split.take() else { return };
+        if let Some(wv) = sp.webview.take() {
+            self.retire_webview(wv);
+        }
+        if pos == self.active {
+            self.active_pane = 0;
+            self.layout();
+        }
+        self.refresh();
+        self.save_session();
+    }
+
+    fn split_close(&mut self) {
+        if let Some(id) = self.current_tab().map(|t| t.id) {
+            self.split_close_for(id);
+        }
+    }
+
+    /// Меняет панели местами без пересоздания WebView.
+    fn split_swap_for(&mut self, id: usize) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return };
+        if self.tabs[pos].split.is_none() {
+            return;
+        }
+        self.tabs[pos].split_flipped = !self.tabs[pos].split_flipped;
+        if pos == self.active {
+            self.layout();
+        }
+        self.refresh();
+        self.save_session();
+    }
+
+    fn split_swap(&mut self) {
+        if let Some(id) = self.current_tab().map(|t| t.id) {
+            self.split_swap_for(id);
+        }
+    }
+
+    /// Навигация в правой панели (адресная строка, ссылка, разрешение сайта).
+    fn navigate_split(&mut self, url: &str) {
+        let Some(idx) = self.tabs.get(self.active).map(|_| self.active) else { return };
+        if self.tabs[idx].split.is_none() {
+            return;
+        }
+        self.ensure_split_loaded(idx);
+        if let Some(t) = self.tabs.get_mut(idx) {
+            if let Some(sp) = t.split.as_mut() {
+                sp.url = url.to_string();
+                sp.title = "Загрузка…".to_string();
+                sp.loading = true;
+                if let Some(wv) = sp.webview.as_ref() {
+                    let _ = wv.load_url(url);
+                }
+            }
+        }
+        self.active_pane = 1;
+        self.layout();
+        self.refresh();
+    }
+
+    /// WebView активной панели: главной или правой (split).
+    fn active_webview(&self) -> Option<&WebView> {
+        let t = self.current_tab()?;
+        if self.active_pane == 1 {
+            t.split.as_ref().and_then(|sp| sp.webview.as_ref())
+        } else {
+            t.webview.as_ref()
+        }
     }
 
     fn reopen_closed(&mut self) {
@@ -2991,7 +3375,7 @@ impl App {
     }
 
     fn find_in_page(&mut self) {
-        if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
+        if let Some(wv) = self.active_webview() {
             let _ = wv.evaluate_script(FIND_JS);
         } else {
             self.status = "Сначала открой страницу.".to_string();
@@ -3712,6 +4096,17 @@ impl App {
                 nav_history: t.nav_history.clone(),
                 nav_pos: t.nav_pos,
                 favicon: t.favicon.clone(),
+                split_url: t
+                    .split
+                    .as_ref()
+                    .map(|sp| sp.url.clone())
+                    .unwrap_or_default(),
+                split_title: t
+                    .split
+                    .as_ref()
+                    .map(|sp| sp.title.clone())
+                    .unwrap_or_default(),
+                split_flipped: t.split_flipped,
             });
         }
         (session, active_pos)
@@ -3755,6 +4150,13 @@ impl App {
             s.push_str(&t.group);
             s.push(',');
             s.push_str(&t.url);
+            s.push('|');
+            if let Some(sp) = t.split.as_ref() {
+                s.push('1');
+                s.push_str(&sp.url);
+            } else {
+                s.push('0');
+            }
             s.push('\n');
         }
         s
@@ -3898,6 +4300,19 @@ impl App {
                         ms_pip: false,
                         ms_streams: 0,
                         ms_block: String::new(),
+                        split: if s.split_url.is_empty() {
+                            None
+                        } else {
+                            Some(Box::new(SplitPane::new(
+                                s.split_url.clone(),
+                                if s.split_title.is_empty() {
+                                    s.split_url.clone()
+                                } else {
+                                    s.split_title.clone()
+                                },
+                            )))
+                        },
+                        split_flipped: s.split_flipped,
                     },
                 );
             }
@@ -4970,6 +5385,19 @@ impl App {
                     ms_pip: false,
                     ms_streams: 0,
                     ms_block: String::new(),
+                    split: if s.split_url.is_empty() {
+                        None
+                    } else {
+                        Some(Box::new(SplitPane::new(
+                            s.split_url.clone(),
+                            if s.split_title.is_empty() {
+                                s.split_url.clone()
+                            } else {
+                                s.split_title.clone()
+                            },
+                        )))
+                    },
+                    split_flipped: s.split_flipped,
                 },
             );
         }
@@ -5047,6 +5475,22 @@ impl App {
     fn navigate(&mut self, text: &str) {
         self.panel = None;
         self.bad_override = None;
+        // Адресная строка работает с той панелью, где последний раз был клик.
+        if self.active_pane == 1
+            && self.current_tab().and_then(|t| t.split.as_ref()).is_some()
+        {
+            match self.resolve(text) {
+                Target::Url(url) => self.navigate_split(&url),
+                Target::Search(q) => {
+                    let url = format!(
+                        "https://duckduckgo.com/?q={}",
+                        encode_query(&q)
+                    );
+                    self.navigate_split(&url);
+                }
+            }
+            return;
+        }
         match self.resolve(text) {
             Target::Url(url) => {
                 let is_music = music::is_music_url(&url);
@@ -5183,6 +5627,20 @@ impl App {
     }
 
     fn reload_active(&mut self) {
+        if self.active_pane == 1 {
+            if let Some(t) = self.tabs.get(self.active) {
+                if let Some(sp) = t.split.as_ref() {
+                    if let Some(wv) = sp.webview.as_ref() {
+                        let _ = wv.reload();
+                        return;
+                    }
+                    self.ensure_split_loaded(self.active);
+                    self.layout();
+                    return;
+                }
+            }
+            self.active_pane = 0;
+        }
         let Some(t) = self.tabs.get(self.active) else { return };
         if let TabKind::Search(q) = t.kind.clone() {
             self.start_search(&q);
@@ -5643,6 +6101,19 @@ impl App {
         t.heap_mb = 0.0;
         t.private_mb = 0.0;
         t.ms_probe_at = None;
+        // Правая панель тоже освобождается, иначе Memory Saver экономит
+        // только половину вкладки. URL/история остаются в SplitPane.
+        if let Some(sp) = t.split.as_mut() {
+            if let Some(wv) = sp.webview.take() {
+                let _ = wv.focus_parent();
+                let _ = wv.evaluate_script(DEFOCUS_JS);
+                let _ = wv.set_visible(false);
+                self.pending_destroy.push((Instant::now(), wv));
+            }
+            sp.pid = 0;
+            sp.heap_mb = 0.0;
+            sp.loading = false;
+        }
         self.store.settings.ms_evicted_total = self.store.settings.ms_evicted_total.saturating_add(1);
         self.store.settings.ms_freed_total_mb = self
             .store
@@ -5754,15 +6225,31 @@ impl App {
         }
         // Страховка: newtab не прислала ready (ошибка JS, отключённые скрипты) —
         // показываем вкладку по таймауту, чтобы не залипнуть на старой.
-        if let Some(t) = self.tabs.get(self.active) {
-            if t.first_load && !t.loading && t.last_active.elapsed() >= Duration::from_millis(800) {
-                let id = t.id;
-                if let Some(t) = self.tabs.iter_mut().find(|x| x.id == id) {
+        let fallback = self.tabs.get(self.active).and_then(|t| {
+            let idle = t.last_active.elapsed() >= Duration::from_millis(800);
+            let main_stuck = t.first_load && !t.loading && idle;
+            // Правая панель: newtab может не прислать ready (ошибка JS,
+            // отключённые скрипты) — показываем её по таймауту.
+            let split_stuck = t
+                .split
+                .as_ref()
+                .map(|sp| sp.first_load && !sp.loading && idle)
+                .unwrap_or(false);
+            (main_stuck || split_stuck).then_some((t.id, main_stuck, split_stuck))
+        });
+        if let Some((id, main_stuck, split_stuck)) = fallback {
+            if let Some(t) = self.tabs.iter_mut().find(|x| x.id == id) {
+                if main_stuck {
                     t.first_load = false;
                 }
-                self.layout();
-                self.refresh();
+                if split_stuck {
+                    if let Some(sp) = t.split.as_mut() {
+                        sp.first_load = false;
+                    }
+                }
             }
+            self.layout();
+            self.refresh();
         }
         // Старую вкладку скрываем только когда новая уже показана (см. layout).
         // Очередь важна: при серии переключений скрыться должны все предыдущие,
