@@ -1865,6 +1865,7 @@
                  border-radius: 6px; font-size: 13px; cursor: pointer;
                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #tabmenu .mi:hover { background: var(--surface2); }
+  #tabmenu .mi.sel { background: var(--surface2); }
   #tabmenu .mi.off { opacity: .45; cursor: default; }
   #tabmenu .mi.off:hover { background: none; }
   #tabmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--muted); }
@@ -2875,6 +2876,7 @@
   let tabMenuMode = "tab";
   let tabMenuAt = null;
   let tabMenuSig = "";
+  let tabMenuSel = 0;
   let tabSettingsId = null;
   let tabSettingsSig = "";
   function closeTabSettings() {
@@ -2958,6 +2960,7 @@
     } else {
       tabMenuSig = "";
     }
+    tabMenuSel = 0;
     let can = false;
     let h = "";
     if (pick) {
@@ -3014,6 +3017,10 @@
     m.innerHTML = h;
     m.scrollTop = keepScroll;
     m.classList.toggle("picking", pick);
+    if (pick) {
+      const first = m.querySelector("[data-sp]");
+      if (first) first.classList.add("sel");
+    }
     m.classList.remove("hidden");
     requestAnimationFrame(() => {
       if (tabMenuMode === "strip" ? !tabMenuAt : !st.tabMenu) return;
@@ -3088,6 +3095,23 @@
       else if (act === "tabsettings") { close(); tabSettingsId = id; tabSettingsSig = ""; renderTabSettings(); }
     };
   }
+  // Клавиатура в выборе второй панели: ↑/↓, Enter, Escape — назад.
+  document.addEventListener("keydown", (e) => {
+    if (tabMenuMode !== "splitpick") return;
+    const m = $("tabmenu");
+    if (!m || m.classList.contains("hidden")) return;
+    const rows = Array.from(m.querySelectorAll("[data-sp]"));
+    if (!rows.length) return;
+    const k = e.key;
+    if (k !== "ArrowDown" && k !== "ArrowUp" && k !== "Enter" && k !== " " && k !== "Escape") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (k === "Escape") { tabMenuMode = "tab"; renderTabMenu(); return; }
+    if (k === "Enter" || k === " ") { if (rows[tabMenuSel]) rows[tabMenuSel].click(); return; }
+    tabMenuSel = (tabMenuSel + (k === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+    rows.forEach((r, i) => r.classList.toggle("sel", i === tabMenuSel));
+    if (rows[tabMenuSel].scrollIntoView) rows[tabMenuSel].scrollIntoView({ block: "nearest" });
+  }, true);
   // Клики внутри компактных настроек вкладки и закрытие по фону/Escape.
   (function () {
     const box = $("tabsettings");
