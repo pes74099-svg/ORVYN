@@ -385,6 +385,11 @@
     to { opacity: 1; }
   }
   .tab.closing { pointer-events: none; }
+  .tab.deny { animation: tabDeny 450ms var(--ease-out); }
+  @keyframes tabDeny {
+    0%, 100% { background: transparent; }
+    30%, 70% { background: color-mix(in srgb, var(--danger) 32%, transparent); }
+  }
   body.light .tab { background: transparent; }
   .tab:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--text); }
   body.light .tab:hover { background: color-mix(in srgb, #fff 70%, transparent); }
@@ -2530,6 +2535,22 @@
     return s;
   }
 
+  // Закреплённая вкладка (5.2): Ctrl+W и средний клик не закрывают её сразу.
+  // Крестик на самой вкладке и меню остаются явными действиями.
+  function closeTabGuarded(id, el) {
+    const t = (st.tabs || []).find((x) => x.id === id);
+    if (t && t.pinned) {
+      if (el) {
+        el.classList.remove("deny");
+        void el.offsetWidth;
+        el.classList.add("deny");
+        setTimeout(() => el.classList.remove("deny"), 600);
+      }
+      return;
+    }
+    closeTabAnimated(id, el);
+  }
+
   function closeTabAnimated(id, el) {
     if (!el || el._closing || el.classList.contains("closing") || prefersReducedMotion()) {
       ipc({ cmd: "closeTab", id: id });
@@ -2723,7 +2744,7 @@
         tabMenuAt = null;
         ipc({ cmd: "tabMenu", id: t.id });
       };
-      el.onauxclick = (e) => { if (e.button === 1) closeTabAnimated(t.id, el); };
+      el.onauxclick = (e) => { if (e.button === 1) closeTabGuarded(t.id, el); };
       el.draggable = true;
       el.ondragstart = (e) => {
         try {
@@ -8052,7 +8073,10 @@
     if (ctrl && e.shiftKey && k === "t") { e.preventDefault(); ipc({ cmd: "reopenTab" }); }
     else if (ctrl && e.shiftKey && k === "n") { e.preventDefault(); ipc({ cmd: "newIncognito" }); }
     else if (ctrl && k === "t") { e.preventDefault(); ipc({ cmd: "newTab" }); }
-    else if (ctrl && k === "w") { e.preventDefault(); ipc({ cmd: "closeTab", id: currentId() }); }
+    else if (ctrl && k === "w") {
+      e.preventDefault();
+      closeTabGuarded(currentId(), document.querySelector(".tab.active"));
+    }
     else if (ctrl && k === "l") { e.preventDefault(); window.focusBar(); }
     else if (ctrl && k === "r") { e.preventDefault(); ipc({ cmd: "reload" }); }
     else if (ctrl && e.shiftKey && k === "d") { e.preventDefault(); ipc({ cmd: "dupTab", id: currentId() }); }
