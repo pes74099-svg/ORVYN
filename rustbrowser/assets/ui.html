@@ -755,6 +755,9 @@
   .sect { padding: 10px 9px 3px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em;
           color: var(--muted); font-weight: 700; }
   .item { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 10px; cursor: pointer; transition: background var(--motion-fast) var(--ease-out); contain: paint layout; }
+  /* Длинные списки (закладки): не раскладываем строки, которых не видно.
+     Все элементы остаются в DOM, поэтому поиск и удаление работают как раньше. */
+  .item.cv { content-visibility: auto; contain-intrinsic-size: auto 32px; }
   .item:hover { background: var(--surface2); }
   .item .ic { width: 26px; height: 26px; border-radius: 8px; background: var(--surface3);
               display: grid; place-items: center; color: var(--muted); flex: 0 0 auto; }
@@ -1194,7 +1197,8 @@
   .dlsearch .dlclear svg { width: 12px; height: 12px; }
   .dlsearch .dlclear:hover { background: var(--surface3); color: var(--text); }
   .dlrow { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px;
-           cursor: pointer; transition: background var(--motion-fast) var(--ease-out); }
+           cursor: pointer; transition: background var(--motion-fast) var(--ease-out);
+           content-visibility: auto; contain-intrinsic-size: auto 36px; }
   .dlrow:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .dlrow.dlhide { display: none; }
   .dlmain { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 2px 0; }
@@ -6021,7 +6025,7 @@
       });
       if (!sortedBm.length) h += '<div class="empty">Пока пусто. Жми ★ в адресной строке.</div>';
       for (const b of sortedBm) {
-        h += '<div class="item" data-url="' + esc(b.url) + '" data-search="' + esc(((b.title || "") + " " + b.url).toLowerCase()) + '"><span class="ic">' + domainIcon(b.url) + '</span>' +
+        h += '<div class="item cv" data-url="' + esc(b.url) + '" data-search="' + esc(((b.title || "") + " " + b.url).toLowerCase()) + '"><span class="ic">' + domainIcon(b.url) + '</span>' +
              '<div class="body"><div class="l1">' + esc(b.title || b.url) + '</div><div class="l2">' + esc(b.url) + '</div></div>' +
              '<button class="del" data-del="' + esc(b.url) + '" title="Удалить">' + I.trash + '</button></div>';
       }
