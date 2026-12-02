@@ -130,13 +130,10 @@
   #bookmarksbar .bmx { opacity: 0; font-size: 12px; color: var(--muted); margin-left: 6px; flex-shrink: 0; }
   #bookmarksbar .bm:hover .bmx { opacity: 1; }
   #bookmarksbar .bmx:hover { color: var(--text); background: var(--surface2); border-radius: 4px; }
-  /* Круглые кнопки справа, как в Chrome: «все закладки» и «добавить». */
-  #bookmarksbar .bm-all, #bookmarksbar .bmadd { width: 28px; height: 28px; padding: 0; justify-content: center;
-                                               border-radius: 50%; color: var(--muted); }
-  #bookmarksbar .bm-all { font-weight: 700; background: transparent; }
-  #bookmarksbar .bmadd { margin-left: 2px; }
-  #bookmarksbar .bmadd:hover { background: var(--surface2); color: var(--text); }
-  #bookmarksbar .bmadd svg { width: 15px; height: 15px; }
+  /* Как в Chrome: в полосе закладок нет кнопки «+». Добавление — звезда
+     в омнибаре или Ctrl+D; справа остаётся только переполнение «…». */
+  #bookmarksbar .bm-all { width: 28px; height: 28px; padding: 0; justify-content: center;
+                          border-radius: 50%; color: var(--muted); font-weight: 700; background: transparent; }
   #bookmarksbar .spacer { flex: 1 1 auto; min-width: 4px; }
   body.style-chrome #bookmarksbar { position: relative; }
   /* Как в Firefox: закладка — это иконка + подпись, без цветного квадрата
@@ -1406,8 +1403,7 @@
   }
   body.style-firefox #bookmarksbar .bm:hover { background: var(--ff-hover); }
   body.style-firefox #bookmarksbar .bmfav { background: transparent; color: var(--text); }
-  body.style-firefox #bookmarksbar .bmx,
-  body.style-firefox #bookmarksbar .bmadd { display: none; }
+  body.style-firefox #bookmarksbar .bmx { display: none; }
   body.style-firefox #bookmarksbar .bm-other { gap: 6px; color: var(--text); width: 30px; padding: 0; justify-content: center; }
   body.style-firefox #bookmarksbar .bm-other span { display: none; }
   body.style-firefox #bookmarksbar .bm-other svg { width: 16px; height: 16px; }
@@ -6978,17 +6974,12 @@
     if (overflow) {
       h += '<button class="bm bm-all" title="Все закладки" data-a="bookmarks">…</button>';
     }
-    // «+» как в Chrome: добавить текущую страницу в закладки.
-    h += '<button class="bm bmadd" type="button" title="Добавить страницу в закладки (Ctrl+D)">' +
-         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>';
     bb.innerHTML = h;
     bindBookmarksBar(bb);
   }
 
   // Клики, ПКМ и drag&drop по закладкам — общий код для Chrome и Firefox.
   function bindBookmarksBar(bb) {
-    const addBtn = bb.querySelector(".bmadd");
-    if (addBtn) addBtn.onclick = () => ipc({ cmd: "bookmark" });
     const allBtn = bb.querySelector(".bm-all:not(.bm-other)");
     if (allBtn) allBtn.onclick = () => ipc({ cmd: "panel", name: "bookmarks" });
     // Правый клик по полосе — меню настроек; по закладке — её пункты.
