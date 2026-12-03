@@ -3372,8 +3372,9 @@ impl App {
     /// Сворачивание/возврат окна. Пока окно свёрнуто, layout() не вызывается:
     /// tao приходит с нулевым inner_size, и set_bounds(0×0) заставляет WebView2
     /// пересчитывать раскладку страницы — отсюда задержка и перерисовка при возврате.
-    /// WebView не скрываем: DWM сохраняет готовую поверхность, возврат идёт без
-    /// повторной привязки композиции и без кадра фона.
+    /// Контентные WebView скрываем через SetIsVisible(false): WebView2 перестаёт
+    /// рисовать и крутить rAF у страниц, поэтому анимации не жгут ЦП в свёрнутом
+    /// окне. Chrome остаётся видимым, чтобы не терять готовую поверхность UI.
     fn set_minimized(&mut self, min: bool) {
         if min == self.minimized {
             return;
@@ -3383,6 +3384,7 @@ impl App {
             self.minimized_since = Some(Instant::now());
             self.minimize_handled = false;
             self.minimize_probed = false;
+            self.set_content_visible(false);
             // Останавливаем частицы новой вкладки сразу, не дожидаясь, пока
             // WebView2 сам решит, что документ скрыт.
             self.refresh();
@@ -3391,11 +3393,30 @@ impl App {
         self.minimized_since = None;
         self.minimize_handled = false;
         self.minimize_probed = false;
+        self.set_content_visible(true);
         // Частицы/анимации новой вкладки сами останавливаются по visibilitychange;
         // будим активную вкладку, если её успели заморозить перед сном/сворачиванием.
         self.resume_tab(self.active);
         self.layout();
         self.refresh();
+    }
+
+    /// Показывает/скрывает контентные WebView (вкладки и правые панели split).
+    /// При возврате окна показываем только активную вкладку: фоновые вкладки
+    /// должны остаться скрытыми, иначе их поверхности перекроют активную.
+    /// Chrome не трогаем: он рисует UI и должен быть готов к возврату окна.
+    fn set_content_visible(&self, visible: bool) {
+        for (i, t) in self.tabs.iter().enumerate() {
+            let show = visible && i == self.active;
+            if let Some(wv) = t.webview.as_ref() {
+                let _ = wv.set_visible(show);
+            }
+            if let Some(sp) = t.split.as_ref() {
+                if let Some(wv) = sp.webview.as_ref() {
+                    let _ = wv.set_visible(show);
+                }
+            }
+        }
     }
 
     /// Мгновенное возобновление — режим по умолчанию: ничего не трогаем.

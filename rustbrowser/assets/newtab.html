@@ -930,13 +930,16 @@
   body.style-chrome.style-helium.amoled.wall-none { background: #000000; }
   body.style-helium.light { color: #1c1c1c; background: #f4f4f4; }
   body.style-helium.amoled { color: #e3e2e2; background: #000000; }
-  body.style-helium .orb, body.style-helium .wordmark, body.style-helium .search,
+  body.style-helium .orb, body.style-helium .wordmark,
   body.style-helium .clock, body.style-helium .date,
   body.style-helium .cust, body.style-helium .hint, body.style-helium .badge,
   body.style-helium .sign, body.style-helium .editlink,
   body.style-helium .nycd { display: none !important; }
   body.style-helium #nytree, body.style-helium #ntpSnow,
   body.style-helium #particleCanvas, body.style-helium #fw { display: none !important; }
+  body.style-helium .search {
+    width: min(640px, calc(100vw - 48px)); max-width: none; margin: 0 0 18px;
+  }
   body.style-helium .tiles {
     display: flex !important; flex-wrap: wrap; justify-content: center;
     gap: 14px; margin-top: 0;

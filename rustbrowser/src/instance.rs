@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub const BRAND: &str = "ORVYN";
 pub const MUTEX_NAME_BASE: &str = "Local\\ORVYN.SingleInstance.v1";
-pub const WINDOW_TITLE: &str = "ORVYN 1.3";
+pub const WINDOW_TITLE: &str = "ORVYN 1.3.1";
 
 static MUTEX: AtomicUsize = AtomicUsize::new(0);
 
