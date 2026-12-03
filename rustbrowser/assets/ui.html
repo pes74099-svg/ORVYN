@@ -8326,7 +8326,14 @@
   function zoom(d) { ipc({ cmd: "zoom", delta: d }); }
 
   document.addEventListener("keydown", (e) => {
-    const k = (e.key || "").toLowerCase();
+    let k = (e.key || "").toLowerCase();
+    // Сочетания привязаны к физической клавише: в русской раскладке
+    // e.key для T равен "е", и Ctrl+T перестаёт работать.
+    const code = e.code || "";
+    if (/^Key[A-Z]$/.test(code)) k = code.slice(3).toLowerCase();
+    else if (/^Digit[0-9]$/.test(code)) k = code.slice(5);
+    else if (code === "Minus" || code === "NumpadSubtract") k = "-";
+    else if (code === "Equal" || code === "NumpadAdd") k = "+";
     const ctrl = e.ctrlKey || e.metaKey;
     if (k === "enter" && !e.shiftKey && e.target && e.target.id === "aiq") {
       e.preventDefault();

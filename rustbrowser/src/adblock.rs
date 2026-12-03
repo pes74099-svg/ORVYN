@@ -1430,6 +1430,13 @@ fn inject_script_ex(
     // Синтетический keydown из кода страницы не должен управлять браузером.
     if (!e.isTrusted) return;
     var k = e.key ? e.key.toLowerCase() : "";
+    // Сочетания — по физической клавише: в русской раскладке T даёт "е",
+    // и Ctrl+T/Ctrl+W/Ctrl+L не доходили до Rust.
+    var code = e.code || "";
+    if (/^Key[A-Z]$/.test(code)) k = code.slice(3).toLowerCase();
+    else if (/^Digit[0-9]$/.test(code)) k = code.slice(5);
+    else if (code === "Minus" || code === "NumpadSubtract") k = "-";
+    else if (code === "Equal" || code === "NumpadAdd") k = "+";
     // Escape сообщает Rust: в F11 он выходит из полноэкранного режима,
     // иначе закрывает панель/подсказки. Клавишу у страницы не отбираем.
     if (k === "escape") {{
