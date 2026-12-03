@@ -1,4 +1,4 @@
-# MASTER_PROGRESS — ORVYN 1.2
+# MASTER_PROGRESS - ORVYN 1.3
 
 Обновляется после каждой фазы и каждого значимого шага. Читать вместе с `docs/MASTER_PLAN.md`.
 Подробный отчёт: `docs/MASTER_REPORT.md`. Ветка работы: `wip/master-plan` (main не трогаем).
@@ -70,6 +70,12 @@
 - Первый baseline-прогон отброшен: RDR2 перехватила фокус, capture сохранил чужие кадры. Добавлены защитные проверки foreground/fullscreen/игры.
 - Следующий шаг: GitHub build-релиз опубликован (портативный), затем Phase 1 — аудит падений и безопасности без GUI-тестов.
 - 29.11: исправлены feature-switches, жёсткие лимиты процессов и IPC страниц; коммит `10b0a7f`. Нужна пересборка release и установщика после освобождения рабочего стола.
+
+### 2026-12-03 — ORVYN 1.3 release
+- Версия `1.3.0` в `rustbrowser/Cargo.toml`, `rustbrowser-setup/Cargo.toml`, установщике и `tools/package-release.ps1`; заголовок окна `ORVYN 1.3`, `appVersion` 1.3.
+- В релиз вошли: импорт uBO/EasyList (`5bb0e0f`), выбор существующей вкладки во вторую панель (`59829d0`), клавиатура выбора (`2f7d829`), drag-разделитель (`a94523b`).
+- Проверки: `check-ui-js` OK; `cargo test` 91 passed / 0 failed / 1 ignored; `layout-test` 46/46; `smoke-test` PASS на собранном `ORVYN.exe`.
+- Артефакты: `releases/ORVYN-1.3.zip` (10 782 146 байт), `releases/ORVYN-Setup-1.3.zip` (4 919 619 байт), `ORVYN.exe` 9 997 312 байт; SHA-256 в `releases/ORVYN-1.3/SHA256SUMS.txt`.
 
 ### 2026-12-02 — Stage 5.4 split view + drag
 - Коммит `a94523b` (`feat(split): drag divider with per-tab ratio`): второй WebView уже был, добавлены `split_ratio`, `split_widths()`, `split_handle_rect()`, регион ручки, IPC `splitRatio`, `#splitbar`, pointer capture, rAF, стрелки, сохранение сессии.

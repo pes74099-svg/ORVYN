@@ -39,7 +39,7 @@ static LOADER_PAYLOAD: &[u8] = include_bytes!("../WebView2Loader.dll");
 const LOADER_NAME: &str = "WebView2Loader.dll";
 
 const APP_NAME: &str = "ORVYN";
-const VERSION: &str = "1.2";
+const VERSION: &str = "1.3";
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 const UNINSTALL_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 
@@ -49,7 +49,7 @@ const LEGACY_NAMES: [&str; 3] = ["ORBIT", "Endervasya", "RustBrowser"];
 const KEEP_FILES: [&str; 3] = ["ORVYN.exe", LOADER_NAME, "Uninstall.exe"];
 
 const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ ORVYN
-Версия 1.2, редакция от 30 ноября 2026 года
+Версия 1.3, редакция от 3 декабря 2026 года
 
 Пожалуйста, прочитай это соглашение перед установкой и использованием ORVYN. Устанавливая или используя браузер, ты подтверждаешь, что прочитал, понял и принимаешь его условия. Если не согласен — не устанавливай и не используй ORVYN.
 
@@ -130,7 +130,7 @@ const AGREEMENT: &str = r#"ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ
 "#;
 
 const POLICY: &str = r#"ПОЛИТИКА ИСПОЛЬЗОВАНИЯ ORVYN
-Версия 1.2, редакция от 30 ноября 2026 года
+Версия 1.3, редакция от 3 декабря 2026 года
 
 1. НАЗНАЧЕНИЕ
 1.1. ORVYN — инструмент для доступа к сайтам и работы в интернете. Эта политика описывает, что можно и нельзя делать при использовании браузера.
@@ -173,7 +173,7 @@ const POLICY: &str = r#"ПОЛИТИКА ИСПОЛЬЗОВАНИЯ ORVYN
 "#;
 
 const AGREEMENT_EN: &str = r#"ORVYN USER AGREEMENT
-Version 1.2, dated November 30, 2026
+Version 1.3, dated December 3, 2026
 
 Please read this agreement before installing and using ORVYN. By installing or using the browser, you confirm that you have read, understood and accept its terms. If you do not agree, do not install or use ORVYN.
 
@@ -254,7 +254,7 @@ By clicking "Install" with the checkbox ticked, you confirm that you have read a
 "#;
 
 const POLICY_EN: &str = r#"ORVYN USAGE POLICY
-Version 1.2, dated November 30, 2026
+Version 1.3, dated December 3, 2026
 
 1. PURPOSE
 1.1. ORVYN is a tool for accessing websites and working on the internet. This policy describes what you may and may not do when using the browser.
