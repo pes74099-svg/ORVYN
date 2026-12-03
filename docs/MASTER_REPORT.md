@@ -144,3 +144,44 @@
 - Проверки: `node tools/check-ui-js.js` OK; `cargo test` 91 passed / 0 failed / 1 ignored; `layout-test` 46/46; release-сборка 9 987 584 байт.
 - Не проверено: отдельные файлы с 1 и 3 записями (5 строк — максимальная высота), темы amoled/glass, перезапуск с открытой панелью.
 
+
+## Этап 2: F11 как в Chrome (03.12.2026)
+
+Проверка в изоляции: `D:\build\qa\stage1c`, профиль `stage1c`, данные `D:\build\qa\stage1c-data`, CDP 9469. Установленный ORVYN (`D:\build\sandbox\bin\ORVYN.exe`, PID 5400) не останавливался и не изменялся; установка поверх не выполнялась.
+
+### Причины
+
+1. В F11 `chrome_bar_height()` возвращает 0, а `apply_overlay_region()` не выделял полосу под верхнюю строку — строка уходила под контент. Наведения на верхний край и подсказки не существовало.
+2. Escape из контентной страницы отправлялся в Rust только при `window.__orvynOverlay`, поэтому в F11 с фокусом на странице не выходил из полноэкранного режима.
+3. Новая вкладка на 1920×1080 использовала фиксированные размеры: поиск 640 px, плитки 112 px (chrome) / 80 px (firefox), подписи 13/12 px. Пресет Firefox принудительно скрывал `#particleCanvas` и `#ntpSnow` даже при включённой настройке частиц.
+
+### Что изменено
+
+- `rustbrowser/src/app.rs`: состояние `App.fullbar`; `apply_overlay_region()` — в F11 регион 5 px в покое и сумма `chrome_rows()` при показе; `layout()` — режим 6 (chrome поверх контента без модального флага); `toggle_fullscreen()` — показ/сброс строки; обработчик `Focused(false)` — сброс.
+- `rustbrowser/assets/ui.html`: `#fsreveal` (5 px), `#fshint`, класс `fs-open`, анимация строки `translateY(-h-8px) → 0` за 160 мс, автоскрытие через 1,2–1,5 с, подсказка 2,3 с, Escape.
+- `rustbrowser/src/app/chrome.rs`: IPC `fullbar`.
+- `rustbrowser/src/app/pages.rs`, `rustbrowser/src/adblock.rs`: Escape из контента доходит до Rust всегда; в F11 выходит из полноэкранного режима, при полноэкранном видео F11 не трогает.
+- `rustbrowser/assets/newtab.html`: для окон шире 1600 px поиск 700 px, плитки 124/96 px, подписи 14/13 px; Firefox больше не скрывает частицы и снег, если они включены настройкой.
+
+### До / после (1920×1080, 100%)
+
+| Проверка | До | После |
+|---|---|---|
+| chrome/dark, поиск | 640×52, x=640 | 700×52, x=610 |
+| chrome/dark, плитка | 112×112, подпись 13 px | 124×124, подпись 14 px |
+| firefox/dark, поиск | 720×52, x=600 | 720×52, x=600 |
+| firefox/dark, плитка | 80×92, подпись 12 px, сетка 848×132 | 96×108, подпись 13 px, сетка 992×148 |
+| firefox/dark, частицы | `display:none` | `display:block` |
+| F11, верхняя строка | отсутствует | регион 120 px при показе, 5 px в покое |
+| F11, подсказка | отсутствует | `opacity:1` через 280 мс, `opacity:0` через 2,3 с |
+| F11, выезд строки | — | 160 мс CSS; замер rAF: 137 мс, `-128 → 0` |
+| F11, скрытие после ухода мыши | — | 1,5 с + 170 мс; регион 5 px |
+| страница при показе строки | — | поиск 610,253 до и после; сдвига нет |
+| Escape из контента | не выходил из F11 | выход, окно 1904×951 |
+| F11 из контента | — | вход и выход работают |
+
+Скриншоты: `D:\build\qa\stage2-installed-f11.png` (до, копия установленной сборки), `stage2-f11-firefox-dark.png` (до, Firefox), `stage2-f11-chrome-light-before.png`, `stage2-f11-firefox-light-before.png`; после — `stage2-final-chrome-dark-hint.png`, `stage2-final-chrome-dark.png`, `stage2-final-chrome-dark-hover.png`, `stage2-final-firefox-dark.png`, `stage2-final-chrome-light.png`, `stage2-final-chrome-light-bar.png`, `stage2-final-firefox-light.png`.
+
+Проверки: `node tools/check-ui-js.js` — OK; `cargo test` — 91 passed / 0 failed / 1 ignored; `layout-test --pid 17044` — 46/46; release — 9 995 776 байт, SHA-256 `34D95ACAB8B30FDB0D4817AA8067F263B5146CC28EAEE4E45D888DD4005A30F1`.
+
+Не проверено: Escape при фокусе внутри cross-origin iframe (событие не доходит до главного документа), несколько мониторов, touch-ввод.
