@@ -189,7 +189,7 @@
 
 ## Этап 3: устойчивость (промежуточно, 03.12.2026)
 
-3.1 ctfmon.exe 0xC0000409 — на этой машине не воспроизводится. Журнал Application за 5,5 месяцев (33 817 записей, 75 Application Error ID 1000) не содержит ctfmon.exe, orvyn.exe, WebView2 и msctf.dll; WER-дампов ctfmon нет. Реальный ввод в изолированной копии (PID 18416): textarea страницы после клика мышью, RU/EN через Win+Space, 20 циклов; chaos 6 циклов (Ctrl+T, печать, темы, resize 1600×900/1280×800/1920×1080). ctfmon PID 17920 не менялся, ORVYN жив, новых событий нет. Детали и что собрать при повторе — docs/KNOWN_ISSUES.md.
+3.1 ctfmon.exe 0xC0000409 — на этой машине не воспроизводится. Журнал Application за 5,5 месяцев (33 817 записей, 75 Application Error ID 1000) не содержит ctfmon.exe, orvyn.exe, WebView2 и msctf.dll; WER-дампов ctfmon нет. Реальный ввод в изолированной копии (PID 18416): textarea страницы после клика мышью, RU/EN через Win+Space, 20 циклов; омнибокс — 10 циклов; chaos 6 циклов (Ctrl+T, печать, темы, resize 1600×900/1280×800/1920×1080). ctfmon PID 17920 не менялся, ORVYN жив, новых событий нет. Smoke-test: 15/15 PASS. Детали и что собрать при повторе — docs/KNOWN_ISSUES.md.
 
 3.2 Аудит паник: в production-коде 12 unwrap/expect — app.rs 8, app/state.rs 2, main.rs 2. Все в проверенных местах: music/vpn-контексты создаются перед unwrap, state.rs проверяет is_some(), main.rs — статические CString. В storage.rs и db.rs unwrap только в тестах. Правок не потребовалось.
 
