@@ -462,6 +462,13 @@ impl App {
                     self.refresh();
                 }
             }
+            "fullbar" => {
+                // F11: верхняя строка выехала/спряталась. Регион и z-order
+                // пересчитывает layout(), размеры контента не меняются.
+                self.fullbar = v["open"].as_bool().unwrap_or(false) && self.fullscreen;
+                self.last_overlay = u8::MAX;
+                self.layout();
+            }
             "tabCard" => {
                 let open = v["open"].as_bool().unwrap_or(false);
                 self.tab_card_rect = if open {

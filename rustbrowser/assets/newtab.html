@@ -968,8 +968,11 @@
   body.style-firefox .clock, body.style-firefox .date { display: none !important; }
   body.style-firefox .badge, body.style-firefox .hint, body.style-firefox .sign, body.style-firefox .cust, body.style-firefox .nycd { display: none !important; }
   body.style-firefox .editlink { display: none !important; }
-  body.style-firefox #particleCanvas, body.style-firefox #frost, body.style-firefox #fw,
-  body.style-firefox #ntpSnow, body.style-firefox #nytree, body.style-firefox .fw-off { display: none !important; }
+  /* Снег и частицы — пользовательская настройка, а не часть стиля пресета:
+     пресет Firefox прячет только свои декоративные слои (мороз, ёлку, фейерверк),
+     а включённые частицы/снег остаются видимыми, как в остальных пресетах. */
+  body.style-firefox #frost, body.style-firefox #fw,
+  body.style-firefox #nytree, body.style-firefox .fw-off { display: none !important; }
 
   body.style-firefox { color: #fbfbfe; background: #2b2a33; }
   body.style-firefox.light { color: #15141a; background: #f9f9fb; }
@@ -1116,6 +1119,28 @@
   body.style-apple .cust svg { stroke: currentColor; }
   body.style-apple .editlink { color: #6e6e73; }
   body.style-apple.dark .editlink, body.style-apple.amoled .editlink { color: #a1a1a6; }
+
+  /* Широкие окна 1920×1080, включая F11: стартовая страница не должна
+     выглядеть мелкой в центре. Пресеты сохраняют характер, но ярлыки, подписи
+     и строка поиска получают запас по размеру. Малые окна не затрагиваются. */
+  @media (min-width: 1600px) {
+    body.style-chrome .search { width: min(700px, calc(100vw - 48px)); }
+    body.style-chrome .tiles { max-width: 700px; }
+    body.style-chrome .tile { width: 124px; height: 124px; }
+    body.style-chrome .tile .logo { width: 52px; height: 52px; flex-basis: 52px; }
+    body.style-chrome .tile .logo .fav { width: 28px; height: 28px; }
+    body.style-chrome .tile .logo .ltr { font-size: 20px; }
+    body.style-chrome .tile .ttl { width: 124px; max-width: 124px; font-size: 14px; }
+    body.style-chrome .orb { width: 84px; height: 84px; }
+    body.style-chrome .wordmark { font-size: 11px; }
+
+    body.style-firefox .tiles { max-width: 1000px; gap: 14px 16px; }
+    body.style-firefox .tile { width: 96px; height: 108px; }
+    body.style-firefox .tile .logo { width: 72px; height: 72px; }
+    body.style-firefox .tile .logo .fav { width: 38px; height: 38px; }
+    body.style-firefox .tile .logo .ltr { font-size: 28px; }
+    body.style-firefox .tile .ttl { max-width: 96px; font-size: 13px; }
+  }
 </style>
 </head>
 <body class="{{THEME}} {{WALL}} {{STYLE}} {{SEARCH_STYLE}}" data-search-engine="{{SEARCH_ENGINE}}">

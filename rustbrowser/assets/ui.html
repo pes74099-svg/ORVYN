@@ -462,6 +462,39 @@
   body.maximized #winmax .rest { display: block; }
   body.fullscreen #winctl { display: none; }
 
+  /* ---------- F11: выезжающая верхняя строка ---------- */
+  /* Невидимая полоса у верхнего края: chrome-слой в fullscreen обрезан до
+     неё, поэтому она первой получает мышь и просит Rust показать строку. */
+  #fsreveal { display: none; position: fixed; top: 0; left: 0; right: 0; height: 5px;
+              z-index: 90; }
+  body.fullscreen #fsreveal { display: block; }
+  /* Строка не появляется рывком: три ряда сдвинуты вверх, пока она спрятана.
+     Регион chrome-слоя расширяет Rust, а transform двигает только содержимое,
+     поэтому страница под строкой не меняет размер и не прыгает. */
+  body.fullscreen #tabbar, body.fullscreen #toolbar, body.fullscreen #bookmarksbar {
+    transition: transform .16s cubic-bezier(.2, .8, .2, 1);
+    will-change: transform;
+  }
+  body.fullscreen:not(.fs-open) #tabbar,
+  body.fullscreen:not(.fs-open) #toolbar,
+  body.fullscreen:not(.fs-open) #bookmarksbar {
+    transform: translateY(calc(-1 * var(--fs-h, 120px) - 8px));
+  }
+  #fshint {
+    display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 91; padding: 8px 14px; border-radius: 9px; pointer-events: none;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    color: var(--text); border: 1px solid var(--surface3);
+    box-shadow: 0 10px 28px color-mix(in srgb, #000 38%, transparent);
+    font-size: 12.5px; line-height: 16px; white-space: nowrap;
+    opacity: 0; transition: opacity .2s linear;
+  }
+  body.fullscreen #fshint { display: block; }
+  #fshint.on { opacity: 1; }
+  #fshint b { display: inline-block; padding: 1px 6px; margin: 0 1px; border-radius: 5px;
+              background: var(--surface2); border: 1px solid var(--surface3);
+              font-weight: 600; }
+
   /* ---------- панель инструментов ---------- */
   #toolbar { position: relative; z-index: 2;
              height: 54px; display: flex; align-items: center; gap: 4px; padding: 0 10px;
@@ -2160,6 +2193,8 @@
        у панели contain: paint, иначе диалог обрезается её границами. -->
   <div id="usdlg" class="usprompt hidden"></div>
   <div id="tabcard" aria-hidden="true"></div>
+  <div id="fsreveal" aria-hidden="true"></div>
+  <div id="fshint" aria-hidden="true">Нажмите <b>F11</b> для выхода</div>
   <div id="tabmenu" class="hidden"></div>
   <div id="bmmenu" class="hidden"></div>
   <div id="ctxmenu" class="hidden" role="menu" aria-label="Контекстное меню"></div>
@@ -7826,6 +7861,7 @@
       document.body.classList.toggle("style-apple", preset === "apple");
       document.body.classList.toggle("maximized", !!s.maximized);
       document.body.classList.toggle("fullscreen", !!s.fullscreen);
+      syncFullscreen(s.fullscreen);
       const b = document.body;
       // Apple по умолчанию использует свой синий, но не перетирает акцент,
       // который пользователь выбрал вручную.
@@ -8349,6 +8385,12 @@
     else if (e.altKey && k === "arrowright") { e.preventDefault(); ipc({ cmd: "forward" }); }
     else if (e.altKey && k === "home") { e.preventDefault(); ipc({ cmd: "home" }); }
     else if (k === "escape") {
+      // В F11 Esc выходит из полноэкранного режима, а не просто закрывает панель.
+      if (document.body.classList.contains("fullscreen")) {
+        e.preventDefault();
+        ipc({ cmd: "windowFull" });
+        return;
+      }
       const m = $("ctxToolbar"); if (m) m.classList.add("hidden");
       hideSug();
       typing = false;
@@ -8387,6 +8429,133 @@
     });
     p.addEventListener("click", (e) => e.stopPropagation());
   })();
+
+  // ---- F11: выезжающая верхняя строка -----------------------------------
+  let lastFullscreen = null;
+  let fsOpen = false;
+  let fsHover = false;
+  let fsHideTimer = 0;
+  let fsHintTimer = 0;
+  let fsCloseTimer = 0;
+  // Высота трёх рядов — на неё сдвигаем строку, пока она спрятана.
+  function fsHeight() {
+    let h = 0;
+    ["tabbar", "toolbar", "bookmarksbar"].forEach((id) => {
+      const el = $(id);
+      if (el && el.offsetParent !== null) h += el.getBoundingClientRect().height;
+    });
+    document.documentElement.style.setProperty("--fs-h", Math.max(1, Math.round(h)) + "px");
+  }
+  function fsVisual(open) {
+    if (open) fsHeight();
+    document.body.classList.toggle("fs-open", !!open);
+  }
+  // Регион chrome-слоя расширяется через Rust; класс fs-open добавляем
+  // следующим кадром, чтобы строка именно выехала, а не появилась рывком.
+  function fsOpenVisual() {
+    if (document.body.classList.contains("fs-open")) return;
+    fsHeight();
+    requestAnimationFrame(() => {
+      if (document.body.classList.contains("fullscreen")) fsVisual(true);
+    });
+  }
+  function fsSend(open) {
+    open = !!open;
+    if (open === fsOpen) return;
+    fsOpen = open;
+    ipc({ cmd: "fullbar", open });
+  }
+  function fsHint(show) {
+    const h = $("fshint");
+    if (h) h.classList.toggle("on", !!show);
+  }
+  function fsHideLater(ms) {
+    clearTimeout(fsHideTimer);
+    fsHideTimer = setTimeout(() => {
+      fsHideTimer = 0;
+      if (!document.body.classList.contains("fullscreen")) return;
+      // Пока пользователь печатает в адресной строке или панели, строку
+      // не прячем: иначе layout() вернёт фокус странице посреди ввода.
+      const a = document.activeElement;
+      if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) {
+        fsHideLater(1500);
+        return;
+      }
+      fsHint(false);
+      fsCloseNow();
+    }, ms || 1500);
+  }
+  function fsCloseNow() {
+    fsHeight();
+    fsVisual(false);
+    clearTimeout(fsCloseTimer);
+    fsCloseTimer = setTimeout(() => {
+      fsCloseTimer = 0;
+      // За время анимации могли снова навести — тогда не закрываем.
+      if (document.body.classList.contains("fs-open")) return;
+      fsSend(false);
+    }, 170);
+  }
+  function fsShow() {
+    if (!document.body.classList.contains("fullscreen")) return;
+    fsHover = true;
+    clearTimeout(fsCloseTimer);
+    fsSend(true);
+    fsOpenVisual();
+    clearTimeout(fsHideTimer);
+  }
+  function fsEnter() {
+    clearTimeout(fsHideTimer);
+    clearTimeout(fsCloseTimer);
+    fsHover = false;
+    fsSend(true);
+    fsOpenVisual();
+    fsHint(true);
+    clearTimeout(fsHintTimer);
+    fsHintTimer = setTimeout(() => {
+      fsHint(false);
+      // Пока мышь на строке, не прячем её: иначе она уедет из-под курсора.
+      if (!fsHover) fsHideLater(300);
+    }, 2300);
+  }
+  function fsLeave() {
+    clearTimeout(fsHideTimer);
+    clearTimeout(fsHintTimer);
+    clearTimeout(fsCloseTimer);
+    fsHover = false;
+    fsHint(false);
+    fsVisual(false);
+    fsSend(false);
+  }
+  function syncFullscreen(on) {
+    on = !!on;
+    if (on === lastFullscreen) return;
+    lastFullscreen = on;
+    if (on) fsEnter(); else fsLeave();
+  }
+  const fsReveal = $("fsreveal");
+  if (fsReveal) {
+    fsReveal.addEventListener("mouseenter", fsShow);
+    fsReveal.addEventListener("mouseleave", () => { fsHover = false; fsHideLater(1200); });
+  }
+  ["tabbar", "toolbar", "bookmarksbar"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("mouseenter", fsShow);
+    el.addEventListener("mousemove", fsShow);
+    el.addEventListener("mouseleave", () => { fsHover = false; fsHideLater(1500); });
+  });
+  window.addEventListener("blur", () => {
+    // Rust уже снимает fullbar по Focused(false); синхронизируем JS,
+    // чтобы следующее наведение снова отправило open:true.
+    fsOpen = false;
+    fsHover = false;
+    fsHint(false);
+    fsVisual(false);
+    clearTimeout(fsHideTimer);
+    clearTimeout(fsHintTimer);
+    clearTimeout(fsCloseTimer);
+  });
 
   let dragFrom = null;
   const tabbar = $("tabbar");

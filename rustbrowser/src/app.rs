@@ -796,6 +796,9 @@ struct App {
     minimize_probed: bool,
     /// Окно развёрнуто на весь экран (F11).
     fullscreen: bool,
+    /// F11: верхняя строка временно выехала поверх страницы (наведение на
+    /// верхний край или подсказка при входе). Контент при этом не двигается.
+    fullbar: bool,
     /// Обычное окно было развёрнуто до входа в fullscreen (для корректного выхода F11).
     maximized_before_fullscreen: bool,
     /// ID вкладки, чьё видео сейчас в полноэкранном режиме элемента (YouTube F и т.п.).
@@ -1530,6 +1533,7 @@ impl App {
             minimize_handled: false,
             minimize_probed: false,
             fullscreen: false,
+            fullbar: false,
             maximized_before_fullscreen: false,
             video_fullscreen_tab: None,
             video_window_fullscreen: false,
@@ -1906,7 +1910,22 @@ impl App {
     /// видимым и принимает клики вокруг оверлея, а не под пустым chrome-слоем.
     fn apply_overlay_region(&mut self, overlay: u8, vf: bool) {
         let (w, h) = self.logical_size();
-        let top = self.chrome_bar_height();
+        // F11: страница занимает всё окно, а верхняя строка выезжает поверх
+        // неё по наведению. Клип-регион в этот момент равен полной высоте
+        // строки, но content_rect() не меняется — страница не прыгает.
+        // Когда строка спрятана, chrome всё равно остаётся сверху узкой
+        // полосой 5 px: иначе контент перекрыл бы её и наведение на верхний
+        // край никогда бы не сработало.
+        let hot = self.fullscreen && !vf;
+        let fullbar = hot && self.fullbar;
+        let top = if fullbar {
+            let (a, b, c) = self.chrome_rows();
+            a + b + c
+        } else if hot {
+            5.0
+        } else {
+            self.chrome_bar_height()
+        };
         let sf = self.window.scale_factor();
         let hwnd = self.chrome.hwnd();
         // Меню вкладки (3) — нативное окно поверх всего: регион не нужен.
@@ -1979,7 +1998,7 @@ impl App {
         let pop_px = pop.map(to_px).unwrap_or((-1, -1, -1, -1));
         let card_px = card.map(to_px).unwrap_or((-1, -1, -1, -1));
         let handle_px = handle.map(to_px).unwrap_or((-1, -1, -1, -1));
-        if pop_px.0 == -1 && card_px.0 == -1 && handle_px.0 == -1 {
+        if !hot && pop_px.0 == -1 && card_px.0 == -1 && handle_px.0 == -1 {
             if self.chrome_clipped {
                 self.chrome_clipped = false;
                 self.chrome_region = None;
@@ -2234,31 +2253,38 @@ impl App {
         // Панель/подсказки: chrome обрезается до строки + прямоугольника оверлея
         // и остаётся сверху. Контент не меняет размер и виден вокруг.
         self.apply_overlay_region(overlay, vf);
+        // 6 — F11-строка выехала поверх страницы. Для z-order это тот же
+        // «chrome сверху», но без модального флага и без перехвата фокуса.
+        let mode = if overlay == 0 && self.fullscreen && !vf {
+            6
+        } else {
+            overlay
+        };
         // Если открыт оверлей, chrome обязан быть выше контента: layout мог поднять
         // только что показанную вкладку наверх (без этого панель уходит под страницу).
-        if overlay != 0 && !vf {
+        if mode != 0 && !vf {
             let _ = unsafe {
                 SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
             };
         }
-        if overlay != self.last_overlay {
-            self.last_overlay = overlay;
+        if mode != self.last_overlay {
+            self.last_overlay = mode;
             // Флаг для страницы: клик/Escape по контенту закрывает оверлей.
-            // Карточка вкладки — только hover: фокус у страницы не забираем.
-            let overlay_open = overlay != 0 && overlay != 5;
+            // Карточка вкладки и F11-строка — не модальные: флаг не ставим.
+            let overlay_open = mode != 0 && mode != 5 && mode != 6;
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
                 let flag = if overlay_open { "true" } else { "false" };
                 let _ = wv.evaluate_script(&format!("window.__orvynOverlay = {};", flag));
             }
-            if overlay != 0 {
-                // Панель, подсказки и карточка вкладки рисуются в chrome-слое
-                // поверх страницы.
+            if mode != 0 {
+                // Панель, подсказки, карточка вкладки и F11-строка рисуются
+                // в chrome-слое поверх страницы.
                 let _ = unsafe {
                     SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
                 // Фокус chrome нужен панели и подсказкам для Escape/кликов;
-                // ховер-карточке он не нужен и не должен прерывать ввод.
-                if overlay != 5 {
+                // ховер-карточке и F11-строке он не нужен.
+                if mode != 5 && mode != 6 {
                     let _ = self.chrome.focus();
                 }
             } else if let Some(wv) = self
@@ -2296,7 +2322,7 @@ impl App {
                     if !first_load && !vf {
                         let _ = wv.set_visible(true);
                         let _ = wv.set_memory_usage_level(MemoryUsageLevel::Normal);
-                        if overlay != 0 {
+                        if overlay != 0 || self.fullscreen {
                             let _ = unsafe {
                                 SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                             };
@@ -2318,7 +2344,9 @@ impl App {
         // Полоса ручки split view — это зазор между панелями, поэтому она
         // никогда не перекрыта WebView2. Без оверлея поднимаем контент:
         // chrome-слой остаётся снизу и не перехватывает клики по странице.
-        if !vf && overlay == 0 {
+        // В F11 chrome, наоборот, всегда сверху: он обрезан до полосы 5 px
+        // (или до выехавшей строки), и именно она ловит наведение у края.
+        if !vf && overlay == 0 && !self.fullscreen {
             if let Some(wv) = self
                 .tabs
                 .get(self.active)
@@ -2329,6 +2357,11 @@ impl App {
                     SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
             }
+        }
+        if !vf && self.fullscreen {
+            let _ = unsafe {
+                SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            };
         }
     }
 
@@ -3361,6 +3394,7 @@ impl App {
             self.exit_video_window_fullscreen();
             if self.fullscreen {
                 self.fullscreen = false;
+                self.fullbar = false;
                 self.window.set_fullscreen(None);
                 if self.maximized_before_fullscreen {
                     self.window.set_maximized(true);
@@ -3375,6 +3409,9 @@ impl App {
             self.maximized_before_fullscreen = self.window.is_maximized();
         }
         self.fullscreen = !self.fullscreen;
+        // На входе показываем строку с подсказкой «F11 — выйти»; ui.html
+        // уберёт её через несколько секунд, если мышь не у верхнего края.
+        self.fullbar = self.fullscreen;
         let mode = if self.fullscreen {
             Some(Fullscreen::Borderless(self.window.current_monitor()))
         } else {
@@ -8068,6 +8105,13 @@ pub fn run(profile_id: &str) {
                         app.panel = None;
                         app.layout();
                         app.refresh();
+                    }
+                    // F11-строка не должна залипать поверх страницы, если окно
+                    // потеряло фокус (пользователь ушёл в другое приложение).
+                    if app.fullbar {
+                        app.fullbar = false;
+                        app.last_overlay = u8::MAX;
+                        app.layout();
                     }
                 }
                 Event::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app.layout(),

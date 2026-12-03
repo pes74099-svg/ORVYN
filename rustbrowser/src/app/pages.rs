@@ -112,7 +112,14 @@ impl App {
             }
             "escape" => {
                 // Escape из контентного WebView (фокус не в chrome).
-                self.close_overlays();
+                // В F11 Escape выходит из полноэкранного режима, как в Chrome,
+                // но полноэкранное видео страницы закрываем отдельно — его
+                // обрабатывает сама страница, F11 при этом остаётся.
+                if self.fullscreen && !self.in_video_fullscreen() {
+                    self.toggle_fullscreen();
+                } else {
+                    self.close_overlays();
+                }
             }
             "fullscreen" => {
                 // Полноэкранное видео в правой панели пока не поддерживаем:

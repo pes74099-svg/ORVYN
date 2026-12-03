@@ -1430,7 +1430,8 @@ fn inject_script_ex(
     // Синтетический keydown из кода страницы не должен управлять браузером.
     if (!e.isTrusted) return;
     var k = e.key ? e.key.toLowerCase() : "";
-    // Escape закрывает панель/подсказки ORVYN, но не отбирает клавишу у страницы.
+    // Escape сообщает Rust: в F11 он выходит из полноэкранного режима,
+    // иначе закрывает панель/подсказки. Клавишу у страницы не отбираем.
     if (k === "escape") {{
       if (e.shiftKey) {{
         e.preventDefault();
@@ -1438,9 +1439,7 @@ fn inject_script_ex(
         orvynPost({{ rb: "key", combo: "shift+escape", secret: PW_SECRET }});
         return;
       }}
-      if (window.__orvynOverlay) {{
-        orvynPost({{ rb: "escape", secret: PW_SECRET }});
-      }}
+      orvynPost({{ rb: "escape", secret: PW_SECRET }});
       return;
     }}
     // Меню клавиатурой: Shift+F10 и клавиша Menu (Firefox открывает его
