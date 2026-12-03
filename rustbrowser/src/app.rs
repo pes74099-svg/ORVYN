@@ -672,6 +672,7 @@ struct ChromeRegion {
     width: i32,
     bar_h: i32,
     pop: (i32, i32, i32, i32),
+    card: (i32, i32, i32, i32),
     handle: (i32, i32, i32, i32),
 }
 
@@ -954,6 +955,10 @@ struct App {
     /// в логических пикселях нужен, чтобы chrome-слой был выше страницы и не
     /// обрезался регионом: иначе виден только верхний край меню над строкой.
     dom_overlay: Option<(f64, f64, f64, f64)>,
+    /// Карточка вкладки при наведении (#tabcard). Она рисуется в chrome-слое
+    /// и может выходить ниже верхней строки, поэтому её прямоугольник входит
+    /// в клип-регион вместе с панелью.
+    tab_card_rect: Option<(f64, f64, f64, f64)>,
     /// Вкладка, для которой сейчас открыто наше контекстное меню (пресет Firefox).
     ctx_menu_tab: Option<usize>,
     /// Пресет Firefox активен — обработчик ContextMenuRequested заменяет меню Chromium.
@@ -1621,6 +1626,7 @@ impl App {
             ms_auto_level: 0,
             tab_menu: None,
             dom_overlay: None,
+            tab_card_rect: None,
             ctx_menu_tab: None,
             ff_ctx: Arc::new(AtomicBool::new(false)),
             gesture_at: Arc::new(AtomicU64::new(0)),
@@ -1673,6 +1679,18 @@ impl App {
     }
 
     fn logical_size(&self) -> (f64, f64) {
+        // F11: tao может отдать промежуточный inner_size (наблюдали 28 px)
+        // сразу после set_fullscreen, и chrome-слой остаётся сжатым, пока
+        // не придёт следующий resize. Borderless-fullscreen всегда занимает
+        // весь текущий монитор, поэтому берём его размер — раскладка
+        // получается корректной с первого кадра.
+        if self.fullscreen {
+            if let Some(m) = self.window.current_monitor() {
+                let s = m.size();
+                let sf = m.scale_factor();
+                return (s.width as f64 / sf, s.height as f64 / sf);
+            }
+        }
         let sf = self.window.scale_factor();
         let s = self.window.inner_size();
         (s.width as f64 / sf, s.height as f64 / sf)
@@ -1925,6 +1943,9 @@ impl App {
         } else if overlay == 4 {
             // Меню закладки: клипим строку + его реальный прямоугольник.
             self.dom_overlay.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
+        } else if overlay == 5 {
+            // Карточка вкладки: её прямоугольник добавляется ниже отдельно.
+            None
         } else {
             // Подсказки: верхняя строка + список. 24 px запаса — тень списка.
             self.suggest_rect.map(|(x, y, rw, rh)| {
@@ -1936,6 +1957,12 @@ impl App {
                 (x0, y0, x1, y1)
             })
         };
+        // Карточка вкладки может висеть ниже верхней строки. Она живёт в
+        // chrome-слое и должна быть видна поверх контента, поэтому входит в
+        // регион независимо от того, открыта ли ещё и панель.
+        let card = self
+            .tab_card_rect
+            .map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph));
         // Ручка-разделитель живёт в chrome-слое и должна получать мышь,
         // поэтому её полоса входит в регион даже без открытой панели.
         let handle = self
@@ -1950,8 +1977,9 @@ impl App {
             )
         };
         let pop_px = pop.map(to_px).unwrap_or((-1, -1, -1, -1));
+        let card_px = card.map(to_px).unwrap_or((-1, -1, -1, -1));
         let handle_px = handle.map(to_px).unwrap_or((-1, -1, -1, -1));
-        if pop_px.0 == -1 && handle_px.0 == -1 {
+        if pop_px.0 == -1 && card_px.0 == -1 && handle_px.0 == -1 {
             if self.chrome_clipped {
                 self.chrome_clipped = false;
                 self.chrome_region = None;
@@ -1959,11 +1987,12 @@ impl App {
             }
             return;
         }
-        // Ключ дедупликации: верхняя строка + оба прямоугольника.
+        // Ключ дедупликации: верхняя строка + все прямоугольники.
         let key = ChromeRegion {
             width: (w * sf).round() as i32,
             bar_h: (top * sf).round() as i32,
             pop: pop_px,
+            card: card_px,
             handle: handle_px,
         };
         if self.chrome_clipped && self.chrome_region == Some(key) {
@@ -1973,7 +2002,7 @@ impl App {
         self.chrome_region = Some(key);
         unsafe {
             let bar = CreateRectRgn(0, 0, key.width, key.bar_h);
-            for (x0, y0, x1, y1) in [pop_px, handle_px] {
+            for (x0, y0, x1, y1) in [pop_px, card_px, handle_px] {
                 if x0 != -1 {
                     let r = CreateRectRgn(x0, y0, x1, y1);
                     CombineRgn(bar, bar, r, RGN_OR);
@@ -2197,6 +2226,8 @@ impl App {
             1
         } else if self.dom_overlay.is_some() {
             4
+        } else if self.tab_card_rect.is_some() {
+            5
         } else {
             0
         };
@@ -2213,18 +2244,23 @@ impl App {
         if overlay != self.last_overlay {
             self.last_overlay = overlay;
             // Флаг для страницы: клик/Escape по контенту закрывает оверлей.
-            let overlay_open = overlay != 0;
+            // Карточка вкладки — только hover: фокус у страницы не забираем.
+            let overlay_open = overlay != 0 && overlay != 5;
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
                 let flag = if overlay_open { "true" } else { "false" };
                 let _ = wv.evaluate_script(&format!("window.__orvynOverlay = {};", flag));
             }
             if overlay != 0 {
-                // Панель и подсказки рисуются в chrome-слое поверх страницы.
+                // Панель, подсказки и карточка вкладки рисуются в chrome-слое
+                // поверх страницы.
                 let _ = unsafe {
                     SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
-                // Фокус chrome нужен, чтобы Escape и клики вне панели её закрывали.
-                let _ = self.chrome.focus();
+                // Фокус chrome нужен панели и подсказкам для Escape/кликов;
+                // ховер-карточке он не нужен и не должен прерывать ввод.
+                if overlay != 5 {
+                    let _ = self.chrome.focus();
+                }
             } else if let Some(wv) = self
                 .tabs
                 .get(self.active)

@@ -462,6 +462,26 @@ impl App {
                     self.refresh();
                 }
             }
+            "tabCard" => {
+                let open = v["open"].as_bool().unwrap_or(false);
+                self.tab_card_rect = if open {
+                    match (
+                        v["x"].as_f64(),
+                        v["y"].as_f64(),
+                        v["w"].as_f64(),
+                        v["h"].as_f64(),
+                    ) {
+                        (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
+                            Some((x, y, w, h))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                self.layout();
+                self.refresh();
+            }
             "panelRect" => {
                 let open = v["open"].as_bool().unwrap_or(false);
                 self.panel_rect = if open {

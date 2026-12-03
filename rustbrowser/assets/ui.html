@@ -1213,8 +1213,11 @@
   .dlsearch .dlclear svg { width: 12px; height: 12px; }
   .dlsearch .dlclear:hover { background: var(--surface3); color: var(--text); }
   .dlrow { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px;
-           cursor: pointer; transition: background var(--motion-fast) var(--ease-out);
-           content-visibility: auto; contain-intrinsic-size: auto 36px; }
+           cursor: pointer; transition: background var(--motion-fast) var(--ease-out); }
+  /* У загрузок не используем content-visibility: он меняет scrollHeight уже
+     после reportPanelRect(), из-за чего клип-регион chrome-слоя остаётся
+     короче панели, а первый scroll до низа не доходит. Для закладок ниже
+     оптимизация сохранена — там нет подвала и региона панели. */
   .dlrow:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .dlrow.dlhide { display: none; }
   .dlmain { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; padding: 2px 0; }
@@ -1257,7 +1260,14 @@
   .dlact:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
   .dlact:active { background: color-mix(in srgb, var(--text) 16%, transparent); }
   .dlfoot { display: flex; align-items: center; gap: 6px; padding: 6px 4px 2px; margin-top: 4px;
-            border-top: 1px solid var(--surface3); }
+            border-top: 1px solid var(--surface3);
+            /* В коротком окне панель упирается в max-height и низ подвала
+               обрезался. Держим подвал у нижнего края при прокрутке списка;
+               фон и прозрачность — как у самой панели. */
+            position: sticky; bottom: 0; z-index: 2;
+            background: color-mix(in srgb, var(--surface) calc(var(--ui-opacity) * 100%), transparent);
+            -webkit-backdrop-filter: var(--ui-backdrop, none);
+            backdrop-filter: var(--ui-backdrop, none); }
   .dlfoot .sp { flex: 1 1 auto; }
   .dlfootbtn { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px;
                border: 0; border-radius: 7px; background: transparent; color: var(--accent);
@@ -2827,11 +2837,26 @@
   let cardTab = null;
   let cardAt = 0;
   let cardRaf = 0;
+  let lastTabCardRect = null;
+  function reportTabCardRect() {
+    const c = $("tabcard");
+    let sig;
+    let r = null;
+    if (!c || !c.classList.contains("on")) sig = "closed";
+    else {
+      r = c.getBoundingClientRect();
+      sig = Math.round(r.x) + "," + Math.round(r.y) + "," + Math.round(r.width) + "," + Math.round(r.height);
+    }
+    if (sig === lastTabCardRect) return;
+    lastTabCardRect = sig;
+    ipc({ cmd: "tabCard", open: sig !== "closed", x: r ? r.x : 0, y: r ? r.y : 0, w: r ? r.width : 0, h: r ? r.height : 0 });
+  }
   function hideTabCard() {
     cardTab = null;
     if (cardRaf) { cancelAnimationFrame(cardRaf); cardRaf = 0; }
     const c = $("tabcard");
     if (c) c.classList.remove("on");
+    reportTabCardRect();
   }
   function placeTabCard(el) {
     const c = $("tabcard");
@@ -2860,6 +2885,7 @@
       '<div class="tcs' + (warn ? " warn" : "") + '">' + esc(status) + '</div>';
     c.classList.add("on");
     placeTabCard(el);
+    reportTabCardRect();
   }
   function scheduleTabCard(t, el) {
     hideTabCard();
@@ -3705,6 +3731,13 @@
     if (sig === lastPanelRect) return;
     lastPanelRect = sig;
     ipc({ cmd: "panelRect", open: sig !== "closed", x: r ? r.x : 0, y: r ? r.y : 0, w: r ? r.width : 0, h: r ? r.height : 0 });
+  }
+  // Панель может изменить высоту после первого рендера (шрифты, перенос
+  // строк, разрешение загрузок). ResizeObserver сообщает Rust уже итоговый
+  // прямоугольник, поэтому клип-регион не отстаёт от реальной панели.
+  if (typeof ResizeObserver !== "undefined") {
+    const panelEl = $("panel");
+    if (panelEl) new ResizeObserver(() => reportPanelRect()).observe(panelEl);
   }
 
   // --- Новогодний снег в интерфейсе: мягкие снежинки, сугроб на нижней
@@ -8222,6 +8255,7 @@
   window.addEventListener("resize", () => {
     if (sugLayer) setSugLayer(true);
     if (st.panel) reportPanelRect();
+    if ($("tabcard") && $("tabcard").classList.contains("on")) reportTabCardRect();
   });
 
   // Shift+Esc — диспетчер задач ORVYN (как в Chrome).
