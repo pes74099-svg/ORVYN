@@ -1144,6 +1144,7 @@
   .sadv { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); }
   body.light .sadv { color: var(--muted); }
   .setsec { display: block; }
+  mark.set-hl { background: #ffd54a; color: #202124; border-radius: 2px; padding: 0 1px; }
 
   /* ---------- настройки ---------- */
   .sform { display: flex; flex-direction: column; gap: 6px; padding: 2px 9px 8px; }
@@ -3441,11 +3442,50 @@
     }
   }
 
+  // Подсветка найденного в настройках как в Firefox: снимаем старые mark,
+  // затем оборачиваем совпадения в текстовых узлах .l1/.l2. innerHTML не
+  // используется, чтобы не ломать разметку строк и обработчики.
+  function clearSettingsHighlight(root) {
+    root.querySelectorAll("mark.set-hl").forEach((m) => {
+      const t = document.createTextNode(m.textContent || "");
+      if (m.parentNode) m.parentNode.replaceChild(t, m);
+    });
+    root.querySelectorAll(".l1, .l2, .note").forEach((el) => {
+      try { el.normalize(); } catch (e) {}
+    });
+  }
+
+  function markSettingsText(el, term) {
+    if (!term) return;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const text = node.nodeValue || "";
+      const lower = text.toLowerCase();
+      let pos = lower.indexOf(term), last = 0;
+      if (pos < 0) continue;
+      const frag = document.createDocumentFragment();
+      while (pos >= 0) {
+        frag.appendChild(document.createTextNode(text.slice(last, pos)));
+        const m = document.createElement("mark");
+        m.className = "set-hl";
+        m.textContent = text.slice(pos, pos + term.length);
+        frag.appendChild(m);
+        last = pos + term.length;
+        pos = lower.indexOf(term, last);
+      }
+      frag.appendChild(document.createTextNode(text.slice(last)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    }
+  }
+
   // Показывает только выбранный раздел настроек и прячет расширенное, если режим выключен.
   function applySettingsView() {
     const p = $("panel");
     if (!p) return;
     const term = (($("setsearch") || {}).value || "").trim().toLowerCase();
+    clearSettingsHighlight(p);
     p.querySelectorAll(".setsec").forEach((sec) => {
       const id = sec.getAttribute("data-sec");
       let visible = 0;
@@ -3455,6 +3495,7 @@
         if (show && term && !el.textContent.toLowerCase().includes(term)) show = false;
         el.style.display = show ? "" : "none";
         if (show) visible++;
+        if (show && term) el.querySelectorAll(".l1, .l2, .note").forEach((x) => markSettingsText(x, term));
       });
       sec.querySelectorAll(".wcard").forEach((card) => {
         // Карточка видна, только если внутри остался хотя бы один
