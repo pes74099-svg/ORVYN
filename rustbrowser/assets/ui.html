@@ -2306,7 +2306,7 @@
     memFreePct: 0, batteryPct: null, batteryCharging: true, recMode: "balanced", recWhy: "",
     tabMenu: null, tasks: [], processes: [],
     permNotifications: false, permGeolocation: false, permCamera: false, permMicrophone: false,
-    protectionOn: true, redirectGuard: true, downloadGuard: true, mouseGestures: true, tabMetrics: true, lazyTabs: true,
+    protectionOn: true, redirectGuard: true, downloadGuard: true, allowMultiDownloads: false, mouseGestures: true, tabMetrics: true, lazyTabs: true,
     youtubeBlockAds: true, ytBlocked: 0, adblockBusy: false, adblockReport: "",
     adblockRules: { version: "", updated: 0, auto: true, url: "", lastCheck: 0, lastError: "", path: "", hash: "" },
     siteBlocked: 0, topBlocked: [],
@@ -3537,6 +3537,7 @@
     if (name === "closeWarn") return !!st.closeWarn;
     if (name === "mouseGestures") return !!st.mouseGestures;
     if (name === "dlGuard") return !!st.downloadGuard;
+    if (name === "allowMultiDl") return !!st.allowMultiDownloads;
     if (name === "redirectGuard") return !!st.redirectGuard;
     if (name === "tabMetrics") return !!st.tabMetrics;
     if (name === "lazyTabs") return !!st.lazyTabs;
@@ -6147,6 +6148,8 @@
            '<option value="bubble"' + (st.downloadStyle === "bubble" ? " selected" : "") + '>Chrome — панель внизу окна</option>' +
            '</select></div>' +
            '<div class="note">Chrome показывает узкую немодальную панель у нижнего края и не прерывает работу со страницей. Firefox открывает боковую панель с библиотекой и поиском. Выбор сохраняется в профиле и резервной копии настроек.</div></div>';
+      h += '<div class="item" data-t="allowMultiDl"><span class="ic">' + I.down + '</span><div class="body"><div class="l1">Несколько скачиваний с сайта</div><div class="l2">Разрешать сайту запускать несколько файлов подряд</div></div>' + switchRow(st.allowMultiDownloads) + '</div>';
+      h += '<div class="sform" style="padding-top:0;padding-bottom:2px"><div class="note">По умолчанию ORVYN, как Chrome без разрешения, скачивает с сайта только один файл за раз. Включи, если сайт предлагает скачать несколько файлов подряд.</div></div>';
       h += '<div class="sform"><div class="fline" style="flex-wrap:wrap">' +
            '<button class="pbtn primary" data-a="downloads">Открыть загрузки</button>' +
            '<button class="pbtn" data-a="dlFolder">Папка загрузок</button></div>' +
@@ -8977,7 +8980,7 @@
     memFreePct: 0, batteryPct: null, batteryCharging: true, recMode: "balanced", recWhy: "",
     tabMenu: null, tasks: [], processes: [],
     permNotifications: false, permGeolocation: false, permCamera: false, permMicrophone: false,
-    protectionOn: true, redirectGuard: true, downloadGuard: true, mouseGestures: true, tabMetrics: true, lazyTabs: true,
+    protectionOn: true, redirectGuard: true, downloadGuard: true, allowMultiDownloads: false, mouseGestures: true, tabMetrics: true, lazyTabs: true,
     youtubeBlockAds: true, ytBlocked: 0, adblockBusy: false, adblockReport: "",
     adblockRules: { version: "", updated: 0, auto: true, url: "", lastCheck: 0, lastError: "", path: "", hash: "" },
     siteBlocked: 0, topBlocked: [],

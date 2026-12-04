@@ -396,6 +396,7 @@ impl App {
             "redirectGuard": self.store.settings.redirect_guard,
             "downloadGuard": self.store.settings.download_guard,
             "downloadStyle": self.store.settings.download_style,
+            "allowMultiDownloads": self.store.settings.allow_multi_downloads,
             "mouseGestures": self.store.settings.mouse_gestures,
             "tabMetrics": self.store.settings.tab_metrics,
             "lazyTabs": self.store.settings.lazy_tabs,

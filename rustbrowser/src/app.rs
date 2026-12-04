@@ -382,6 +382,9 @@ impl Perms {
         if s.perm_microphone {
             b |= 8;
         }
+        if s.allow_multi_downloads {
+            b |= 16;
+        }
         self.bits.store(b, Ordering::Relaxed);
     }
 
@@ -410,6 +413,11 @@ impl Perms {
             4
         } else if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE.0 as i32 {
             8
+        } else if kind == 7 {
+            // COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS.
+            // Chrome спрашивает разрешение; здесь оно выдаётся только явной
+            // настройкой «Несколько скачиваний с сайта».
+            16
         } else {
             0
         }
@@ -418,6 +426,11 @@ impl Perms {
     fn allows_bits(&self, host: &str, bit: u8) -> bool {
         if bit == 0 {
             return false;
+        }
+        // Несколько скачиваний — глобальная настройка, а не правило сайта:
+        // иначе сайт с любыми другими разрешениями игнорировал бы её.
+        if bit == 16 {
+            return self.mask() & 16 != 0;
         }
         if let Ok(m) = self.site.lock() {
             if let Some(b) = m.get(&host.to_ascii_lowercase()) {
@@ -445,6 +458,11 @@ fn attach_permissions(wv: &WebView, perms: Perms) {
         };
         let host = security::host_of(&url).unwrap_or_default();
         let allow = perms.allows_bits(&host, Perms::bit_com(kind.0));
+        if kind.0 == 7 {
+            crate::logging::info(&format!(
+                "permissions: multiple downloads host={host} allow={allow}"
+            ));
+        }
         let state = if allow {
             COREWEBVIEW2_PERMISSION_STATE_ALLOW
         } else {
@@ -6736,6 +6754,7 @@ impl App {
             "adblockRulesAuto" => s.adblock_rules_auto_update = v,
             "redirectGuard" => s.redirect_guard = v,
             "dlGuard" => s.download_guard = v,
+            "allowMultiDl" => s.allow_multi_downloads = v,
             "tabMetrics" => s.tab_metrics = v,
             "lazyTabs" => s.lazy_tabs = v,
             "autoClean" => s.auto_clean = v,

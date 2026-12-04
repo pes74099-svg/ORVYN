@@ -637,6 +637,7 @@ impl App {
                     "adblockRulesAuto" => self.store.settings.adblock_rules_auto_update,
                     "redirectGuard" => self.store.settings.redirect_guard,
                     "dlGuard" => self.store.settings.download_guard,
+                    "allowMultiDl" => self.store.settings.allow_multi_downloads,
                     "tabMetrics" => self.store.settings.tab_metrics,
                     "lazyTabs" => self.store.settings.lazy_tabs,
                     "autoClean" => self.store.settings.auto_clean,

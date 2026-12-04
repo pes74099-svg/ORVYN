@@ -291,8 +291,11 @@ pub struct Settings {
     /// Придерживать опасные загрузки до подтверждения.
     pub download_guard: bool,
     /// Стиль загрузок: "panel" — боковая панель Firefox (как раньше),
-    /// "bubble" — узкая всплывающая панель Chrome внизу окна.
+    /// "bubble" - узкая всплывающая панель Chrome внизу окна.
     pub download_style: String,
+    /// Разрешать сайту несколько скачиваний подряд. По умолчанию выключено:
+    /// Chromium иначе отклоняет второй page-initiated download без запроса.
+    pub allow_multi_downloads: bool,
     /// Показывать оценку JS-памяти по вкладкам в мониторе.
     pub tab_metrics: bool,
     /// Не создавать webview для фоновых вкладок, пока их не откроют.
@@ -519,6 +522,7 @@ impl Default for Settings {
             redirect_guard: true,
             download_guard: true,
             download_style: "panel".to_string(),
+            allow_multi_downloads: false,
             tab_metrics: true,
             lazy_tabs: true,
             clean_history: false,
@@ -1460,6 +1464,7 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
         }
         "downloads" => {
             s.download_style = d.download_style.clone();
+            s.allow_multi_downloads = false;
         }
         "extra" => {}
         _ => return false,
@@ -2759,6 +2764,7 @@ mod tests {
         assert!(s.redirect_guard);
         assert!(s.download_guard);
         assert_eq!(s.download_style, "panel");
+        assert!(!s.allow_multi_downloads);
     }
 
     #[test]
