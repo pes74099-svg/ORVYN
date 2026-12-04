@@ -773,8 +773,9 @@
   /* download bubble (Chrome-стиль: узкая панель внизу окна) */
   #downloadBubble {
     position: absolute; left: 0; right: 0; bottom: 0;
+    height: 44px; box-sizing: border-box;
     display: flex; align-items: center; gap: 8px; padding: 6px 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    background: color-mix(in srgb, var(--surface) 97%, transparent);
     border-top: 1px solid var(--surface3);
     box-shadow: 0 -4px 16px color-mix(in srgb, #000 20%, transparent);
     z-index: 60; pointer-events: auto; contain: paint layout;
@@ -3599,7 +3600,7 @@
       const k = el.getAttribute("data-set");
       if (el === active) return;
       const map = {
-        searchEngine: st.searchEngine || "google", newtabSearchStyle: st.newtabSearchStyle || "chrome", theme: st.theme || "dark", uiStyle: st.uiStyle || "chrome",
+        searchEngine: st.searchEngine || "google", newtabSearchStyle: st.newtabSearchStyle || "chrome", theme: st.theme || "dark", uiStyle: st.uiStyle || "chrome", downloadStyle: st.downloadStyle || "panel",
         uiOpacity: String(st.uiOpacity ?? 100), uiBlur: String(st.uiBlur ?? 0), wallpaper: st.wallpaper || "none",
         idle: String(st.idleMinutes ?? 5), ramLimit: String(st.ramLimit ?? 0),
         particlesCount: String(st.particlesCount ?? 60),
@@ -6139,6 +6140,20 @@
            '<div class="note">ORVYN кладёт в эту папку файл orvyn-sync.json: закладки и история объединяются без удаления. Настройки и пароли не синхронизируются. Подходит папка OneDrive, Яндекс.Диска или сетевой диск. Версия 1 — по кнопке.</div></div>';
       h += '</div>';
 
+      h += '<div class="setsec" data-sec="downloads">';
+      h += '<div class="sect">Загрузки</div>';
+      h += '<div class="sform"><div class="fline"><span class="note" style="flex:1 1 auto">Стиль загрузок</span><select data-set="downloadStyle" data-k="downloadStyle">' +
+           '<option value="panel"' + (st.downloadStyle !== "bubble" ? " selected" : "") + '>Firefox — боковая панель и библиотека</option>' +
+           '<option value="bubble"' + (st.downloadStyle === "bubble" ? " selected" : "") + '>Chrome — панель внизу окна</option>' +
+           '</select></div>' +
+           '<div class="note">Chrome показывает узкую немодальную панель у нижнего края и не прерывает работу со страницей. Firefox открывает боковую панель с библиотекой и поиском. Выбор сохраняется в профиле и резервной копии настроек.</div></div>';
+      h += '<div class="sform"><div class="fline" style="flex-wrap:wrap">' +
+           '<button class="pbtn primary" data-a="downloads">Открыть загрузки</button>' +
+           '<button class="pbtn" data-a="dlFolder">Папка загрузок</button></div>' +
+           '<div class="note">Кнопка загрузок на панели инструментов всегда показывает прогресс; стиль меняет только способ показа списка.</div></div>';
+      if (st.status) h += '<div class="pstat ok">' + esc(st.status) + '</div>';
+      h += '</div>';
+
       h += '<div class="setsec" data-sec="extra">';
       h += '<div class="sect">Разработчики</div>';
       h += '<div class="devcard">' +
@@ -8049,6 +8064,10 @@
     if (st.downloadBubble != null) ipc({ cmd: "downloadBubbleClose" });
     else ipc({ cmd: "panel", name: "downloads" });
   };
+  if ($("downloadBubble")) {
+    const bc = $("downloadBubble").querySelector(".bubble-close");
+    if (bc) bc.onclick = () => ipc({ cmd: "downloadBubbleClose" });
+  }
   $("musicbtn").onclick = () => ipc({ cmd: "panel", name: "music" });
   $("menu").onclick = () => ipc({ cmd: "panel", name: "menu" });
   $("aibtn").onclick = () => ipc({ cmd: "panel", name: "ai" });

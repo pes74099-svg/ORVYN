@@ -456,6 +456,7 @@ impl App {
         let had_menu = self.tab_menu.take().is_some();
         let had_dom = self.dom_overlay.take().is_some();
         let had_ctx = self.ctx_menu_tab.take().is_some();
+        let had_bubble = self.download_bubble.take().is_some();
         let had_sug = self.suggesting;
         if had_sug {
             self.suggesting = false;
@@ -478,7 +479,7 @@ impl App {
                 .chrome
                 .evaluate_script("window.__orvynHideCtxMenu && window.__orvynHideCtxMenu();");
         }
-        if had_panel || had_sug || had_menu || had_dom || had_ctx {
+        if had_panel || had_sug || had_menu || had_dom || had_ctx || had_bubble {
             self.layout();
             self.refresh();
         }

@@ -20,6 +20,14 @@ impl App {
             self.downloads.retain(|d| {
                 !matches!(d.state.as_str(), "completed" | "canceled" | "interrupted")
             });
+            if self
+                .download_bubble
+                .map(|bid| !self.downloads.iter().any(|d| d.id == bid))
+                .unwrap_or(false)
+            {
+                self.download_bubble = None;
+                self.layout();
+            }
             self.refresh();
             return;
         }
@@ -35,6 +43,10 @@ impl App {
                 self.downloads.retain(|d| d.id != id);
                 if let Some(wv) = self.current_tab().and_then(|t| t.webview.as_ref()) {
                     let _ = wv.load_url(&url);
+                }
+                if self.download_bubble == Some(id) {
+                    self.download_bubble = None;
+                    self.layout();
                 }
                 self.status = "Загрузка разрешена вручную, качается заново.".to_string();
                 self.refresh();
@@ -136,6 +148,16 @@ impl App {
                 self.downloads.retain(|d| d.id != id);
             }
             _ => {}
+        }
+        // Chrome закрывает панель после отмены/открытия файла, а также если
+        // запись убрали из списка (clear/retry): иначе остался бы пустой
+        // вырез внизу окна, перехватывающий клики.
+        let bubble_gone = self.download_bubble == Some(id)
+            && (matches!(action, "cancel" | "open")
+                || !self.downloads.iter().any(|d| d.id == id));
+        if bubble_gone {
+            self.download_bubble = None;
+            self.layout();
         }
         self.refresh();
     }

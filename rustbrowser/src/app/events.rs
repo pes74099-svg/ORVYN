@@ -666,10 +666,13 @@ impl App {
                             created: storage::now(),
                             finished: 0,
                         });
-                        // Панель НЕ открываем автоматически: в ORVYN панель — оверлей
-                        // поверх страницы (в отличие от немодального bubble Chrome),
-                        // и автопоказ мешал бы кликам по странице. Статус показывает
-                        // кольцо прогресса на кнопке загрузок.
+                        // Панель Firefox по умолчанию не открываем: она модальная.
+                        // В режиме Chrome показываем немодальную нижнюю панель —
+                        // она перекрывает страницу, но не забирает фокус.
+                        if self.store.settings.download_style == "bubble" {
+                            self.download_bubble = Some(id);
+                            self.layout();
+                        }
                         self.refresh_downloads(true);
                         downloads::save_downloads(&self.dl_entries());
                     }
@@ -700,6 +703,12 @@ impl App {
                                 created: storage::now(),
                                 finished: 0,
                             });
+                        }
+                        // Опасную загрузку в стиле Chrome показываем сразу:
+                        // кнопка «Разрешить» должна быть на виду.
+                        if self.store.settings.download_style == "bubble" {
+                            self.download_bubble = Some(id);
+                            self.layout();
                         }
                         self.refresh_downloads(true);
                     }

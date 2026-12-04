@@ -290,6 +290,9 @@ pub struct Settings {
     pub redirect_guard: bool,
     /// Придерживать опасные загрузки до подтверждения.
     pub download_guard: bool,
+    /// Стиль загрузок: "panel" — боковая панель Firefox (как раньше),
+    /// "bubble" — узкая всплывающая панель Chrome внизу окна.
+    pub download_style: String,
     /// Показывать оценку JS-памяти по вкладкам в мониторе.
     pub tab_metrics: bool,
     /// Не создавать webview для фоновых вкладок, пока их не откроют.
@@ -515,6 +518,7 @@ impl Default for Settings {
                     .to_string(),
             redirect_guard: true,
             download_guard: true,
+            download_style: "panel".to_string(),
             tab_metrics: true,
             lazy_tabs: true,
             clean_history: false,
@@ -617,6 +621,10 @@ impl Settings {
         }
         if !matches!(self.newtab_search_style.as_str(), "orvyn" | "chrome" | "firefox") {
             self.newtab_search_style = "chrome".to_string();
+        }
+        if !matches!(self.download_style.as_str(), "panel" | "bubble") {
+            // Старый профиль и бэкап без поля сохраняют прежнее поведение — панель.
+            self.download_style = "panel".to_string();
         }
         self.ui_opacity = self.ui_opacity.clamp(60, 100);
         self.ui_blur = self.ui_blur.min(24);
@@ -1260,6 +1268,7 @@ pub const SETTINGS_SECTIONS: &[(&str, &str)] = &[
     ("ai", "ORVYN AI"),
     ("sites", "Сайты и система"),
     ("sync", "Синхронизация"),
+    ("downloads", "Загрузки"),
     ("extra", "Прочее"),
 ];
 
@@ -1448,6 +1457,9 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
             s.userscripts_update_mode = d.userscripts_update_mode;
             s.userscripts_catalog_sleazy = d.userscripts_catalog_sleazy;
             s.userscripts_max_storage_mb = d.userscripts_max_storage_mb;
+        }
+        "downloads" => {
+            s.download_style = d.download_style.clone();
         }
         "extra" => {}
         _ => return false,
@@ -2746,6 +2758,7 @@ mod tests {
         assert!(s.protection_on);
         assert!(s.redirect_guard);
         assert!(s.download_guard);
+        assert_eq!(s.download_style, "panel");
     }
 
     #[test]
@@ -2780,6 +2793,25 @@ mod tests {
         s.ui_style = "chrome".into();
         s.sanitize_appearance();
         assert_eq!(s.ui_style, "chrome");
+    }
+
+    #[test]
+    fn download_style_keeps_bubble_and_defaults_to_panel() {
+        let mut s = Settings::default();
+        s.download_style = "bubble".into();
+        s.sanitize_appearance();
+        assert_eq!(s.download_style, "bubble");
+
+        // Старый профиль без поля и мусор из бэкапа не ломают поведение.
+        let mut s = Settings::default();
+        s.download_style = String::new();
+        s.sanitize_appearance();
+        assert_eq!(s.download_style, "panel");
+
+        let mut s = Settings::default();
+        s.download_style = "chrome".into();
+        s.sanitize_appearance();
+        assert_eq!(s.download_style, "panel");
     }
 
     #[test]
@@ -2915,6 +2947,11 @@ mod tests {
 
         assert!(reset_section(&mut s, "search"));
         assert_eq!(s.search_engine, Settings::default().search_engine);
+
+        s.download_style = "bubble".to_string();
+        assert!(reset_section(&mut s, "downloads"));
+        assert_eq!(s.download_style, "panel");
+        assert_eq!(s.proxy_host, "1.2.3.4");
 
         assert!(!reset_section(&mut s, "unknown"));
     }

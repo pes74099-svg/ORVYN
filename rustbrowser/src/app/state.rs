@@ -395,6 +395,7 @@ impl App {
             "protectionOn": self.store.settings.protection_on,
             "redirectGuard": self.store.settings.redirect_guard,
             "downloadGuard": self.store.settings.download_guard,
+            "downloadStyle": self.store.settings.download_style,
             "mouseGestures": self.store.settings.mouse_gestures,
             "tabMetrics": self.store.settings.tab_metrics,
             "lazyTabs": self.store.settings.lazy_tabs,

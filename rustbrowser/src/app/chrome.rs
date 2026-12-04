@@ -364,6 +364,9 @@ impl App {
                 // Любая панель перекрывает полосу вкладок: открытое меню
                 // вкладки/полосы закрываем, иначе оно висит поверх панели.
                 self.tab_menu = None;
+                // Панель — модальный слой: нижняя панель загрузок Chrome
+                // уступает ей место, как в браузере при открытии меню.
+                self.download_bubble = None;
                 let was_recovered = self.panel.as_deref() == Some("recovered");
                 self.panel = match name.as_str() {
                     "" => None,

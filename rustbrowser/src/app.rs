@@ -666,7 +666,8 @@ struct SplitPane {
 
 /// Клип-регион chrome-WebView в физических пикселях. Верхняя строка всегда
 /// видна; `pop` — карточка панели/подсказки/меню, `handle` — полоса
-/// drag-разделителя split view. -1,-1,-1,-1 означает отсутствие прямоугольника.
+/// drag-разделителя split view, `bubble` — панель загрузок Chrome у нижнего
+/// края. -1,-1,-1,-1 означает отсутствие прямоугольника.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct ChromeRegion {
     width: i32,
@@ -674,6 +675,7 @@ struct ChromeRegion {
     pop: (i32, i32, i32, i32),
     card: (i32, i32, i32, i32),
     handle: (i32, i32, i32, i32),
+    bubble: (i32, i32, i32, i32),
 }
 
 /// Минимальная ширина панели split view в логических пикселях.
@@ -683,6 +685,10 @@ const SPLIT_MIN: f64 = 240.0;
 /// под WebView2 (не зависит от асинхронного z-order после показа панели).
 const SPLIT_HANDLE: f64 = 7.0;
 const SPLIT_GAP: f64 = SPLIT_HANDLE;
+/// Высота всплывающей панели загрузок Chrome. Обязана совпадать с
+/// `#downloadBubble { height }` в ui.html: по ней Rust вырезает полосу
+/// из окна chrome-слоя, чтобы панель была видна поверх страницы.
+const DOWNLOAD_BUBBLE_H: f64 = 44.0;
 
 impl SplitPane {
     fn new(url: String, title: String) -> Self {
@@ -1994,6 +2000,11 @@ impl App {
         let handle = self
             .split_handle_rect()
             .map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph));
+        // Панель загрузок Chrome живёт у нижнего края окна и перекрывает
+        // страницу без изменения размеров content WebView2.
+        let bubble = self
+            .download_bubble
+            .map(|_| clamp_box(0.0, h - DOWNLOAD_BUBBLE_H, w, DOWNLOAD_BUBBLE_H));
         let to_px = |r: (f64, f64, f64, f64)| {
             (
                 (r.0 * sf).round() as i32,
@@ -2005,7 +2016,13 @@ impl App {
         let pop_px = pop.map(to_px).unwrap_or((-1, -1, -1, -1));
         let card_px = card.map(to_px).unwrap_or((-1, -1, -1, -1));
         let handle_px = handle.map(to_px).unwrap_or((-1, -1, -1, -1));
-        if !hot && pop_px.0 == -1 && card_px.0 == -1 && handle_px.0 == -1 {
+        let bubble_px = bubble.map(to_px).unwrap_or((-1, -1, -1, -1));
+        if !hot
+            && pop_px.0 == -1
+            && card_px.0 == -1
+            && handle_px.0 == -1
+            && bubble_px.0 == -1
+        {
             if self.chrome_clipped {
                 self.chrome_clipped = false;
                 self.chrome_region = None;
@@ -2020,6 +2037,7 @@ impl App {
             pop: pop_px,
             card: card_px,
             handle: handle_px,
+            bubble: bubble_px,
         };
         if self.chrome_clipped && self.chrome_region == Some(key) {
             return;
@@ -2028,7 +2046,7 @@ impl App {
         self.chrome_region = Some(key);
         unsafe {
             let bar = CreateRectRgn(0, 0, key.width, key.bar_h);
-            for (x0, y0, x1, y1) in [pop_px, card_px, handle_px] {
+            for (x0, y0, x1, y1) in [pop_px, card_px, handle_px, bubble_px] {
                 if x0 != -1 {
                     let r = CreateRectRgn(x0, y0, x1, y1);
                     CombineRgn(bar, bar, r, RGN_OR);
@@ -2243,7 +2261,8 @@ impl App {
 
         // Z-order перекладываем только при смене режима, а не при каждом ресайзе.
         // 0 — контент сверху, 1 — боковая панель, 2 — подсказки омнибокса,
-        // 3 — меню вкладки, 4 — меню из ui.html с известным прямоугольником.
+        // 3 — меню вкладки, 4 — меню из ui.html с известным прямоугольником,
+        // 7 — нижняя панель загрузок Chrome.
         let overlay = if self.tab_menu.is_some() {
             3
         } else if self.suggesting {
@@ -2254,6 +2273,9 @@ impl App {
             4
         } else if self.tab_card_rect.is_some() {
             5
+        } else if self.download_bubble.is_some() {
+            // 7 — панель загрузок Chrome: не модальная, фокус у страницы.
+            7
         } else {
             0
         };
@@ -2278,7 +2300,7 @@ impl App {
             self.last_overlay = mode;
             // Флаг для страницы: клик/Escape по контенту закрывает оверлей.
             // Карточка вкладки и F11-строка — не модальные: флаг не ставим.
-            let overlay_open = mode != 0 && mode != 5 && mode != 6;
+            let overlay_open = mode != 0 && mode != 5 && mode != 6 && mode != 7;
             if let Some(wv) = self.tabs.get(self.active).and_then(|t| t.webview.as_ref()) {
                 let flag = if overlay_open { "true" } else { "false" };
                 let _ = wv.evaluate_script(&format!("window.__orvynOverlay = {};", flag));
@@ -2290,8 +2312,8 @@ impl App {
                     SetWindowPos(self.chrome.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
                 };
                 // Фокус chrome нужен панели и подсказкам для Escape/кликов;
-                // ховер-карточке и F11-строке он не нужен.
-                if mode != 5 && mode != 6 {
+                // ховер-карточке, F11-строке и панели загрузок он не нужен.
+                if mode != 5 && mode != 6 && mode != 7 {
                     let _ = self.chrome.focus();
                 }
             } else if let Some(wv) = self
@@ -7085,6 +7107,21 @@ impl App {
                 };
                 self.layout();
                 self.reload_newtabs();
+            }
+            "downloadStyle" => {
+                self.store.settings.download_style = match v.as_str() {
+                    Some("bubble") => "bubble".to_string(),
+                    _ => "panel".to_string(),
+                };
+                if self.store.settings.download_style == "panel" && self.download_bubble.is_some() {
+                    self.download_bubble = None;
+                    self.layout();
+                }
+                self.status = if self.store.settings.download_style == "bubble" {
+                    "Стиль загрузок: Chrome — панель внизу окна.".to_string()
+                } else {
+                    "Стиль загрузок: Firefox — боковая панель.".to_string()
+                };
             }
             "windowMode" => {
                 let mode = match v.as_str() {
