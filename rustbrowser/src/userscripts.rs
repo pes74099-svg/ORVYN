@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
@@ -549,7 +549,18 @@ fn db_path() -> PathBuf {
     scripts_dir().join("userscripts.db")
 }
 
+fn trace_on() -> bool {
+    std::env::var_os("ORVYN_STARTUP_TRACE").is_some()
+}
+
+fn trace(msg: &str) {
+    if trace_on() {
+        crate::logging::info(&format!("userscripts: {msg}"));
+    }
+}
+
 fn open_db() -> Result<Connection, String> {
+    let started = Instant::now();
     let path = db_path();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("каталог скриптов: {e}"))?;
@@ -594,6 +605,12 @@ fn open_db() -> Result<Connection, String> {
         )
         .map_err(|e| format!("схема userscripts.db: {e}"))?;
     }
+    trace(&format!(
+        "open_db {} ms (version {}, schema {})",
+        started.elapsed().as_millis(),
+        version,
+        if version < CACHE_VERSION { "created" } else { "ok" }
+    ));
     Ok(conn)
 }
 
@@ -607,13 +624,21 @@ struct Row {
 }
 
 fn rows() -> HashMap<String, Row> {
+    let started = Instant::now();
     let mut out = HashMap::new();
+    if !db_path().exists() {
+        if trace_on() {
+            trace("rows: БД ещё нет, 0 записей");
+        }
+        return out;
+    }
     let Ok(conn) = open_db() else { return out };
     let Ok(mut stmt) = conn.prepare(
         "SELECT id, enabled, source, update_url, installed, updated FROM scripts",
     ) else {
         return out;
     };
+    let query_started = Instant::now();
     let Ok(iter) = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -630,6 +655,13 @@ fn rows() -> HashMap<String, Row> {
     };
     for row in iter.flatten() {
         out.insert(row.0, row.1);
+    }
+    if trace_on() {
+        trace(&format!(
+            "rows: query {} ms, всего {} ms",
+            query_started.elapsed().as_millis(),
+            started.elapsed().as_millis()
+        ));
     }
     out
 }
@@ -655,9 +687,17 @@ fn save_row(meta: &Meta) -> Result<(), String> {
 }
 
 pub fn load() -> Registry {
+    let started = Instant::now();
     let dir = scripts_dir();
     let _ = std::fs::create_dir_all(&dir);
     let db = rows();
+    if trace_on() {
+        trace(&format!(
+            "load: rows {} ms, {} записей",
+            started.elapsed().as_millis(),
+            db.len()
+        ));
+    }
     let Ok(rd) = std::fs::read_dir(&dir) else {
         return Registry::default();
     };
@@ -672,18 +712,32 @@ pub fn load() -> Registry {
         })
         .collect();
     files.sort();
+    if trace_on() {
+        trace(&format!(
+            "load: read_dir {} ms, {} файлов",
+            started.elapsed().as_millis(),
+            files.len()
+        ));
+    }
     let mut scripts = Vec::new();
     for path in files {
+        let file_started = Instant::now();
+        let read_started = Instant::now();
         let Ok(code) = std::fs::read_to_string(&path) else {
             continue;
         };
+        let read_ms = read_started.elapsed().as_millis();
         let file = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
+        let id_started = Instant::now();
         let row = db.get(&script_id_for_file(&code, &file)).cloned();
+        let id_ms = id_started.elapsed().as_millis();
         let enabled = row.as_ref().map(|r| r.enabled).unwrap_or(true);
+        let meta_started = Instant::now();
         let mut meta = parse_meta(&code, &file, enabled);
+        let meta_ms = meta_started.elapsed().as_millis();
         if let Some(r) = row {
             meta.source = if r.source.is_empty() {
                 "file".to_string()
@@ -699,9 +753,20 @@ pub fn load() -> Registry {
         if meta.id.is_empty() {
             continue;
         }
-        // Запись в БД нужна, чтобы переключатель и источник пережили перезапуск.
-        let _ = save_row(&meta);
         scripts.push(Script { meta, code });
+        if trace_on() {
+            trace(&format!(
+                "load: файл {file}: чтение {read_ms} ms, id {id_ms} ms, meta {meta_ms} ms, всего {} ms",
+                file_started.elapsed().as_millis()
+            ));
+        }
+    }
+    if trace_on() {
+        trace(&format!(
+            "load: done {} ms, {} скриптов",
+            started.elapsed().as_millis(),
+            scripts.len()
+        ));
     }
     Registry { scripts }
 }
@@ -712,10 +777,22 @@ fn script_id_for_file(code: &str, file: &str) -> String {
 }
 
 pub fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
+    let meta = script_meta(id).ok_or_else(|| "скрипт не найден".to_string())?;
     let conn = open_db()?;
+    // Строки может не быть: load() больше не пишет её при каждом старте.
     conn.execute(
-        "UPDATE scripts SET enabled=?2 WHERE id=?1",
-        params![id, enabled as i64],
+        "INSERT INTO scripts(id, file, enabled, source, installed, updated, update_url)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET enabled=?3",
+        params![
+            id,
+            meta.file,
+            enabled as i64,
+            meta.source,
+            meta.installed as i64,
+            meta.updated as i64,
+            meta.update_url
+        ],
     )
     .map_err(|e| format!("переключатель скрипта: {e}"))?;
     refresh();
@@ -874,6 +951,9 @@ pub fn install_code(
 
 pub fn values_for(id: &str) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
+    if !db_path().exists() {
+        return out;
+    }
     let Ok(conn) = open_db() else { return out };
     let Ok(mut stmt) = conn.prepare("SELECT key, value FROM gm_values WHERE script_id=?1") else {
         return out;
@@ -906,6 +986,9 @@ pub fn values_script(id: &str) -> String {
 }
 
 fn storage_used(id: &str) -> usize {
+    if !db_path().exists() {
+        return 0;
+    }
     let Ok(conn) = open_db() else { return 0 };
     conn.query_row(
         "SELECT COALESCE(SUM(LENGTH(key) + LENGTH(value)), 0) FROM gm_values WHERE script_id=?1",
@@ -981,6 +1064,9 @@ pub fn record_error(id: &str, message: &str) {
 }
 
 pub fn errors_for(id: &str) -> Vec<(u64, String)> {
+    if !db_path().exists() {
+        return Vec::new();
+    }
     let Ok(conn) = open_db() else { return Vec::new() };
     let Ok(mut stmt) = conn.prepare(
         "SELECT at, message FROM errors WHERE script_id=?1 ORDER BY at DESC LIMIT 50",

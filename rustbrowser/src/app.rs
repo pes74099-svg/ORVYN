@@ -1431,7 +1431,14 @@ impl App {
         profile_id: &str,
         trace: StartTrace,
     ) -> wry::Result<Self> {
+        let ensure_started = Instant::now();
         adblock::ensure_userscripts();
+        if std::env::var_os("ORVYN_STARTUP_TRACE").is_some() {
+            crate::logging::info(&format!(
+                "startup: ensure_userscripts {} ms",
+                ensure_started.elapsed().as_millis()
+            ));
+        }
         trace.mark("app: userscripts on disk ready");
         let guest = profile_id == storage::GUEST_PROFILE_ID;
         // Глобальные имена/цвета профилей: переносим старые цвета из store.json
