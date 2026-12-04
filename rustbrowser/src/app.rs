@@ -7906,6 +7906,7 @@ pub fn run(profile_id: &str) {
     let trace = StartTrace::new();
     trace.mark("run: enter");
     storage::set_current_profile(profile_id);
+    crate::userscripts::warm_db();
     let crashed = storage::begin_run();
     if let Some(m) = &crashed {
         crate::logging::warn(&format!(

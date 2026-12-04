@@ -549,6 +549,24 @@ fn db_path() -> PathBuf {
     scripts_dir().join("userscripts.db")
 }
 
+static DB_WARM: OnceLock<()> = OnceLock::new();
+
+/// Создаёт схему userscripts.db в фоне, пока приложение строит окно и первую
+/// вкладку. Это сокращает первый toggle на холодном профиле: схема создаётся
+/// вне UI-потока, но всё ещё конкурирует с WebView2 за диск. Ошибки
+/// игнорируются — open_db вернёт их при реальной операции.
+pub fn warm_db() {
+    if db_path().exists() {
+        return;
+    }
+    DB_WARM.get_or_init(|| {
+        std::thread::spawn(|| {
+            trace("warm_db: фоновая схема");
+            let _ = open_db();
+        });
+    });
+}
+
 fn trace_on() -> bool {
     std::env::var_os("ORVYN_STARTUP_TRACE").is_some()
 }
