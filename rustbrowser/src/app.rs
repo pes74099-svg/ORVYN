@@ -527,6 +527,8 @@ enum UserEvent {
     SearchDone { id: usize, q: String, html: String },
     ProxyTest(String),
     BadSite { id: usize, pane: u8, url: String, reason: Option<String> },
+    /// Навигация с очищенными трекинговыми параметрами (utm_*, fbclid и т.п.).
+    CleanUrl { id: usize, pane: u8, url: String },
     Download(downloads::Msg),
     Usage(String, u64),
     CleanSize(u64),
@@ -1258,6 +1260,14 @@ fn spawn_webview(
         .with_devtools(true)
         .with_background_color(background)
         .with_navigation_handler(move |u| {
+            // Чистим трекинговые параметры до загрузки: ссылка с utm_*/fbclid
+            // не должна уходить на сервер. Навигацию отменяем и запускаем
+            // очищенный адрес отдельным событием (иначе цикл).
+            let clean = crate::security::strip_tracking(&u);
+            if clean != u {
+                let _ = p5.send_event(UserEvent::CleanUrl { id, pane, url: clean });
+                return false;
+            }
             if g.blocks(&u) {
                 let _ = p5.send_event(UserEvent::BadSite { id, pane, url: u, reason: None });
                 false

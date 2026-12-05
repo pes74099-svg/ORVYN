@@ -482,6 +482,32 @@ impl App {
                 }
                 self.refresh();
             }
+            UserEvent::CleanUrl { id, pane, url } => {
+                let mut loaded = false;
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    if pane == 1 {
+                        if let Some(sp) = t.split.as_mut() {
+                            sp.url = url.clone();
+                            sp.loading = true;
+                            if let Some(wv) = sp.webview.as_ref() {
+                                loaded = wv.load_url(&url).is_ok();
+                            }
+                        }
+                    } else {
+                        t.url = url.clone();
+                        t.kind = TabKind::Web;
+                        t.loading = true;
+                        t.internal_page = false;
+                        if let Some(wv) = t.webview.as_ref() {
+                            loaded = wv.load_url(&url).is_ok();
+                        }
+                    }
+                }
+                if loaded {
+                    self.layout();
+                    self.refresh();
+                }
+            }
             UserEvent::BadSite { id, pane, url, reason } => {
                 let light = self.store.settings.light();
                 if pane == 1 {

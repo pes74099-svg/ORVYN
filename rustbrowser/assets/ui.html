@@ -702,6 +702,40 @@
   #panel.panel-closing { pointer-events: none; }
   body.light #panel { background: color-mix(in srgb, var(--surface) calc(var(--ui-opacity) * 100%), transparent); border-color: var(--surface3); box-shadow: 0 24px 64px color-mix(in srgb, #000 18%, transparent); }
 
+  /* ---------- Командная палитра (Ctrl+K) ---------- */
+  #palette {
+    position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center;
+    align-items: flex-start; padding-top: 12vh; background: rgba(4, 8, 14, .38);
+    backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  }
+  #palette.hidden { display: none; }
+  #palette .palbox {
+    width: min(620px, calc(100vw - 28px)); border-radius: 14px; overflow: hidden;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border: 1px solid var(--surface3);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .48);
+  }
+  body.light #palette .palbox { background: color-mix(in srgb, #fff 96%, transparent); }
+  #palq {
+    width: 100%; height: 46px; padding: 0 16px; border: 0; outline: none;
+    background: transparent; color: var(--text); font: inherit; font-size: 14px;
+    border-bottom: 1px solid var(--surface3);
+  }
+  #palList { max-height: min(52vh, 420px); overflow: auto; padding: 6px; }
+  #palList .palrow {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: 9px; cursor: pointer; color: var(--text);
+  }
+  #palList .palrow.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  #palList .palrow .palic {
+    width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center;
+    border-radius: 6px; background: var(--surface3); font-size: 11px; opacity: .9;
+  }
+  #palList .palrow .palbody { min-width: 0; flex: 1 1 auto; }
+  #palList .palrow .palt { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #palList .palrow .palh { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #palList .palempty { padding: 14px; color: var(--muted); font-size: 12px; text-align: center; }
+
   /* ---------- Настройки: две колонки, как в Chrome/Firefox ----------
      Слева поиск и разделы, справа содержимое выбранного раздела.
      Панель настроек шире остальных и не скроллится целиком: скролл
@@ -2202,6 +2236,12 @@
   <div id="tabmenu" class="hidden"></div>
   <div id="bmmenu" class="hidden"></div>
   <div id="ctxmenu" class="hidden" role="menu" aria-label="Контекстное меню"></div>
+  <div id="palette" class="hidden" role="dialog" aria-label="Командная палитра">
+    <div class="palbox">
+      <input id="palq" spellcheck="false" autocomplete="off" placeholder="Команда, вкладка, закладка или адрес">
+      <div id="palList"></div>
+    </div>
+  </div>
   <div id="tabsettings" class="hidden"></div>
   <div id="mstip" class="hidden"></div>
   <div id="downloadBubble" class="hidden">
@@ -8420,6 +8460,7 @@
       return;
     }
     if (e.key !== "Escape") return;
+    if (!$("palette")?.classList.contains("hidden")) { paletteClose(); return; }
     if (!st.panel && !sugLayer && st.downloadBubble == null && st.tabMenu == null) return;
     e.preventDefault();
     e.stopPropagation();
@@ -8457,6 +8498,7 @@
     }
     if (ctrl && e.shiftKey && k === "t") { e.preventDefault(); ipc({ cmd: "reopenTab" }); }
     else if (ctrl && e.shiftKey && k === "n") { e.preventDefault(); ipc({ cmd: "newIncognito" }); }
+    else if (ctrl && k === "k") { e.preventDefault(); paletteOpen(); }
     else if (ctrl && k === "t") { e.preventDefault(); ipc({ cmd: "newTab" }); }
     else if (ctrl && k === "w") {
       e.preventDefault();
@@ -8510,6 +8552,174 @@
       ipc({ cmd: "panel", name: "" });
     }
   }, true);
+
+  // ---------- Командная палитра (Ctrl+K) ----------
+  // Один список: команды браузера, открытые вкладки, закладки и история.
+  // Ввод фильтрует по подстроке; стрелки и Enter работают как в Chrome.
+  const PAL_CMDS = [
+    { ic: "+", t: "Новая вкладка", h: "Ctrl+T", run: () => ipc({ cmd: "newTab" }) },
+    { ic: "◐", t: "Новое окно инкогнито", h: "Ctrl+Shift+N", run: () => ipc({ cmd: "newIncognito" }) },
+    { ic: "↻", t: "Перезагрузить страницу", h: "Ctrl+R", run: () => ipc({ cmd: "reload" }) },
+    { ic: "⌂", t: "Домашняя страница", h: "Alt+Home", run: () => ipc({ cmd: "home" }) },
+    { ic: "←", t: "Назад", h: "Alt+←", run: () => ipc({ cmd: "back" }) },
+    { ic: "→", t: "Вперёд", h: "Alt+→", run: () => ipc({ cmd: "forward" }) },
+    { ic: "⌕", t: "Найти на странице", h: "Ctrl+F", run: () => ipc({ cmd: "findInPage" }) },
+    { ic: "☰", t: "История", h: "Ctrl+H", run: () => ipc({ cmd: "panel", name: "history" }) },
+    { ic: "↓", t: "Загрузки", h: "Ctrl+J", run: () => ipc({ cmd: "panel", name: "downloads" }) },
+    { ic: "★", t: "Закладки", h: "Ctrl+Shift+O", run: () => ipc({ cmd: "panel", name: "bookmarks" }) },
+    { ic: "⚙", t: "Настройки", h: "", run: () => ipc({ cmd: "panel", name: "settings" }) },
+    { ic: "▤", t: "Список вкладок", h: "Ctrl+Shift+A", run: () => ipc({ cmd: "panel", name: "tabs" }) },
+    { ic: "⧉", t: "Дублировать вкладку", h: "Ctrl+Shift+D", run: () => ipc({ cmd: "dupTab", id: currentId() }) },
+    { ic: "◍", t: "Профиль", h: "Ctrl+Shift+M", run: () => ipc({ cmd: "panel", name: "profile" }) },
+    { ic: "▦", t: "Расширения и пользовательские скрипты", h: "", run: () => ipc({ cmd: "panel", name: "extensions" }) },
+    { ic: "⌘", t: "ИИ-помощник", h: "Alt+A", run: () => ipc({ cmd: "panel", name: "ai" }) },
+    { ic: "⌫", t: "Очистка данных", h: "Ctrl+Shift+Del", run: () => ipc({ cmd: "panel", name: "clean" }) },
+    { ic: "◫", t: "Режим чтения", h: "", run: () => ipc({ cmd: "reader" }) },
+    { ic: "◉", t: "Снимок страницы", h: "", run: () => ipc({ cmd: "screenshot" }) },
+    { ic: "⛶", t: "Полный экран", h: "F11", run: () => ipc({ cmd: "windowFull" }) },
+    { ic: "◌", t: "Панель закладок", h: "Ctrl+Shift+B", run: () => ipc({ cmd: "toggle", name: "bookmarksBar" }) },
+    { ic: "♪", t: "Выключить звук вкладки", h: "Ctrl+M", run: () => ipc({ cmd: "muteTab", id: currentId() }) },
+    { ic: "↺", t: "Открыть закрытую вкладку", h: "Ctrl+Shift+T", run: () => ipc({ cmd: "reopenTab" }) },
+    { ic: "⛭", t: "Инструменты разработчика", h: "Ctrl+Shift+I", run: () => ipc({ cmd: "devtools" }) },
+  ];
+
+  let palItems = [];
+  let palSel = 0;
+
+  function paletteOpen() {
+    const box = $("palette");
+    if (!box) return;
+    box.classList.remove("hidden");
+    const q = $("palq");
+    if (q) { q.value = ""; q.focus(); }
+    paletteRender("");
+  }
+
+  function paletteClose() {
+    const box = $("palette");
+    if (box) box.classList.add("hidden");
+  }
+
+  function paletteRender(term) {
+    const list = $("palList");
+    if (!list) return;
+    const q = String(term || "").trim().toLowerCase();
+    const hit = (s) => !q || String(s || "").toLowerCase().includes(q);
+    const items = [];
+
+    for (const c of PAL_CMDS) {
+      if (hit(c.t) || hit(c.h)) items.push({ ic: c.ic, t: c.t, h: c.h, run: c.run });
+    }
+    const tabs = Array.isArray(st.tabs) ? st.tabs : [];
+    for (const t of tabs) {
+      if (!hit(t.title) && !hit(t.url)) continue;
+      items.push({
+        ic: "▭", t: t.title || t.url || "Без названия", h: "Вкладка",
+        run: () => ipc({ cmd: "selectTab", id: t.id }),
+      });
+    }
+    const bms = Array.isArray(st.bookmarks) ? st.bookmarks : [];
+    for (const b of bms) {
+      if (!hit(b.title) && !hit(b.url)) continue;
+      items.push({
+        ic: "★", t: b.title || b.url, h: b.url,
+        run: () => ipc({ cmd: "navigate", text: b.url }),
+      });
+    }
+    const hist = Array.isArray(st.history) ? st.history : [];
+    for (const h of hist) {
+      if (!hit(h.title) && !hit(h.url)) continue;
+      items.push({
+        ic: "↺", t: h.title || h.url, h: h.url,
+        run: () => ipc({ cmd: "navigate", text: h.url }),
+      });
+    }
+
+    // Свободный ввод без совпадений: искать или открыть адрес.
+    if (q && !/^[a-z]+:\/\//i.test(term.trim())) {
+      items.push({
+        ic: "⌕", t: "Искать: " + term.trim(), h: "Поиск или адрес",
+        run: () => ipc({ cmd: "navigate", text: term.trim() }),
+      });
+    }
+
+    palItems = items.slice(0, 14);
+    if (palSel >= palItems.length) palSel = 0;
+    list.textContent = "";
+    if (!palItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "palempty";
+      empty.textContent = "Ничего не найдено";
+      list.appendChild(empty);
+      return;
+    }
+    palItems.forEach((it, i) => {
+      const row = document.createElement("div");
+      row.className = "palrow" + (i === palSel ? " sel" : "");
+      row.setAttribute("data-i", String(i));
+      const ic = document.createElement("span");
+      ic.className = "palic";
+      ic.textContent = it.ic;
+      const body = document.createElement("span");
+      body.className = "palbody";
+      const tt = document.createElement("div");
+      tt.className = "palt";
+      tt.textContent = it.t;
+      const hh = document.createElement("div");
+      hh.className = "palh";
+      hh.textContent = it.h || "";
+      body.appendChild(tt);
+      body.appendChild(hh);
+      row.appendChild(ic);
+      row.appendChild(body);
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        palSel = i;
+        paletteRun();
+      });
+      list.appendChild(row);
+    });
+    const sel = list.querySelector(".palrow.sel");
+    if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: "nearest" });
+  }
+
+  function paletteMove(d) {
+    if (!palItems.length) return;
+    palSel = (palSel + d + palItems.length) % palItems.length;
+    const list = $("palList");
+    if (!list) return;
+    list.querySelectorAll(".palrow").forEach((r, i) => {
+      r.classList.toggle("sel", i === palSel);
+    });
+    const sel = list.querySelector(".palrow.sel");
+    if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: "nearest" });
+  }
+
+  function paletteRun() {
+    const it = palItems[palSel];
+    paletteClose();
+    if (it && typeof it.run === "function") it.run();
+  }
+
+  const palInput = $("palq");
+  if (palInput) {
+    palInput.addEventListener("input", () => {
+      palSel = 0;
+      paletteRender(palInput.value);
+    });
+    palInput.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); paletteMove(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); paletteMove(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); paletteRun(); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); paletteClose(); }
+    });
+  }
+  const palBox = $("palette");
+  if (palBox) {
+    palBox.addEventListener("mousedown", (e) => {
+      if (e.target === palBox) paletteClose();
+    });
+  }
 
   // Клик вне панели закрывает её. Исключаем только сами панели и toolbar-контролы,
   // чтобы не гонять тумблер «открыть/закрыть» и не ломать ввод в омнибоксе.

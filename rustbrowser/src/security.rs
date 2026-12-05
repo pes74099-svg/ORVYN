@@ -111,6 +111,54 @@ pub fn origin_of(url: &str) -> Option<String> {
     Some(format!("{scheme}://{}", authority.to_ascii_lowercase()))
 }
 
+/// Трекинговые query-параметры, которые не меняют содержимое страницы.
+/// Список намеренно короткий: только известные идентификаторы кампаний.
+const TRACKING_PARAMS: &[&str] = &[
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "utm_id", "utm_name", "utm_reader", "utm_social", "utm_social-type",
+    "fbclid", "gclid", "dclid", "gbraid", "wbraid", "yclid", "msclkid",
+    "mc_cid", "mc_eid", "igshid", "mkt_tok", "vero_id", "oly_anon_id",
+    "oly_enc_id", "_hsenc", "_hsmi", "hsctatracking", "ref_src", "si",
+];
+
+/// Убирает из http(s)-ссылки известные трекинговые параметры, сохраняя
+/// остальные параметры и якорь. Для не-http схем возвращает ссылку как есть.
+pub fn strip_tracking(url: &str) -> String {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return url.to_string();
+    }
+    let (before_frag, frag) = match url.find('#') {
+        Some(i) => (&url[..i], &url[i..]),
+        None => (url, ""),
+    };
+    let Some(qpos) = before_frag.find('?') else {
+        return url.to_string();
+    };
+    let (base, query) = before_frag.split_at(qpos + 1);
+    let mut kept: Vec<&str> = Vec::new();
+    let mut removed = false;
+    for part in query.split('&') {
+        if part.is_empty() {
+            continue;
+        }
+        let key = part.split('=').next().unwrap_or("");
+        if TRACKING_PARAMS.iter().any(|p| p.eq_ignore_ascii_case(key)) {
+            removed = true;
+            continue;
+        }
+        kept.push(part);
+    }
+    if !removed {
+        return url.to_string();
+    }
+    let base = base.trim_end_matches('?');
+    if kept.is_empty() {
+        format!("{base}{frag}")
+    } else {
+        format!("{base}?{}{frag}", kept.join("&"))
+    }
+}
+
 pub fn is_bad_host(host: &str) -> bool {
     BAD_HOSTS.iter().any(|b| host == *b || host.ends_with(&format!(".{b}")))
 }
@@ -353,5 +401,30 @@ mod tests {
         // Причина тоже не должна вставлять живой HTML.
         assert!(!html.contains("<b>причина</b>"));
         assert!(html.contains("&lt;b&gt;причина&lt;/b&gt;"));
+    }
+
+    #[test]
+    fn tracking_params_are_stripped() {
+        assert_eq!(
+            strip_tracking("https://example.com/a?utm_source=x&id=1&fbclid=z#top"),
+            "https://example.com/a?id=1#top"
+        );
+        assert_eq!(
+            strip_tracking("https://example.com/a?utm_source=x&utm_medium=y"),
+            "https://example.com/a"
+        );
+        assert_eq!(
+            strip_tracking("https://example.com/a?UTM_Source=x&q=ok"),
+            "https://example.com/a?q=ok"
+        );
+        // Без трекинга ссылка не меняется, в том числе с якорем и без query.
+        assert_eq!(
+            strip_tracking("https://example.com/a?id=1#top"),
+            "https://example.com/a?id=1#top"
+        );
+        assert_eq!(strip_tracking("https://example.com/a#top"), "https://example.com/a#top");
+        // Не-http схемы не трогаем.
+        assert_eq!(strip_tracking("orvyn://newtab?utm_source=x"), "orvyn://newtab?utm_source=x");
+        assert_eq!(strip_tracking("data:text/html,?utm_source=x"), "data:text/html,?utm_source=x");
     }
 }

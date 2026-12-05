@@ -870,6 +870,20 @@ fn inject_script_ex(
         r##"(function() {{
   if (window.__rbInjected) return;
   window.__rbInjected = true;
+  // GPC/DNT: глобальный сигнал «не продавать и не делиться данными».
+  // Ставим до кода страницы; если движок уже отдаёт свойство, не перетираем.
+  try {{
+    if (!("globalPrivacyControl" in navigator)) {{
+      Object.defineProperty(navigator, "globalPrivacyControl", {{
+        get: function () {{ return true; }}, configurable: true
+      }});
+    }}
+    if (!("doNotTrack" in navigator)) {{
+      Object.defineProperty(navigator, "doNotTrack", {{
+        get: function () {{ return "1"; }}, configurable: true
+      }});
+    }}
+  }} catch (e) {{}}
   var PW_SECRET = "{pw_secret}";
   // Захватываем мост до кода страницы: страница не должна подменить
   // JSON.stringify/postMessage и подсмотреть секрет или подделать действие.
@@ -1702,6 +1716,8 @@ mod tests {
         assert!(js.contains("ytTick"));
         assert!(js.contains("__orvynProtectSet"));
         assert!(js.contains("window.__orvynProtect = true"));
+        assert!(js.contains("globalPrivacyControl"));
+        assert!(js.contains("doNotTrack"));
         assert!(js.contains("(function() {"), "braces must be unescaped for JS");
         assert!(!js.contains("@@"), "unreplaced template placeholder");
         assert!(js.contains("var YT_DEFAULT = true;"));
