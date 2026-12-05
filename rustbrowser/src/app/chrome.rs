@@ -977,6 +977,35 @@ impl App {
             "warpCheck" => self.warp_check(),
             "warpOpen" => self.warp_open(),
             "warpInstall" => self.warp_install(),
+            "vpn" => {
+                let action = v["action"].as_str().unwrap_or("").to_string();
+                match action.as_str() {
+                    "off" | "warp" | "tor" | "proxy" => self.vpn_select(&action),
+                    "torRestart" => {
+                        self.vpn_stop_tor();
+                        self.vpn_start_tor();
+                    }
+                    "privateTor" => self.vpn_open_private_tor(),
+                    "country" => {
+                        self.vpn_set_country(v["value"].as_str().unwrap_or(""));
+                    }
+                    "torPath" => {
+                        self.vpn_set_tor_path(v["path"].as_str().unwrap_or(""));
+                    }
+                    "proxySave" => {
+                        self.vpn_set_proxy(
+                            v["host"].as_str().unwrap_or(""),
+                            v["port"].as_str().unwrap_or(""),
+                        );
+                    }
+                    "check" => {
+                        self.vpn_tor_available =
+                            vpn::tor::find_tor(&self.store.settings.vpn_tor_path).is_some();
+                        self.refresh();
+                    }
+                    _ => {}
+                }
+            }
             "vaultCreate" => {
                 let password = v["password"].as_str().unwrap_or("");
                 let repeat = v["repeat"].as_str().unwrap_or("");

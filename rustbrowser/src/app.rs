@@ -1,6 +1,6 @@
 use crate::{
     adblock, ai, backup, capture, cleaner, downloads, import, instance, monitor, music, search,
-    security, storage, sync, update, vault,
+    security, storage, sync, update, vault, vpn,
 };
 use zeroize::Zeroize;
 
@@ -579,6 +579,8 @@ enum UserEvent {
     WarpAction(Result<String, String>),
     /// Активный локальный SOCKS-порт WARP (None — трафик идёт напрямую).
     VpnProxy(Option<u16>),
+    /// Tor запущен (или ошибка запуска). Порт — SOCKS5 Tor.
+    VpnTor(Result<vpn::tor::TorProcess, String>),
     AiReply(Result<ai::Reply, String>),
     AiPageText(String),
     /// Фоновая проверка утечек: список (id записи, сколько раз встречался).
@@ -1053,6 +1055,24 @@ struct App {
     warp_auto_pending: bool,
     /// Порт локального SOCKS-прокси WARP, через который идёт трафик ORVYN.
     vpn_proxy_port: Option<u16>,
+    /// Локальный SOCKS5-форвардер: один порт на все маршруты.
+    vpn: vpn::VpnManager,
+    /// "off", "warp" или "tor" — выбранный пользователем маршрут.
+    vpn_route: String,
+    vpn_error: String,
+    vpn_busy: bool,
+    /// Запущенный tor.exe (если маршрут Tor).
+    vpn_tor: Option<vpn::tor::TorProcess>,
+    /// tor.exe найден при старте или после смены пути.
+    vpn_tor_available: bool,
+    /// Когда текущий маршрут успешно включён.
+    vpn_started_at: Option<Instant>,
+    /// Страна выхода Tor (двухбуквенный код) или пусто.
+    vpn_country: String,
+    /// Приватное окно Tor: только Tor, без direct-маршрута.
+    private_tor: bool,
+    /// URL, который нужно открыть после подключения приватного Tor.
+    vpn_pending_url: Option<String>,
     startup_ms: u64,
     /// Тайминги фаз старта (Stage 2.B). Пишут только при ORVYN_STARTUP_TRACE.
     start_trace: StartTrace,
@@ -1518,6 +1538,21 @@ impl App {
         }
         trace.mark("app: userscripts on disk ready");
         let guest = profile_id == storage::GUEST_PROFILE_ID;
+        let private_tor = std::env::var("ORVYN_PRIVATE_TOR")
+            .map(|v| v == "1")
+            .unwrap_or(false);
+        let vpn_route = if private_tor {
+            "tor".to_string()
+        } else {
+            match store.settings.vpn_route.trim() {
+                "warp" => "warp".to_string(),
+                "tor" => "tor".to_string(),
+                "proxy" => "proxy".to_string(),
+                _ => "off".to_string(),
+            }
+        };
+        let vpn_country = store.settings.vpn_country.trim().to_ascii_uppercase();
+        let vpn_tor_available = vpn::tor::find_tor(&store.settings.vpn_tor_path).is_some();
         // Глобальные имена/цвета профилей: переносим старые цвета из store.json
         // один раз, чтобы меню профилей выглядело одинаково из любого профиля.
         // Гость не пишет в глобальный profiles.json.
@@ -1734,6 +1769,16 @@ impl App {
             warp_last_check: Instant::now() - Duration::from_secs(60),
             warp_auto_pending: false,
             vpn_proxy_port: None,
+            vpn: vpn::VpnManager::new(),
+            vpn_route,
+            vpn_error: String::new(),
+            vpn_busy: false,
+            vpn_tor: None,
+            vpn_tor_available,
+            vpn_started_at: None,
+            vpn_country,
+            private_tor,
+            vpn_pending_url: None,
             startup_ms: 0,
             start_trace: trace,
             start_trace_load: false,
@@ -2474,6 +2519,7 @@ impl App {
         if let Some(port) = self.vpn_proxy_port {
             return format!(
                 "{args} --proxy-server=socks5://127.0.0.1:{port} \
+                 --disable-quic \
                  --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
             );
         }
@@ -5272,6 +5318,250 @@ impl App {
         self.refresh();
     }
 
+    fn vpn_persist(&mut self) {
+        self.store.settings.vpn_route = self.vpn_route.clone();
+        self.store.settings.vpn_country = self.vpn_country.clone();
+        storage::save(&self.store);
+    }
+
+    fn vpn_set_proxy(&mut self, host: &str, port: &str) {
+        self.store.settings.vpn_proxy_host = host.trim().to_string();
+        self.store.settings.vpn_proxy_port = port.trim().to_string();
+        if self.vpn_route == "proxy" {
+            self.vpn_select("proxy");
+        } else {
+            self.vpn_persist();
+            self.refresh();
+        }
+    }
+
+    /// Переключить все открытые вкладки на новый SOCKS-порт (или обратно).
+    /// WebView2 нельзя поменять прокси у живой среды, поэтому вкладки
+    /// пересоздаются без потери URL — так же, как это делал старый WARP.
+    fn apply_vpn_port(&mut self, port: Option<u16>) {
+        if self.vpn_proxy_port == port {
+            return;
+        }
+        self.vpn_proxy_port = port;
+        let idxs: Vec<usize> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.webview.is_some() && !matches!(&t.kind, TabKind::Search(_)))
+            .map(|(i, _)| i)
+            .collect();
+        for i in idxs {
+            if let Some(wv) = self.tabs[i].webview.take() {
+                self.retire_webview(wv);
+            }
+            self.ensure_loaded(i);
+        }
+        if let Some(p) = port {
+            self.prepare_vpn_ctx(p);
+        } else {
+            self.vpn_context = None;
+        }
+        self.refresh();
+    }
+
+    fn vpn_apply_forwarder(&mut self, route: vpn::Route, label: &str) {
+        match self.vpn.set_route(route) {
+            Ok(port) => {
+                self.apply_vpn_port(Some(port));
+                self.vpn_started_at = Some(Instant::now());
+                self.vpn_error.clear();
+                self.status = format!(
+                    "VPN: {label}. Новые вкладки идут через локальный форвардер 127.0.0.1:{port}."
+                );
+            }
+            Err(e) => {
+                self.vpn_error = e.to_string();
+                self.status = self.vpn_error.clone();
+            }
+        }
+        self.refresh();
+    }
+
+    fn vpn_stop_tor(&mut self) {
+        if let Some(mut tor) = self.vpn_tor.take() {
+            tor.shutdown();
+        }
+    }
+
+    fn vpn_start_tor(&mut self) {
+        if let Some(tor) = self.vpn_tor.as_mut() {
+            if tor.is_running() {
+                let port = tor.port();
+                self.vpn_busy = false;
+                self.vpn_apply_forwarder(vpn::Route::Tor { port }, "Tor");
+                return;
+            }
+        }
+        self.vpn_stop_tor();
+        let Some(exe) = vpn::tor::find_tor(&self.store.settings.vpn_tor_path) else {
+            self.vpn_busy = false;
+            self.vpn_tor_available = false;
+            self.vpn_error = "Tor не найден. Установите Tor Expert Bundle или Tor Browser, \
+                              либо укажите путь к tor.exe в настройках VPN."
+                .to_string();
+            self.status = self.vpn_error.clone();
+            self.refresh();
+            return;
+        };
+        self.vpn_tor_available = true;
+        self.vpn_busy = true;
+        self.vpn_error.clear();
+        let country = self.vpn_country.clone();
+        let temp = self.private_tor;
+        let data_dir = storage::data_dir().join("tor-data");
+        let proxy = self.proxy.clone();
+        self.status = "Tor: подключение к сети…".to_string();
+        std::thread::spawn(move || {
+            let res = vpn::tor::start(&exe, &data_dir, &country, temp);
+            let _ = proxy.send_event(UserEvent::VpnTor(res));
+        });
+        self.refresh();
+    }
+
+    fn vpn_select(&mut self, route: &str) {
+        match route {
+            "off" => {
+                self.vpn_route = "off".to_string();
+                self.vpn_busy = false;
+                self.vpn_error.clear();
+                self.vpn_started_at = None;
+                self.vpn_stop_tor();
+                // Форвардер не останавливаем: старые вкладки в VPN-среде
+                // должны продолжить работать. Новые пойдут напрямую.
+                let _ = self.vpn.set_route(vpn::Route::Direct);
+                self.apply_vpn_port(None);
+                self.status = "VPN выключен. Новые вкладки открываются напрямую.".to_string();
+            }
+            "warp" => {
+                if warp_cli_path().is_none() {
+                    self.vpn_error = "Cloudflare WARP не установлен.".to_string();
+                    self.status = self.vpn_error.clone();
+                    self.refresh();
+                    return;
+                }
+                self.vpn_route = "warp".to_string();
+                self.vpn_busy = true;
+                self.vpn_error.clear();
+                self.vpn_stop_tor();
+                self.warp_action("connect");
+            }
+            "tor" => {
+                self.vpn_route = "tor".to_string();
+                self.vpn_busy = true;
+                self.vpn_error.clear();
+                self.vpn_start_tor();
+            }
+            "proxy" => {
+                let host = self.store.settings.vpn_proxy_host.trim().to_string();
+                let port = self.store.settings.vpn_proxy_port.trim().parse::<u16>().ok();
+                let (Some(port), false) = (port, host.is_empty()) else {
+                    self.vpn_error =
+                        "Укажи адрес и порт SOCKS5-прокси, например 127.0.0.1:1080."
+                            .to_string();
+                    self.status = self.vpn_error.clone();
+                    self.refresh();
+                    return;
+                };
+                self.vpn_route = "proxy".to_string();
+                self.vpn_busy = true;
+                self.vpn_error.clear();
+                self.vpn_stop_tor();
+                self.vpn_apply_forwarder(
+                    vpn::Route::Proxy { host, port },
+                    "свой SOCKS5-прокси",
+                );
+                self.vpn_busy = false;
+            }
+            _ => {
+                self.vpn_error = "Неизвестный VPN-маршрут.".to_string();
+            }
+        }
+        self.vpn_persist();
+        self.refresh();
+    }
+
+    fn vpn_set_country(&mut self, raw: &str) {
+        match vpn::tor::normalize_country(raw) {
+            Some(code) => {
+                self.vpn_country = code;
+                self.vpn_error.clear();
+                if self.vpn_route == "tor" {
+                    self.vpn_stop_tor();
+                    self.vpn_start_tor();
+                }
+                self.vpn_persist();
+            }
+            None => {
+                self.vpn_error =
+                    "Страна Tor — две латинские буквы, например DE, US или NL.".to_string();
+            }
+        }
+        self.refresh();
+    }
+
+    fn vpn_set_tor_path(&mut self, path: &str) {
+        let path = path.trim().to_string();
+        self.store.settings.vpn_tor_path = path.clone();
+        self.vpn_tor_available = vpn::tor::find_tor(&path).is_some();
+        if self.vpn_route == "tor" {
+            self.vpn_stop_tor();
+            self.vpn_start_tor();
+        }
+        self.vpn_persist();
+        self.refresh();
+    }
+
+    fn vpn_open_private_tor(&mut self) {
+        let Ok(exe) = std::env::current_exe() else {
+            self.vpn_error = "Не удалось найти ORVYN.exe.".to_string();
+            self.refresh();
+            return;
+        };
+        let mut cmd = Command::new(exe);
+        cmd.arg("--private-tor");
+        if let Some(tab) = self.tabs.get(self.active) {
+            if tab.url.starts_with("http://") || tab.url.starts_with("https://") {
+                cmd.arg(&tab.url);
+            }
+        }
+        match cmd.spawn() {
+            Ok(_) => {
+                self.status = "Открываю приватное окно Tor…".to_string();
+            }
+            Err(e) => {
+                self.vpn_error = format!("Не удалось открыть приватное окно Tor: {e}");
+            }
+        }
+        self.refresh();
+    }
+
+    fn vpn_resume(&mut self) {
+        if self.private_tor {
+            self.vpn_select("tor");
+            return;
+        }
+        match self.vpn_route.clone().as_str() {
+            "warp" => {
+                self.vpn_busy = true;
+                self.warp_action("connect");
+            }
+            "tor" => self.vpn_start_tor(),
+            "proxy" => self.vpn_select("proxy"),
+            _ => {}
+        }
+    }
+
+    fn vpn_apply_pending_url(&mut self) {
+        if let Some(url) = self.vpn_pending_url.take() {
+            self.navigate(&url);
+        }
+    }
+
     fn warp_check(&mut self) {
         if warp_cli_path().is_none() {
             self.warp_status = "Missing".to_string();
@@ -5337,6 +5627,12 @@ impl App {
         if self.warp_busy {
             return;
         }
+        if action == "disconnect" {
+            // Явное отключение WARP пользователем — это не падение:
+            // после него можно вернуться к прямому соединению.
+            self.vpn_route = "off".to_string();
+            self.vpn_persist();
+        }
         self.warp_busy = true;
         self.warp_error.clear();
         self.status = match action {
@@ -5401,7 +5697,7 @@ impl App {
     }
 
     fn auto_warp_if_due(&mut self) {
-        if !self.store.settings.warp_auto || warp_cli_path().is_none() {
+        if self.vpn_route != "off" || !self.store.settings.warp_auto || warp_cli_path().is_none() {
             return;
         }
         self.warp_auto_pending = true;
@@ -8180,11 +8476,18 @@ pub fn run(profile_id: &str) {
         ai += 1;
     }
     if !urls.is_empty() {
-        for u in urls {
-            app.new_tab(Some(u), false);
+        if app.private_tor {
+            // Приватное окно сначала показывает новую вкладку, а ссылку
+            // открывает только после успешного bootstrap Tor.
+            app.vpn_pending_url = urls.last().cloned();
+            app.new_tab(None, true);
+        } else {
+            for u in urls {
+                app.new_tab(Some(u), false);
+            }
+            let last = app.tabs.len().saturating_sub(1);
+            app.select(last);
         }
-        let last = app.tabs.len().saturating_sub(1);
-        app.select(last);
         if !crash_session.is_empty() {
             app.recovery_session = crash_session;
             app.recovery_active = crash_active;
@@ -8205,6 +8508,7 @@ pub fn run(profile_id: &str) {
     app.start_trace.mark("run: first tab selected");
 
     app.auto_clean_if_due();
+    app.vpn_resume();
     app.auto_warp_if_due();
     app.startup_ms = started.elapsed().as_millis() as u64;
     app.start_trace

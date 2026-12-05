@@ -24,6 +24,7 @@ mod userscripts;
 mod userscripts_catalog;
 mod userscripts_install;
 mod vault;
+mod vpn;
 mod webview_loader;
 mod winter;
 
@@ -43,6 +44,7 @@ fn main() {
     }
     let mut profile_id = storage::DEFAULT_PROFILE_ID.to_string();
     let mut guest = false;
+    let mut private_tor = false;
     let mut invalid_profile = false;
     let mut open_url: Option<String> = None;
     let mut i = 1;
@@ -51,6 +53,12 @@ fn main() {
             profile_id = args[i + 1].clone();
             i += 2;
         } else if args[i] == "--guest" {
+            guest = true;
+            i += 1;
+        } else if args[i] == "--private-tor" {
+            // Приватное окно Tor — это гостевое окно: временный каталог,
+            // никаких записей в профиль, только Tor-маршрут.
+            private_tor = true;
             guest = true;
             i += 1;
         } else {
@@ -68,6 +76,9 @@ fn main() {
     if guest || profile_id == storage::GUEST_PROFILE_ID {
         guest = true;
         profile_id = storage::GUEST_PROFILE_ID.to_string();
+    }
+    if private_tor {
+        std::env::set_var("ORVYN_PRIVATE_TOR", "1");
     }
     // ID профиля становится именем папки. Разрешаем только slug, иначе
     // `--profile ..\..\путь` увёл бы store/сессию/БД за пределы профилей.

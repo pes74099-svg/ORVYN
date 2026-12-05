@@ -2399,6 +2399,9 @@
     profiles: [], guest: false,
     maximized: false, importBrowsers: [],
     warpAvailable: false, warpStatus: "Unknown", warpSince: 0, warpBusy: false, warpError: "", warpAuto: false,
+    vpnRoute: "off", vpnError: "", vpnBusy: false, vpnPort: null, vpnTorAvailable: false, vpnTorPath: "",
+    vpnProxyHost: "", vpnProxyPort: "",
+    vpnCountry: "", vpnPrivateTor: false, vpnConnections: 0, vpnBytesUp: 0, vpnBytesDown: 0, vpnUptime: 0,
     startupMs: 0,
     translateLang: "ru",
     aiOn: true, aiSave: true, aiBusy: false, aiError: "", aiModel: "GPT-OSS 20B", aiMessages: [], aiContextChars: 0,
@@ -3630,6 +3633,24 @@
     return !!st[name];
   }
 
+  function vpnConnText(n) {
+    n = Number(n) || 0;
+    const m = n % 10, h = n % 100;
+    const word = (m === 1 && h !== 11) ? "соединение"
+      : ((m >= 2 && m <= 4 && (h < 12 || h > 14)) ? "соединения" : "соединений");
+    return n + " " + word;
+  }
+
+  function syncVpn() {
+    const p = $("panel");
+    if (!p) return;
+    const s = p.querySelector("#vpnStats");
+    if (s) {
+      s.textContent = vpnConnText(st.vpnConnections) + " · ↑ " + fmtBytes(st.vpnBytesUp || 0) +
+        " · ↓ " + fmtBytes(st.vpnBytesDown || 0) + (st.vpnUptime ? " · " + fmtDur(st.vpnUptime) : "");
+    }
+  }
+
   function syncPerformance() {
     const p = $("panel");
     if (!p) return;
@@ -3790,6 +3811,20 @@
         c.aiKeySet = !!s.aiKeySet;
         c.vaultExists = !!s.vaultExists;
         c.warpAvailable = !!s.warpAvailable;
+        c.vpnTorAvailable = !!s.vpnTorAvailable;
+        return JSON.stringify(c);
+      }
+      if (panel === "vpn") {
+        c.vpnRoute = s.vpnRoute || "off";
+        c.vpnBusy = !!s.vpnBusy;
+        c.vpnError = s.vpnError || "";
+        c.vpnActive = !!s.vpnActive;
+        c.vpnTorAvailable = !!s.vpnTorAvailable;
+        c.vpnCountry = s.vpnCountry || "";
+        c.vpnProxyHost = s.vpnProxyHost || "";
+        c.vpnProxyPort = s.vpnProxyPort || "";
+        c.vpnPrivateTor = !!s.vpnPrivateTor;
+        c.status = s.status || "";
         return JSON.stringify(c);
       }
       if (panel === "extensions") {
@@ -5193,6 +5228,7 @@
       if (st.panel === "settings") syncSettingsState();
       if (st.panel === "performance") syncPerformance();
       if (st.panel === "downloads") syncDownloads();
+      if (st.panel === "vpn") syncVpn();
       // Статус профиля (удаление открытого, переименование) меняется без
       // структурной перестройки — обновляем его в раннем возврате.
       if (st.panel === "profile") applySettingsView();
@@ -5269,6 +5305,7 @@
       h += '<div class="item" data-a="backup"><span class="ic">' + I.reset + '</span><div class="body"><div class="l1">Резервная копия</div><div class="l2">экспорт и импорт выбранных данных</div></div></div>';
       h += '<div class="item" data-a="import"><span class="ic">' + I.down + '</span><div class="body"><div class="l1">Импорт из браузеров</div><div class="l2">Chrome, Edge, Firefox и другие</div></div></div>';
       h += '<div class="item" data-a="monitor"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Мониторинг</div><div class="l2">' + Math.round(st.ram) + ' МБ · CPU ' + n1(st.cpu) + '%</div></div></div>';
+      h += '<div class="item" data-a="vpn"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">VPN и Tor</div><div class="l2">' + (st.vpnRoute === "warp" ? "WARP" : (st.vpnRoute === "tor" ? "Tor" : "выключен")) + (st.vpnActive ? " · защищено" : "") + '</div></div></div>';
       h += '<div class="item" data-a="warp"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">Cloudflare WARP</div><div class="l2">' + (st.warpStatus === "Connected" ? "подключён" : (st.warpAvailable ? "отключён" : "не установлен")) + '</div></div></div>';
       h += '<div class="item" data-a="extensions"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">Расширения и скрипты</div><div class="l2">установка userscripts без магазина</div></div></div>';
       h += '<div class="sect">Браузер</div>';
@@ -5878,6 +5915,40 @@
       if (st.status) h += '<div class="pstat ok">' + esc(st.status) + '</div>';
     }
 
+    if (st.panel === "vpn") {
+      const route = st.vpnRoute || "off";
+      const active = !!st.vpnActive;
+      const ok = active && route !== "off";
+      const label = route === "warp" ? "WARP" : (route === "tor" ? "Tor" : (route === "proxy" ? "свой прокси" : "выключен"));
+      const dot = st.vpnError ? "red" : (st.vpnBusy ? "amber" : (ok ? "" : "gray"));
+      const big = st.vpnBusy ? "Подключение…" : (ok ? "Защищено: " + label : "VPN выключен");
+      h += '<div class="phead"><span class="t">VPN и Tor</span><span class="act" data-a="close">Закрыть</span></div>';
+      h += '<div class="seccard"><div class="st"><span class="dot ' + dot + '"></span><div><div class="big">' + big + '</div>' +
+           '<div class="host" id="vpnStats">' + vpnConnText(st.vpnConnections) + ' · ↑ ' + fmtBytes(st.vpnBytesUp || 0) +
+           ' · ↓ ' + fmtBytes(st.vpnBytesDown || 0) + (st.vpnUptime ? ' · ' + fmtDur(st.vpnUptime) : '') + '</div></div></div>' +
+           (st.vpnError ? '<div class="why">' + esc(st.vpnError) + '</div>' : '') + '</div>';
+      h += '<div class="sform"><div class="fline" style="flex-wrap:wrap">' +
+           '<button class="pbtn ' + (route === "warp" ? "primary" : "") + '" data-a="vpnWarp" ' + (st.vpnBusy ? "disabled" : "") + '>WARP</button>' +
+           '<button class="pbtn ' + (route === "tor" ? "primary" : "") + '" data-a="vpnTor" ' + (st.vpnBusy ? "disabled" : "") + '>Tor</button>' +
+           '<button class="pbtn ' + (route === "proxy" ? "primary" : "") + '" data-a="vpnProxy" ' + (st.vpnBusy ? "disabled" : "") + '>Прокси</button>' +
+           '<button class="pbtn" data-a="vpnOff" ' + (route === "off" ? "disabled" : "") + '>Выключить</button>' +
+           '<button class="pbtn" data-a="vpnCheck">Обновить</button></div></div>';
+      h += '<div class="note">Трафик вкладок идёт через локальный SOCKS5-форвардер. Если WARP или Tor пропадёт, ORVYN не переключится на прямое соединение молча (kill switch). Локальные адреса 127.0.0.1 и localhost всегда идут напрямую.</div>';
+      h += '<div class="sect">Tor</div>';
+      if (!st.vpnTorAvailable) {
+        h += '<div class="warnbox">Tor не найден. ORVYN не скачивает исполняемые файлы молча: установи Tor Expert Bundle или Tor Browser либо укажи путь к tor.exe.<div style="margin-top:7px"><button class="pbtn primary" data-a="vpnTorDownload">Скачать Tor</button></div></div>';
+      }
+      h += '<div class="sform"><div class="l1">tor.exe</div><div class="fline"><input id="vpntorpath" spellcheck="false" placeholder="найти автоматически" value="' + esc(st.vpnTorPath || "") + '"><button class="pbtn" data-a="vpnTorPath">Сохранить</button></div></div>';
+      if (st.vpnTorAvailable) {
+        h += '<div class="sform"><div class="l1">Страна выхода</div><div class="fline"><input id="vpncountry" maxlength="2" spellcheck="false" placeholder="любая" value="' + esc(st.vpnCountry || "") + '"><button class="pbtn" data-a="vpnCountry">Сохранить</button></div><div class="note">Две латинские буквы: DE, US, NL. Пусто — любая страна.</div></div>';
+        h += '<div class="sform"><div class="fline" style="flex-wrap:wrap"><button class="pbtn" data-a="vpnTorRestart" ' + (st.vpnBusy ? "disabled" : "") + '>Перезапустить Tor</button><button class="pbtn" data-a="vpnPrivateTor">Приватное окно Tor</button></div></div>';
+      }
+      h += '<div class="sect">Свой SOCKS5-прокси</div>';
+      h += '<div class="sform"><div class="fline" style="flex-wrap:wrap"><input id="vpnproxyhost" spellcheck="false" placeholder="127.0.0.1" value="' + esc(st.vpnProxyHost || "") + '"><input id="vpnproxyport" maxlength="5" inputmode="numeric" placeholder="1080" value="' + esc(st.vpnProxyPort || "") + '"><button class="pbtn" data-a="vpnProxySave">Сохранить</button></div><div class="note">SOCKS5 без авторизации. Прокси не проверяется автоматически: ошибка соединения видна на странице, трафик не уходит напрямую.</div></div>';
+      if (st.vpnPrivateTor) h += '<div class="pstat ok">Приватное окно: временный профиль, только Tor, очистка при закрытии.</div>';
+      if (st.status) h += '<div class="pstat ok">' + esc(st.status) + '</div>';
+    }
+
     if (st.panel === "extensions") {
       h += '<div class="phead"><span class="t">Расширения</span><span class="act" data-a="close">Закрыть</span></div>';
       h += '<div class="ushero"><span class="usic">' + I.extensions + '</span><div>' +
@@ -6300,6 +6371,7 @@
 
       h += '<div class="setsec" data-sec="sites">';
       h += '<div class="sect">Сайты и система</div>';
+      h += '<div class="item" data-a="vpn"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">VPN и Tor</div><div class="l2">' + (st.vpnRoute === "warp" ? "WARP" : (st.vpnRoute === "tor" ? "Tor" : "выключен")) + (st.vpnActive ? " · защищено" : "") + '</div></div></div>';
       h += '<div class="item" data-a="warp"><span class="ic">' + I.shield + '</span><div class="body"><div class="l1">Cloudflare WARP</div><div class="l2">' + (st.warpStatus === "Connected" ? "подключён" : (st.warpAvailable ? "отключён" : "не установлен")) + '</div></div></div>';
       h += '<div class="item" data-a="devtools" data-adv="1"><span class="ic">' + I.code + '</span><div class="body"><div class="l1">DevTools</div><div class="l2">Ctrl+Shift+I</div></div></div>';
       h += '<div class="item" data-a="about"><span class="ic">' + I.info + '</span><div class="body"><div class="l1">О браузере</div></div></div>';
@@ -6672,6 +6744,27 @@
           if (v) { ipc({ cmd: "set", key: "msFastAdd", value: v }); el2.value = ""; }
         }
         else if (a === "msCurrent") ipc({ cmd: "msExceptionTab", id: currentId() });
+        else if (a === "vpn") ipc({ cmd: "panel", name: "vpn" });
+        else if (a === "vpnWarp") ipc({ cmd: "vpn", action: "warp" });
+        else if (a === "vpnTor") ipc({ cmd: "vpn", action: "tor" });
+        else if (a === "vpnProxy") ipc({ cmd: "vpn", action: "proxy" });
+        else if (a === "vpnProxySave") {
+          const h = $("vpnproxyhost"), p = $("vpnproxyport");
+          ipc({ cmd: "vpn", action: "proxySave", host: h ? h.value : "", port: p ? p.value : "" });
+        }
+        else if (a === "vpnOff") ipc({ cmd: "vpn", action: "off" });
+        else if (a === "vpnCheck") ipc({ cmd: "vpn", action: "check" });
+        else if (a === "vpnTorRestart") ipc({ cmd: "vpn", action: "torRestart" });
+        else if (a === "vpnPrivateTor") ipc({ cmd: "vpn", action: "privateTor" });
+        else if (a === "vpnCountry") {
+          const el = $("vpncountry");
+          ipc({ cmd: "vpn", action: "country", value: el ? el.value : "" });
+        }
+        else if (a === "vpnTorPath") {
+          const el = $("vpntorpath");
+          ipc({ cmd: "vpn", action: "torPath", path: el ? el.value : "" });
+        }
+        else if (a === "vpnTorDownload") ipc({ cmd: "newTab", url: "https://www.torproject.org/download/tor/" });
         else if (a === "warp") ipc({ cmd: "panel", name: "warp" });
         else if (a === "warpConnect") ipc({ cmd: "warp", action: "connect" });
         else if (a === "warpDisconnect") ipc({ cmd: "warp", action: "disconnect" });
@@ -9340,6 +9433,9 @@
     profiles: [], guest: false,
     maximized: false, importBrowsers: [],
     warpAvailable: false, warpStatus: "Unknown", warpSince: 0, warpBusy: false, warpError: "", warpAuto: false,
+    vpnRoute: "off", vpnError: "", vpnBusy: false, vpnPort: null, vpnTorAvailable: false, vpnTorPath: "",
+    vpnProxyHost: "", vpnProxyPort: "",
+    vpnCountry: "", vpnPrivateTor: false, vpnConnections: 0, vpnBytesUp: 0, vpnBytesDown: 0, vpnUptime: 0,
     startupMs: 0,
     translateLang: "ru",
     aiOn: true, aiSave: true, aiBusy: false, aiError: "", aiModel: "GPT-OSS 20B", aiMessages: [], aiContextChars: 0,

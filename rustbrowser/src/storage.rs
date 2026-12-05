@@ -354,6 +354,15 @@ pub struct Settings {
     pub sync_status: String,
     /// ORVYN WARP: подключать WARP при запуске ORVYN (только с согласия).
     pub warp_auto: bool,
+    /// VPN-маршрут ORVYN: "off", "warp" или "tor". По умолчанию выключен.
+    pub vpn_route: String,
+    /// Страна выхода Tor (двухбуквенный код) или пусто — любая.
+    pub vpn_country: String,
+    /// Путь к tor.exe. Пусто — искать в стандартных местах.
+    pub vpn_tor_path: String,
+    /// Свой SOCKS5-прокси для VPN-маршрута.
+    pub vpn_proxy_host: String,
+    pub vpn_proxy_port: String,
     /// Язык, на который переводить страницы (код Google Translate).
     pub translate_lang: String,
     /// ORVYN AI включён.
@@ -556,6 +565,11 @@ impl Default for Settings {
             profile_status: "Активен".to_string(),
             sync_status: "Отключена".to_string(),
             warp_auto: false,
+            vpn_route: "off".to_string(),
+            vpn_country: String::new(),
+            vpn_tor_path: String::new(),
+            vpn_proxy_host: String::new(),
+            vpn_proxy_port: String::new(),
             translate_lang: "ru".to_string(),
             ai_on: true,
             ai_save: true,

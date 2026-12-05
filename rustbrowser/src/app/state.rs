@@ -50,6 +50,7 @@ impl App {
             self.store.settings.ui_style == "firefox",
             Ordering::Relaxed,
         );
+        let vpn_status = self.vpn.status();
         let chrome_rows = self.chrome_rows();
         let tabs: Vec<Value> = self
             .tabs
@@ -467,6 +468,20 @@ impl App {
             "warpError": self.warp_error,
             "warpAuto": self.store.settings.warp_auto,
             "vpnActive": self.vpn_proxy_port.is_some(),
+            "vpnRoute": self.vpn_route,
+            "vpnError": self.vpn_error,
+            "vpnBusy": self.vpn_busy,
+            "vpnPort": vpn_status.port,
+            "vpnTorAvailable": self.vpn_tor_available,
+            "vpnTorPath": self.store.settings.vpn_tor_path,
+            "vpnProxyHost": self.store.settings.vpn_proxy_host,
+            "vpnProxyPort": self.store.settings.vpn_proxy_port,
+            "vpnCountry": self.vpn_country,
+            "vpnPrivateTor": self.private_tor,
+            "vpnConnections": vpn_status.active,
+            "vpnBytesUp": vpn_status.bytes_up,
+            "vpnBytesDown": vpn_status.bytes_down,
+            "vpnUptime": self.vpn_started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0),
             "translateLang": self.store.settings.translate_lang,
             "vaultExists": self.vault_exists,
             "recovery": self.recovery,

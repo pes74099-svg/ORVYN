@@ -362,31 +362,50 @@ impl App {
                 }
             }
             UserEvent::VpnProxy(port) => {
-                if self.vpn_proxy_port != port {
-                    self.vpn_proxy_port = port;
-                    // WebView2 фиксирует прокси при создании окружения: обычный reload
-                    // не сменит маршрут. Пересоздаём вкладки в контексте с новым прокси.
-                    let idxs: Vec<usize> = self
-                        .tabs
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, t)| t.webview.is_some() && !matches!(&t.kind, TabKind::Search(_)))
-                        .map(|(i, _)| i)
-                        .collect();
-                    for i in idxs {
-                        // Смена VPN-прокси пересоздаёт WebView. Снимаем фокус
-                        // до destroy — иначе TSF-поток ctfmon.exe может упасть.
-                        if let Some(wv) = self.tabs[i].webview.take() {
-                            self.retire_webview(wv);
+                if self.vpn_route == "tor" {
+                    // Пока выбран Tor, статус WARP не должен переключать маршрут.
+                    return;
+                }
+                match port {
+                    Some(p) => {
+                        self.vpn_route = "warp".to_string();
+                        self.vpn_busy = false;
+                        self.vpn_apply_forwarder(vpn::Route::Warp { port: p }, "WARP");
+                    }
+                    None => {
+                        if self.vpn_route == "warp" {
+                            // WARP пропал: kill switch. Не отправляем трафик
+                            // напрямую молча — пользователь решает сам.
+                            self.vpn_busy = false;
+                            self.vpn_error =
+                                "WARP отключён. Трафик не идёт напрямую (kill switch)."
+                                    .to_string();
+                            self.status = self.vpn_error.clone();
+                            self.refresh();
+                        } else if self.vpn_route == "off" {
+                            let _ = self.vpn.set_route(vpn::Route::Direct);
+                            self.apply_vpn_port(None);
                         }
-                        self.ensure_loaded(i);
                     }
-                    if let Some(p) = port {
-                        self.prepare_vpn_ctx(p);
-                    } else {
-                        self.vpn_context = None;
+                }
+            }
+            UserEvent::VpnTor(res) => {
+                self.vpn_busy = false;
+                match res {
+                    Ok(tor) => {
+                        let port = tor.port();
+                        self.vpn_tor = Some(tor);
+                        self.vpn_error.clear();
+                        self.vpn_apply_forwarder(vpn::Route::Tor { port }, "Tor");
+                        if self.private_tor {
+                            self.vpn_apply_pending_url();
+                        }
                     }
-                    self.refresh();
+                    Err(e) => {
+                        self.vpn_error = e.clone();
+                        self.status = e;
+                        self.refresh();
+                    }
                 }
             }
             UserEvent::WarpAction(res) => {
