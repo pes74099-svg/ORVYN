@@ -3,8 +3,8 @@
 param(
   [Parameter(Mandatory=$true)][string]$Out,
   [string]$ProcessName = "ORVYN",
-  [int]$Width = 1280,
-  [int]$Height = 800,
+  [int]$Width = 1362,
+  [int]$Height = 862,
   [int]$DelayMs = 180
 )
 
@@ -29,6 +29,9 @@ public class OrvynCapture {
   public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
@@ -52,25 +55,54 @@ public class OrvynCapture {
 
   public static RECT Bounds(IntPtr h) {
     RECT r;
-    if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) == 0 && r.Right > r.Left && r.Bottom > r.Top) return r;
+    // Baseline снят по GetWindowRect (включая 1 px рамки). DWM extended
+    // bounds меньше на невидимую рамку, из-за чего размеры не совпадали.
     GetWindowRect(h, out r);
+    if (r.Right > r.Left && r.Bottom > r.Top) return r;
+    if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) == 0 && r.Right > r.Left && r.Bottom > r.Top) return r;
+    return r;
+  }
+
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
+
+  // Только клиентская область: невидимые 8 px рамки окна прозрачны,
+  // и CopyFromScreen иначе захватывает чужие окна за ними.
+  public static RECT ClientBounds(IntPtr h) {
+    RECT c; GetClientRect(h, out c);
+    POINT p; p.X = 0; p.Y = 0; ClientToScreen(h, ref p);
+    RECT r;
+    r.Left = p.X; r.Top = p.Y;
+    r.Right = p.X + (c.Right - c.Left);
+    r.Bottom = p.Y + (c.Bottom - c.Top);
     return r;
   }
 
   public static void Prepare(IntPtr h, int width, int height) {
     ShowWindow(h, 9);
-    SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0002 | 0x0004);
+    SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0004 | 0x0040); // NOZORDER | SHOWWINDOW
     SwitchToThisWindow(h, true);
+    // Foreground lock: attach to the current foreground thread so
+    // SetForegroundWindow is allowed even when another app (or another
+    // ORVYN instance) currently owns the foreground.
+    IntPtr fg = GetForegroundWindow();
+    uint fgPid;
+    uint fgThread = GetWindowThreadProcessId(fg, out fgPid);
+    uint myThread = GetCurrentThreadId();
+    bool attached = fgThread != 0 && fgThread != myThread && AttachThreadInput(myThread, fgThread, true);
+    BringWindowToTop(h);
     SetForegroundWindow(h);
+    if (attached) AttachThreadInput(myThread, fgThread, false);
     System.Threading.Thread.Sleep(180);
   }
   public static void Capture(IntPtr h, string path, int width, int height) {
     ShowWindow(h, 9); // SW_RESTORE
-    SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0002 | 0x0004); // NOMOVE | NOZORDER
+    SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x0004 | 0x0040); // NOZORDER | SHOWWINDOW
     SwitchToThisWindow(h, true);
     SetForegroundWindow(h);
     System.Threading.Thread.Sleep(180);
-    RECT r = Bounds(h);
+    RECT r = ClientBounds(h);
     int w = Math.Max(1, r.Right - r.Left);
     int hgt = Math.Max(1, r.Bottom - r.Top);
     using (var bmp = new Bitmap(w, hgt, PixelFormat.Format32bppArgb)) {
@@ -83,7 +115,15 @@ public class OrvynCapture {
 }
 "@ -ReferencedAssemblies System.Drawing
 
-$p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
+$p = Get-CimInstance Win32_Process -Filter "Name='$ProcessName.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -match "--profile\s+qa-master" } |
+  ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } |
+  Select-Object -First 1
+if (-not $p) {
+  # Fallback: newest instance, not the user's long-running browser.
+  $p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue |
+    Sort-Object StartTime -Descending | Select-Object -First 1
+}
 if (-not $p) { throw "ORVYN process not found" }
 $hwnd = $p.MainWindowHandle
 if ($hwnd -eq [IntPtr]::Zero) { $hwnd = [OrvynCapture]::FindByPid($p.Id) }

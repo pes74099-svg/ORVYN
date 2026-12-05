@@ -69,7 +69,16 @@ public class FlashCap {
 }
 "@ -ReferencedAssemblies System.Drawing
 
-$p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+$p = Get-CimInstance Win32_Process -Filter "Name='$ProcessName.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -match "--profile\s+qa-master" } |
+  ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } |
+  Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
+  Select-Object -First 1
+if (-not $p) {
+  $p = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
+    Sort-Object StartTime -Descending | Select-Object -First 1
+}
 if (-not $p) { Write-Warning "ORVYN not found"; exit 1 }
 $hwnd = $p.MainWindowHandle
 [FlashCap]::Prepare($hwnd, $Width, $Height)

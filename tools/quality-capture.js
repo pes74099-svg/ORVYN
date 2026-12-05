@@ -77,6 +77,17 @@ async function shot(name) {
   const presets = ["firefox", "apple"];
 
   await cmd({ cmd: "themePreset", id: "chrome" });
+  // Seasonal decorations off: baseline 1.3.2 снят вне зимнего сезона, а
+  // снег/ёлка/гирлянда/частицы ещё и анимированы. Для сравнения нужен
+  // стабильный базовый интерфейс, иначе каждый кадр отличается.
+  for (const [key, value] of [
+    ["winterAuto", false], ["winterOn", false], ["garlandMode", "off"],
+    ["treeOn", false], ["countdownOn", false], ["frostOn", false],
+    ["particles", false], ["decorSettle", false],
+  ]) {
+    await cmd({ cmd: "set", key, value });
+  }
+  await sleep(400);
   // Даем newtab-анимации (сезонный бейдж) стабилизироваться до первого кадра.
   await sleep(2000);
 
