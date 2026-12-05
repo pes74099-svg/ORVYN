@@ -1526,7 +1526,9 @@ fn inject_script_ex(
     }}
   }}, true);
 }})();
+{winter}
 "##,
+        winter = crate::winter::light_js(settings),
         hosts = hosts,
         selectors = selectors,
         paths = paths,

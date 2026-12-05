@@ -271,7 +271,9 @@
        2 px срезаются, и дуги гирлянды выглядят обрезанными. */
     position: fixed; left: 2px; right: 2px; top: 2px; height: 18px; z-index: 4;
     pointer-events: none; opacity: 0; transition: opacity .4s var(--ease-out);
-    contain: strict;
+    /* Без paint-containment: мягкий свет от лампочек должен выходить за
+       пределы полосы и падать на вкладки. */
+    contain: layout style;
     background-image: var(--g-wire-img, linear-gradient(transparent, transparent));
     background-size: var(--g-step, 56px) 18px;
     background-position: 0 0; background-repeat: repeat-x;
@@ -284,13 +286,26 @@
     background-repeat: repeat-x; background-size: var(--g-step, 56px) 18px;
     will-change: opacity;
   }
-  #garland::before { background-image: var(--g-img1, none); background-position: 0 0; }
-  #garland::after { background-image: var(--g-img2, none); background-position: 0 0; }
+  /* Свет: два drop-shadow на слой. Первый — плотный ореол вокруг стекла,
+     второй — широкое пятно, которое ложится на полосу вкладок. Тень
+     считается по альфе лампочек, поэтому повтор плитки не даёт швов. */
+  #garland::before {
+    background-image: var(--g-img1, none); background-position: 0 0;
+    filter: drop-shadow(0 4px 7px var(--g-glow1, transparent))
+            drop-shadow(0 14px 22px var(--g-glow1, transparent));
+  }
+  #garland::after {
+    background-image: var(--g-img2, none); background-position: 0 0;
+    filter: drop-shadow(0 4px 7px var(--g-glow2, transparent))
+            drop-shadow(0 14px 22px var(--g-glow2, transparent));
+  }
   /* Третий цвет для «разноцветной»: средняя лампа на шаг. */
   #garland .galt {
     position: absolute; inset: 0; background-repeat: repeat-x;
     background-size: var(--g-step, 56px) 18px; background-position: 0 0;
     background-image: var(--g-img3, none); opacity: 0; pointer-events: none;
+    filter: drop-shadow(0 4px 7px var(--g-glow3, transparent))
+            drop-shadow(0 14px 22px var(--g-glow3, transparent));
   }
   body.gmulti #garland .galt { opacity: .97; }
   body.gmulti.ganim-fade #garland .galt { animation: garlandFadeB 7.6s ease-in-out infinite -.9s; }
@@ -4408,19 +4423,25 @@
   // а JavaScript в простое не крутится.
   function garlandWireUrl(step, wire) {
     const sag = Math.max(4, Math.min(9, step * 0.16));
-    // Две нити: серебристый провод и тонкая золотая мишура чуть ниже.
-    // Пунктир мишуры повторяется в плитке, поэтому стык не виден.
+    const n = (v) => Number(v).toFixed(2);
+    const mid = n(step / 2);
+    // Тень, сам провод, тонкий блик и золотая мишура. Провод повторяется
+    // в плитке, поэтому стык не виден.
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
       '" height="18" viewBox="0 0 ' + step + ' 18">' +
-      '<path d="M0 2 Q ' + (step / 2).toFixed(2) + ' ' + (2 + sag * 2).toFixed(2) +
-      ' ' + step + ' 2" fill="none" stroke="' + wire + '" stroke-width="1"/>' +
-      '<path d="M0 4.2 Q ' + (step / 2).toFixed(2) + ' ' + (4.2 + sag * 1.7).toFixed(2) +
-      ' ' + step + ' 4.2" fill="none" stroke="#d9b45b" stroke-width="1.1" opacity=".42" stroke-dasharray="2.5 4.5"/>' +
-      '<circle cx="0" cy="2" r=".85" fill="#f0cf7a" opacity=".55"/>' +
-      '<circle cx="' + step + '" cy="2" r=".85" fill="#f0cf7a" opacity=".55"/></svg>';
+      '<path d="M0 2.7 Q ' + mid + ' ' + n(2.7 + sag * 2) + ' ' + step +
+      ' 2.7" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.5"/>' +
+      '<path d="M0 2 Q ' + mid + ' ' + n(2 + sag * 2) + ' ' + step +
+      ' 2" fill="none" stroke="' + wire + '" stroke-width="1.05"/>' +
+      '<path d="M0 1.55 Q ' + mid + ' ' + n(1.55 + sag * 2) + ' ' + step +
+      ' 1.55" fill="none" stroke="rgba(255,255,255,.16)" stroke-width=".45"/>' +
+      '<path d="M0 4.3 Q ' + mid + ' ' + n(4.3 + sag * 1.7) + ' ' + step +
+      ' 4.3" fill="none" stroke="#d9b45b" stroke-width="1.1" opacity=".38" stroke-dasharray="2.5 4.5"/>' +
+      '<circle cx="0" cy="2" r=".9" fill="#f0cf7a" opacity=".5"/>' +
+      '<circle cx="' + step + '" cy="2" r=".9" fill="#f0cf7a" opacity=".5"/></svg>';
     return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   }
-  function garlandBulbUrl(shape, color, step, gsz, pos) {
+  function garlandBulbUrl(shape, color, step, gsz, pos, wire) {
     const s = Math.max(.6, Math.min(1.6, gsz));
     const sag = Math.max(4, Math.min(9, step * 0.16));
     const cx = step * pos;
@@ -4437,44 +4458,90 @@
         const rr = i % 2 ? r * 0.46 : r;
         pts.push(n(cx + Math.cos(a) * rr) + "," + n(cy + Math.sin(a) * rr));
       }
-      body = '<polygon points="' + pts.join(" ") + '" fill="' + color + '"/>';
+      body = '<polygon points="' + pts.join(" ") +
+        '" fill="url(#glass)" stroke="' + color + '" stroke-width=".35"/>' +
+        '<polygon points="' + pts.join(" ") +
+        '" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".3"/>';
     } else if (shape === "candle") {
       body = '<rect x="' + n(cx - 1.55 * s) + '" y="' + n(cy - 1.5 * s) +
-        '" width="' + n(3.1 * s) + '" height="' + n(5.2 * s) + '" rx="0.6" fill="' + color + '"/>' +
+        '" width="' + n(3.1 * s) + '" height="' + n(5.2 * s) + '" rx="0.6" fill="url(#glass)"/>' +
+        '<rect x="' + n(cx - 1.55 * s) + '" y="' + n(cy + 2.6 * s) +
+        '" width="' + n(3.1 * s) + '" height="' + n(0.7 * s) + '" rx="0.3" fill="#6b5a45"/>' +
         '<ellipse cx="' + n(cx) + '" cy="' + n(cy - 2.8 * s) + '" rx="' + n(1.0 * s) +
-        '" ry="' + n(1.6 * s) + '" fill="#ffd166"/>';
+        '" ry="' + n(1.7 * s) + '" fill="#ffd166"/>' +
+        '<ellipse cx="' + n(cx) + '" cy="' + n(cy - 2.4 * s) + '" rx="' + n(0.4 * s) +
+        '" ry="' + n(0.8 * s) + '" fill="#fff6d0"/>';
     } else if (shape === "snowflake") {
       let arms = "";
       for (let i = 0; i < 6; i++) {
         const a = i * Math.PI / 3;
         arms += '<line x1="' + n(cx) + '" y1="' + n(cy) + '" x2="' +
           n(cx + Math.cos(a) * r * 1.12) + '" y2="' + n(cy + Math.sin(a) * r * 1.12) + '"/>';
+        const bx = cx + Math.cos(a) * r * 0.72;
+        const by = cy + Math.sin(a) * r * 0.72;
+        for (const d of [-0.6, 0.6]) {
+          arms += '<line x1="' + n(bx) + '" y1="' + n(by) + '" x2="' +
+            n(bx + Math.cos(a + d) * r * 0.35) + '" y2="' +
+            n(by + Math.sin(a + d) * r * 0.35) + '"/>';
+        }
       }
-      body = '<g stroke="' + color + '" stroke-width="' + n(1.05 * s) +
-        '" stroke-linecap="round">' + arms + '</g><circle cx="' + n(cx) + '" cy="' + n(cy) +
-        '" r="' + n(0.85 * s) + '" fill="' + color + '"/>';
+      body = '<g stroke="' + color + '" stroke-width="' + n(1.0 * s) +
+        '" stroke-linecap="round">' + arms + '</g>' +
+        '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(0.85 * s) +
+        '" fill="#fff" opacity=".75"/>';
     } else if (shape === "ball") {
       body = '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(3.0 * s) +
-        '" fill="' + color + '"/><circle cx="' + n(cx - 1.0 * s) + '" cy="' + n(cy - 1.1 * s) +
-        '" r="' + n(0.75 * s) + '" fill="#fff" opacity=".6"/>';
+        '" fill="url(#glass)" stroke="' + color + '" stroke-width=".35"/>' +
+        '<ellipse cx="' + n(cx - 1.0 * s) + '" cy="' + n(cy - 1.15 * s) + '" rx="' + n(0.75 * s) +
+        '" ry="' + n(0.55 * s) + '" fill="#fff" opacity=".7" transform="rotate(-25 ' +
+        n(cx - 1.0 * s) + ' ' + n(cy - 1.15 * s) + ')"/>';
     } else {
-      body = '<rect x="' + n(cx - 0.85 * s) + '" y="' + n(cy - 2.9 * s) +
-        '" width="' + n(1.7 * s) + '" height="' + n(1.1 * s) + '" rx="0.35" fill="#4a4034"/>' +
+      body = '<rect x="' + n(cx - 1.05 * s) + '" y="' + n(cy - 2.95 * s) +
+        '" width="' + n(2.1 * s) + '" height="' + n(1.25 * s) + '" rx="0.3" fill="url(#cap)"/>' +
+        '<line x1="' + n(cx - 0.8 * s) + '" y1="' + n(cy - 2.55 * s) + '" x2="' + n(cx + 0.8 * s) +
+        '" y2="' + n(cy - 2.55 * s) + '" stroke="#d9c39a" stroke-width=".35" opacity=".5"/>' +
         '<ellipse cx="' + n(cx) + '" cy="' + n(cy + 0.15 * s) + '" rx="' + n(1.95 * s) +
-        '" ry="' + n(2.5 * s) + '" fill="' + color + '"/>' +
-        '<ellipse cx="' + n(cx - 0.55 * s) + '" cy="' + n(cy - 0.35 * s) + '" rx="' + n(0.55 * s) +
-        '" ry="' + n(0.85 * s) + '" fill="#fff" opacity=".55"/>';
+        '" ry="' + n(2.5 * s) + '" fill="url(#glass)"/>' +
+        '<ellipse cx="' + n(cx) + '" cy="' + n(cy + 0.15 * s) + '" rx="' + n(1.95 * s) +
+        '" ry="' + n(2.5 * s) + '" fill="url(#shade)"/>' +
+        '<ellipse cx="' + n(cx - 0.55 * s) + '" cy="' + n(cy - 0.4 * s) + '" rx="' + n(0.55 * s) +
+        '" ry="' + n(0.85 * s) + '" fill="#fff" opacity=".68"/>' +
+        '<path d="M ' + n(cx - 0.55 * s) + ' ' + n(cy + 0.8 * s) + ' L ' + n(cx - 0.2 * s) + ' ' +
+        n(cy - 0.3 * s) + ' L ' + n(cx + 0.2 * s) + ' ' + n(cy + 0.8 * s) + ' L ' + n(cx + 0.55 * s) +
+        ' ' + n(cy - 0.3 * s) + '" fill="none" stroke="#fff6d0" stroke-width=".42" opacity=".8"/>';
     }
-    const glow = Math.min(7.2, 5.4 * s);
+    const hookEnd = cy - (shape === "classic" ? 2.95 : shape === "ball" ? 3.0 : shape === "candle" ? 1.5 : 0.6) * s;
+    const hook = '<line x1="' + n(cx) + '" y1="' + n(wy) + '" x2="' + n(cx) + '" y2="' +
+      n(hookEnd) + '" stroke="' + wire + '" stroke-width=".8" opacity=".9"/>';
+    const glow = 2.6 * s;
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
       '" height="18" viewBox="0 0 ' + step + ' 18">' +
-      '<defs><radialGradient id="gl"><stop offset="0" stop-color="' + color +
-      '" stop-opacity=".5"/><stop offset=".55" stop-color="' + color +
+      '<defs>' +
+      '<radialGradient id="glow"><stop offset="0" stop-color="' + color +
+      '" stop-opacity=".55"/><stop offset=".55" stop-color="' + color +
       '" stop-opacity=".16"/><stop offset="1" stop-color="' + color +
-      '" stop-opacity="0"/></radialGradient></defs>' +
-      '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(glow) + '" fill="url(#gl)"/>' +
-      body + '</svg>';
+      '" stop-opacity="0"/></radialGradient>' +
+      '<radialGradient id="glass" cx="35%" cy="30%" r="72%">' +
+      '<stop offset="0" stop-color="#fff" stop-opacity=".9"/>' +
+      '<stop offset=".32" stop-color="' + color + '"/>' +
+      '<stop offset="1" stop-color="' + color + '"/></radialGradient>' +
+      '<radialGradient id="shade" cx="38%" cy="32%" r="72%">' +
+      '<stop offset="0" stop-color="#000" stop-opacity="0"/>' +
+      '<stop offset=".6" stop-color="#000" stop-opacity="0"/>' +
+      '<stop offset="1" stop-color="#000" stop-opacity=".28"/></radialGradient>' +
+      '<linearGradient id="cap" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0" stop-color="#9a805e"/><stop offset=".45" stop-color="#5b4a36"/>' +
+      '<stop offset="1" stop-color="#2b241c"/></linearGradient>' +
+      '</defs>' +
+      '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(glow) + '" fill="url(#glow)"/>' +
+      hook + body + '</svg>';
     return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+  }
+
+  // Цвет лампочки с прозрачностью для мягкого света.
+  function garlandRgba(hex, a) {
+    const v = parseInt(String(hex).replace("#", ""), 16);
+    return "rgba(" + ((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255) + "," + a + ")";
   }
 
   // Стиль гирлянды: цвет, форма лампочек и режим анимации.
@@ -4502,9 +4569,14 @@
       // Провод: на тёмной теме светлее фона, на светлой — холодный серый.
       const wire = light ? "rgba(54,76,104,.28)" : "rgba(255,255,255,.22)";
       garlandEl.style.setProperty("--g-wire-img", garlandWireUrl(gst, wire));
-      garlandEl.style.setProperty("--g-img1", garlandBulbUrl(shape, c1, gst, gsz, 0.25));
-      garlandEl.style.setProperty("--g-img2", garlandBulbUrl(shape, c2, gst, gsz, 0.75));
-      garlandEl.style.setProperty("--g-img3", garlandBulbUrl(shape, c3, gst, gsz, 0.5));
+      garlandEl.style.setProperty("--g-img1", garlandBulbUrl(shape, c1, gst, gsz, 0.25, wire));
+      garlandEl.style.setProperty("--g-img2", garlandBulbUrl(shape, c2, gst, gsz, 0.75, wire));
+      garlandEl.style.setProperty("--g-img3", garlandBulbUrl(shape, c3, gst, gsz, 0.5, wire));
+      // Свет: на тёмной теме чуть сильнее, на светлой — сдержаннее.
+      const glowA = (0.32 + (b / 100) * 0.32) * (light ? 0.75 : 1);
+      garlandEl.style.setProperty("--g-glow1", garlandRgba(c1, glowA));
+      garlandEl.style.setProperty("--g-glow2", garlandRgba(c2, glowA));
+      garlandEl.style.setProperty("--g-glow3", garlandRgba(c3, glowA));
       document.body.classList.toggle("gmulti", mode === "multi");
       ["steady", "blink", "chase", "fade", "random"].forEach((m) => {
         document.body.classList.toggle("ganim-" + m, anim === m);

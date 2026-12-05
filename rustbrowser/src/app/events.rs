@@ -10,6 +10,11 @@ impl App {
             UserEvent::Chrome(raw) => self.on_chrome(&raw),
             UserEvent::Page(id, pane, raw) => self.on_page(id, pane, &raw),
             UserEvent::Loaded { id, pane, url, done } => {
+                // Стартовый скрипт вкладки мог быть собран до последней смены
+                // настроек гирлянды: после загрузки накладываем актуальный свет.
+                if done {
+                    self.refresh_winter_light_tab(id, pane);
+                }
                 if pane == 1 {
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
                         if let Some(sp) = t.split.as_mut() {

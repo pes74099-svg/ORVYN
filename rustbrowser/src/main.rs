@@ -25,6 +25,7 @@ mod userscripts_catalog;
 mod userscripts_install;
 mod vault;
 mod webview_loader;
+mod winter;
 
 use std::ffi::CString;
 use windows::core::PCSTR;
