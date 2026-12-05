@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub const BRAND: &str = "ORVYN";
 pub const MUTEX_NAME_BASE: &str = "Local\\ORVYN.SingleInstance.v1";
-pub const WINDOW_TITLE: &str = "ORVYN 1.3.1";
+pub const WINDOW_TITLE: &str = "ORVYN 1.3.2";
 /// Метка WM_COPYDATA: второй экземпляр передаёт ссылку уже открытому окну.
 pub const URL_COPYDATA_MAGIC: usize = 0x4F52_5552; // "ORUR"
 
