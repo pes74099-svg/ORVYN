@@ -2796,7 +2796,8 @@
         if (pin) pin.title = t.pinned ? "Открепить" : "Закрепить";
         if (t.url && !t.url.startsWith("orvyn://")) el.dataset.tabUrl = t.url;
         else delete el.dataset.tabUrl;
-        el.title = (t.title || "") + (t.group ? " · группа: " + t.group : "") + " · ПКМ — меню вкладки";
+        // Подсказку с «ПКМ — меню вкладки» не показываем: жест и так
+        // очевиден, а чёрный пузырёк над вкладкой только мешал.
       });
       lastTabsSig = sig;
       window._tabIds = new Set(next.map((t) => t.id));
@@ -2898,7 +2899,7 @@
         }
         ipc({ cmd: "moveTab", id: id, index: index });
       };
-      el.title = (t.title || "") + (t.group ? " · группа: " + t.group : "") + " · ПКМ — меню вкладки";
+      // Без подсказки про ПКМ: она дублировала очевидный жест.
       if (t.active) activeEl = el;
       list.appendChild(el);
     }
