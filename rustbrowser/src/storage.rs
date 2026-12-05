@@ -50,6 +50,10 @@ pub struct HistoryEntry {
 pub struct Bookmark {
     pub url: String,
     pub title: String,
+    /// Папка источника при импорте. Пустая строка — закладка без папки.
+    /// Поле добавлено с serde-default, старые store.json читаются как есть.
+    #[serde(default)]
+    pub folder: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -148,6 +152,8 @@ pub struct Settings {
     pub winter_on: bool,
     /// Накопление снега на верхних кромках вкладок/тулбара/адресной строки.
     pub decor_settle: bool,
+    /// Двигать снег на нижней кромке хрома мышью (сугробы, лавины).
+    pub snow_drag: bool,
     /// Максимальная толщина накопления, px (1–6).
     pub decor_thickness: u32,
     /// Скорость таяния (0–100): больше — быстрее исчезает.
@@ -176,6 +182,8 @@ pub struct Settings {
     pub garland_step: u32,
     /// Ёлка в углу новой вкладки.
     pub tree_on: bool,
+    /// Стиль ёлки: real|simple.
+    pub tree_style: String,
     /// Сторона: left|right.
     pub tree_pos: String,
     /// Размер ёлки, % (60-160).
@@ -455,6 +463,7 @@ impl Default for Settings {
             winter_end: "01-14".to_string(),
             winter_on: false,
             decor_settle: true,
+            snow_drag: true,
             decor_thickness: 3,
             decor_melt: 20,
             plow_on: false,
@@ -469,6 +478,7 @@ impl Default for Settings {
             garland_size: 100,
             garland_step: 48,
             tree_on: true,
+            tree_style: "real".to_string(),
             tree_pos: "right".to_string(),
             tree_size: 100,
             tree_toys: 12,
@@ -698,6 +708,9 @@ impl Settings {
         self.tree_wind = self.tree_wind.min(100);
         if !matches!(self.tree_pos.as_str(), "left" | "right") {
             self.tree_pos = "right".to_string();
+        }
+        if !matches!(self.tree_style.as_str(), "real" | "simple") {
+            self.tree_style = "real".to_string();
         }
         if !matches!(self.tree_colors.as_str(), "warm" | "cold" | "multi") {
             self.tree_colors = "multi".to_string();
@@ -1340,6 +1353,7 @@ pub fn reset_section(s: &mut Settings, section: &str) -> bool {
             s.garland_shape = d.garland_shape.clone();
             s.garland_anim = d.garland_anim.clone();
             s.tree_on = d.tree_on;
+            s.tree_style = d.tree_style.clone();
             s.tree_pos = d.tree_pos.clone();
             s.tree_size = d.tree_size;
             s.tree_toys = d.tree_toys;
@@ -1779,6 +1793,14 @@ fn base_dir() -> PathBuf {
 pub fn data_dir() -> PathBuf {
     // Гость: БД, сейф, загрузки, userscripts и логи — во временной папке.
     guest_dir().unwrap_or_else(base_dir)
+}
+
+/// Временная папка для копий чужих SQLite-баз при импорте.
+/// Лежит в данных ORVYN, а не в системном %TEMP% на C:, и очищается импортёром.
+pub fn import_temp_dir() -> PathBuf {
+    let p = data_dir().join("tmp");
+    let _ = std::fs::create_dir_all(&p);
+    p
 }
 
 /// ID профиля по умолчанию: существующие данные в корне %APPDATA%\Orvyn
@@ -3071,6 +3093,7 @@ mod tests {
         st.bookmarks.push(Bookmark {
             url: "https://example.com".into(),
             title: "Example".into(),
+            folder: String::new(),
         });
         std::fs::write(&backup, serde_json::to_string(&st).unwrap()).unwrap();
         std::fs::write(&primary, "{ broken json").unwrap();

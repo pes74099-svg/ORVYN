@@ -144,6 +144,11 @@ fn configure(conn: &Connection) -> rusqlite::Result<()> {
 
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    // Папка закладки: старые базы получают колонку без потери данных.
+    let _ = conn.execute(
+        "ALTER TABLE bookmarks ADD COLUMN folder TEXT NOT NULL DEFAULT ''",
+        [],
+    );
     if version >= SCHEMA_VERSION {
         return Ok(());
     }
@@ -161,6 +166,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             url_key TEXT PRIMARY KEY,
             url     TEXT NOT NULL,
             title   TEXT NOT NULL DEFAULT '',
+            folder  TEXT NOT NULL DEFAULT '',
             added   INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS bookmarks_added ON bookmarks(added);
@@ -222,11 +228,12 @@ pub fn load_history(limit: usize) -> Result<Vec<HistoryEntry>, String> {
 pub fn load_bookmarks() -> Result<Vec<Bookmark>, String> {
     with(|conn| {
         let mut stmt =
-            conn.prepare("SELECT url, title FROM bookmarks ORDER BY added ASC, url ASC")?;
+            conn.prepare("SELECT url, title, folder FROM bookmarks ORDER BY added ASC, url ASC")?;
         let rows = stmt.query_map([], |r| {
             Ok(Bookmark {
                 url: r.get(0)?,
                 title: r.get(1)?,
+                folder: r.get(2)?,
             })
         })?;
         rows.collect()
@@ -265,7 +272,7 @@ fn add_history_conn(
 pub fn upsert_bookmark(url: &str, title: &str) {
     if let Err(e) = with(|conn| {
         conn.execute(
-            "INSERT INTO bookmarks(url_key, url, title, added) VALUES(?1, ?2, ?3, ?4)
+            "INSERT INTO bookmarks(url_key, url, title, folder, added) VALUES(?1, ?2, ?3, '', ?4)
              ON CONFLICT(url_key) DO UPDATE SET title = excluded.title",
             params![url.to_lowercase(), url, title, crate::storage::now() as i64],
         )?;
@@ -335,13 +342,14 @@ fn replace_bookmarks_conn(conn: &Connection, items: &[Bookmark]) -> rusqlite::Re
     {
         let base = crate::storage::now().saturating_sub(items.len() as u64);
         let mut stmt = tx.prepare(
-            "INSERT OR IGNORE INTO bookmarks(url_key, url, title, added) VALUES(?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO bookmarks(url_key, url, title, folder, added) VALUES(?1, ?2, ?3, ?4, ?5)",
         )?;
         for (i, b) in items.iter().enumerate() {
             stmt.execute(params![
                 b.url.to_lowercase(),
                 b.url,
                 b.title,
+                b.folder,
                 (base + i as u64) as i64
             ])?;
         }
@@ -425,10 +433,12 @@ mod tests {
             Bookmark {
                 url: "https://a.example".into(),
                 title: "A".into(),
+                folder: String::new(),
             },
             Bookmark {
                 url: "https://b.example".into(),
                 title: "B".into(),
+                folder: String::new(),
             },
         ];
         replace_bookmarks_conn(&conn, &items).unwrap();

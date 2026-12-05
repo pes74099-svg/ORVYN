@@ -63,6 +63,7 @@ mod tests {
         b.bookmarks = Some(vec![storage::Bookmark {
             url: "https://example.com".to_string(),
             title: "Example".to_string(),
+            folder: String::new(),
         }]);
         b.session = Some(vec![storage::SessionTab {
             url: "https://example.com".to_string(),

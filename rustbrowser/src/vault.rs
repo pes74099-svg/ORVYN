@@ -606,6 +606,45 @@ fn dpapi_unprotect(_blob: &[u8]) -> Result<Vec<u8>, String> {
     Err("DPAPI доступен только в Windows".to_string())
 }
 
+/// DPAPI без дополнительной энтропии. Нужен для чтения ключа Chromium
+/// (`Local State` -> `os_crypt.encrypted_key`), который защищён именно так.
+/// Это не обход защиты: расшифровать может только тот же пользователь Windows.
+#[cfg(windows)]
+pub(crate) fn dpapi_unprotect_raw(blob: &[u8]) -> Result<Vec<u8>, String> {
+    use windows::Win32::Foundation::LocalFree;
+    use windows::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: blob.len() as u32,
+        pbData: blob.as_ptr() as *mut u8,
+    };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        CryptUnprotectData(
+            &input,
+            None,
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        )
+        .map_err(|_| "Windows не смог расшифровать ключ браузера".to_string())?;
+        let data = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(
+            out.pbData as *mut core::ffi::c_void,
+        )));
+        Ok(data)
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn dpapi_unprotect_raw(_blob: &[u8]) -> Result<Vec<u8>, String> {
+    Err("DPAPI доступен только в Windows".to_string())
+}
+
 /// Подтверждение пользователя через Windows Hello / PIN. Возвращает понятную
 /// ошибку, если проверка недоступна — тогда интерфейс предложит основной пароль.
 pub fn confirm_user(reason: &str) -> Result<(), String> {

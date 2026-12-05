@@ -10,6 +10,7 @@ mod cleaner;
 mod clipboard;
 mod db;
 mod downloads;
+mod dragdrop;
 mod import;
 mod instance;
 mod logging;

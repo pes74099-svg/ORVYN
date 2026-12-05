@@ -2445,6 +2445,23 @@ impl App {
             }
         }
 
+        // Страховка от «мёртвых» кликов: chrome-WebView полноразмерный и
+        // прозрачный, поэтому при mode 0 активная страница обязана быть выше
+        // него, даже если режим не менялся (новая вкладка, повторный layout).
+        // Иначе страница видна, но весь ввод забирает прозрачный chrome.
+        if mode == 0 && !vf {
+            if let Some(wv) = self
+                .tabs
+                .get(self.active)
+                .filter(|t| !t.first_load)
+                .and_then(|t| t.webview.as_ref())
+            {
+                let _ = unsafe {
+                    SetWindowPos(wv.hwnd(), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                };
+            }
+        }
+
         // Правая панель активной вкладки. Размер задаём всегда (в т.ч. пока
         // скрыта), показываем только после первого кадра — как главную.
         let split_state = self.tabs.get(self.active).and_then(|t| {
@@ -2593,6 +2610,7 @@ impl App {
             .replace("{{FROST_ON}}", if s.frost_on { "true" } else { "false" })
             .replace("{{FIREWORKS_ON}}", if s.fireworks_on { "true" } else { "false" })
             .replace("{{TREE_ON}}", if s.tree_on { "true" } else { "false" })
+            .replace("{{TREE_STYLE}}", &s.tree_style)
             .replace("{{TREE_POS}}", &s.tree_pos)
             .replace("{{TREE_SIZE}}", &s.tree_size.to_string())
             .replace("{{TREE_TOYS}}", &s.tree_toys.to_string())
@@ -6397,7 +6415,11 @@ impl App {
             crate::db::remove_bookmark(&url);
         } else {
             crate::db::upsert_bookmark(&url, &title);
-            self.store.bookmarks.push(storage::Bookmark { url, title });
+            self.store.bookmarks.push(storage::Bookmark {
+                url,
+                title,
+                folder: String::new(),
+            });
         }
         storage::save(&self.store);
         self.refresh();
@@ -7070,6 +7092,7 @@ impl App {
             "winterAuto" => s.winter_auto = v,
             "winterOn" => s.winter_on = v,
             "decorSettle" => s.decor_settle = v,
+            "snowDrag" => s.snow_drag = v,
             "plowOn" => s.plow_on = v,
             "countdownOn" => s.countdown_on = v,
             "frostOn" => s.frost_on = v,
@@ -7655,6 +7678,10 @@ impl App {
                 self.store.settings.decor_settle = v.as_bool().unwrap_or(true);
                 self.decor_changed();
             }
+            "snowDrag" => {
+                self.store.settings.snow_drag = v.as_bool().unwrap_or(true);
+                self.refresh();
+            }
             "decorThickness" => {
                 let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(3);
                 self.store.settings.decor_thickness = (n as u32).clamp(1, 6);
@@ -7696,6 +7723,14 @@ impl App {
                 self.store.settings.tree_pos = match p {
                     "left" => "left",
                     _ => "right",
+                }.to_string();
+                self.reload_newtabs();
+            }
+            "treeStyle" => {
+                let c = v.as_str().unwrap_or("real");
+                self.store.settings.tree_style = match c {
+                    "simple" => "simple",
+                    _ => "real",
                 }.to_string();
                 self.reload_newtabs();
             }

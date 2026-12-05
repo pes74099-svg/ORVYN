@@ -535,7 +535,7 @@
   body.nytree-left #nytree { right: auto; left: 10px; }
   /* Кнопка «Настроить» живёт в правом нижнем углу — ёлку поднимаем выше. */
   body.style-chrome #nytree { bottom: 74px; right: 14px;
-    width: calc(210px * var(--tree-scale, 1)); height: calc(297px * var(--tree-scale, 1)); }
+    width: calc(210px * var(--tree-scale, 1)); height: calc(315px * var(--tree-scale, 1)); }
   body.style-chrome.nytree-left #nytree { bottom: 0; }
   /* Тень рисуем статичным эллипсом, а не filter: drop-shadow на анимируемом
      SVG — иначе браузер пересчитывает фильтр каждый кадр и ёлка подтормаживает. */
@@ -545,6 +545,12 @@
     background: radial-gradient(ellipse at center, rgba(0,0,0,.38), transparent 70%);
   }
   #nytree svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #nytree canvas {
+    display: block; width: 100%; height: 100%; border-radius: 8px;
+    pointer-events: auto; cursor: pointer; touch-action: manipulation;
+  }
+  #nytree:not(.toys-on) canvas { cursor: default; }
+  #nytree canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #nytree .tree-sway {
     transform-origin: 120px 340px;
     animation: treeSway 7.2s ease-in-out infinite alternate;
@@ -1132,7 +1138,7 @@
     body.style-chrome .tile .logo .ltr { font-size: 20px; }
     body.style-chrome .tile .ttl { width: 124px; max-width: 124px; font-size: 14px; }
     body.style-chrome .orb { width: 84px; height: 84px; }
-    body.style-chrome .wordmark { font-size: 11px; }
+    /* Широкое окно не должно уменьшать логотип: 28 px — базовый размер Chrome-пресета. */
 
     body.style-firefox .tiles { max-width: 1000px; gap: 14px 16px; }
     body.style-firefox .tile { width: 96px; height: 108px; }
@@ -1148,7 +1154,7 @@
   <div id="frost" aria-hidden="true"></div>
   <canvas id="fw" aria-hidden="true"></canvas>
   <canvas id="ntpSnow" aria-hidden="true"></canvas>
-  <div id="nytree" aria-hidden="true"></div>
+  <div id="nytree"></div>
   <div class="wrap">
     <div class="orb">
       <svg viewBox="0 0 78 78">
@@ -1239,6 +1245,7 @@
   const FROST_ON = {{FROST_ON}};
   const FIREWORKS_ON = {{FIREWORKS_ON}};
   const TREE_ON = {{TREE_ON}};
+  const TREE_STYLE = "{{TREE_STYLE}}";
   const TREE_POS = "{{TREE_POS}}";
   const TREE_SIZE = {{TREE_SIZE}};
   const TREE_TOYS = {{TREE_TOYS}};
@@ -2457,29 +2464,12 @@
     function collect() {
       // Канва больше не рисует «шапки» над прозрачными плитками: они висели
       // в воздухе. Зимний акцент даёт мягкий блик на самих кружках (CSS).
-      // Оставляем только места с реальной кромкой: верх поисковой строки и
-      // нижний край окна.
+      // Оставляем только реальную кромку поисковой строки: белая линия по
+      // нижнему краю окна выглядела как случайные пиксели и мешала.
       surfaces = [];
       const sf = document.getElementById("sf");
       if (sf) addSurface(sf, 1.1);
-      const bottom = addLine(0, innerWidth, innerHeight - 1, 1.1);
-      bottom.bottom = true;
       dirty = true;
-    }
-
-    // Синтетическая линия без элемента: низ окна.
-    function addLine(x0, x1, y, maxH) {
-      const n = Math.max(2, Math.ceil((x1 - x0) / STEP));
-      const s = {
-        el: null, maxH, n, hm: new Float32Array(n),
-        x0: Math.round(x0), y: Math.round(y)
-      };
-      for (let i = 0; i < n; i++) {
-        const w = 0.62 + 0.24 * Math.sin(i * 0.55) + 0.11 * Math.sin(i * 1.9 + 0.8);
-        s.hm[i] = Math.max(0, Math.min(maxH, maxH * w));
-      }
-      surfaces.push(s);
-      return s;
     }
 
     function positions() {
@@ -2663,7 +2653,10 @@
     window.__orvynNtpMelt = null;
     requestAnimationFrame(syncSnow);
 
-    // ---- ёлка в углу: слоистые ветви, снег, звезда, игрушки, подарки ----
+    // ---- ёлка в углу: canvas-рендер (real/simple), игрушки кликаются ----
+    // Рендер из прототипа for-tester: статичная ёлка в offscreen-канве,
+    // поверх неё гирлянда, качающиеся игрушки, звезда и снег. Один rAF,
+    // пауза при reduced-motion, скрытой вкладке и уходе за экран.
     (function buildTree() {
       const host = document.getElementById("nytree");
       if (!host) return;
@@ -2671,388 +2664,473 @@
       document.body.classList.toggle("nytree-on", active);
       document.body.classList.toggle("nytree-left", TREE_POS === "left");
       if (!active) return;
-      const light = document.body.classList.contains("light");
+
       const scale = Math.max(0.6, Math.min(1.6, (Number(TREE_SIZE) || 100) / 100));
       host.style.setProperty("--tree-scale", scale.toFixed(2));
-      const wind = Math.max(0, Math.min(100, Number(TREE_WIND) || 0));
-      const baseToy = 0.8 + (wind / 100) * 4.5;
-      host.style.setProperty("--tree-amp", (0.12 + (wind / 100) * 1.15).toFixed(2) + "deg");
-      host.style.setProperty("--toy-amp", baseToy.toFixed(2) + "deg");
-
-      const g1 = light ? "#2a7448" : "#0b3520";
-      const g2 = light ? "#57b875" : "#1f7a43";
-      const g3 = light ? "#86d6a1" : "#2f9a58";
-      const dark = light ? "#245f3b" : "#062415";
-      const pale = light ? "#ffffff" : "#f2f8ff";
+      const style = TREE_STYLE === "simple" ? "simple" : "real";
+      const windPower = Math.max(0, Math.min(100, Number(TREE_WIND) || 0)) / 100;
+      const toysN = Math.max(0, Math.min(24, Number(TREE_TOYS) || 0));
+      const RM = matchMedia("(prefers-reduced-motion: reduce)").matches
+        || document.body.classList.contains("noanim");
       const pal = TREE_COLORS === "cold"
-        ? ["#bfe6ff", "#e2f6ff", "#9fd8ff", "#d8f3ff"]
+        ? ["#bfe6ff", "#e2f6ff", "#9fd8ff", "#d8f3ff", "#ffffff"]
         : TREE_COLORS === "warm"
-          ? ["#ffd166", "#ffb347", "#ff8a5c", "#ffe9b0"]
-          : ["#ff6b6b", "#ffd166", "#5be3a5", "#7cc4ff", "#f39cff"];
+          ? ["#ffd166", "#ffb347", "#ff8a5c", "#ffe9b0", "#f7cf5c"]
+          : ["#d9363e", "#f0b429", "#4a90d9", "#e57fb0", "#e9eef5"];
 
-      const cx = 120;
-      const tiers = [
-        { top: 198, half: 98, h: 136, steps: 4 },
-        { top: 152, half: 84, h: 116, steps: 4 },
-        { top: 110, half: 68, h: 96, steps: 3 },
-        { top: 70, half: 50, h: 78, steps: 3 },
-        { top: 34, half: 33, h: 60, steps: 3 }
-      ];
+      const cv = document.createElement("canvas");
+      cv.id = "nytreeCanvas";
+      cv.tabIndex = 0;
+      cv.setAttribute("role", "img");
+      cv.setAttribute("aria-label", "Новогодняя ёлка. Нажмите на игрушку или Enter, чтобы её качнуть.");
+      host.appendChild(cv);
+      host.classList.toggle("toys-on", toysN > 0);
+      const ctx = cv.getContext("2d");
+      if (!ctx) return;
 
-      // Ярус ёлки: не ровный треугольник, а хвоя с ветками-зубцами.
-      function tierPath(top, half, height, steps) {
-        let d = "M" + cx + " " + top.toFixed(1);
-        for (let i = 1; i <= steps; i++) {
-          const t = i / steps;
-          const y = top + height * t;
-          const x = cx + half * (0.24 + 0.76 * t);
-          const nx = cx + half * (0.12 + 0.60 * t);
-          const ny = y - height * 0.09;
-          d += " L" + nx.toFixed(1) + " " + ny.toFixed(1) + " L" + x.toFixed(1) + " " + y.toFixed(1);
-        }
-        d += " Q" + (cx + half * 0.5).toFixed(1) + " " + (top + height * 0.9).toFixed(1) +
-             " " + cx + " " + (top + height * 0.99).toFixed(1);
-        d += " Q" + (cx - half * 0.5).toFixed(1) + " " + (top + height * 0.9).toFixed(1) +
-             " " + (cx - half).toFixed(1) + " " + (top + height).toFixed(1);
-        for (let i = steps; i >= 1; i--) {
-          const t = i / steps;
-          const y = top + height * t;
-          const x = cx - half * (0.24 + 0.76 * t);
-          const nx = cx - half * (0.12 + 0.60 * t);
-          const ny = y - height * 0.09;
-          if (i !== steps) d += " L" + x.toFixed(1) + " " + y.toFixed(1);
-          d += " L" + nx.toFixed(1) + " " + ny.toFixed(1);
-        }
-        return d + " Z";
-      }
+      const PX = 120, PY = 322;
+      const st = {
+        toys: toysN > 0, garland: !!TREE_GARLAND, star: !!TREE_STAR,
+        gifts: !!TREE_GIFTS, snow: !!TREE_SNOW, wind: windPower,
+        n: toysN, style: style
+      };
+      let off = null, tips = [], toys = [], lights = [], flakes = [], k = 1;
+      let ang = 0, tA = 0, tV = 0, pa = 0, pav = 0, tPrev = 0;
+      let run = false, vis = true, hits = 0;
 
-      function tierSnow(top, half, height, steps, side) {
-        let d = "M" + cx + " " + (top - 0.7).toFixed(1);
-        for (let i = 1; i <= steps; i++) {
-          const t = i / steps;
-          const y = top + height * t;
-          const x = cx + side * half * (0.24 + 0.76 * t);
-          const nx = cx + side * half * (0.12 + 0.60 * t);
-          const ny = y - height * 0.09;
-          d += " L" + nx.toFixed(1) + " " + (ny - 0.8).toFixed(1) +
-               " L" + x.toFixed(1) + " " + (y - 1).toFixed(1);
-        }
-        return d;
-      }
-
-      let svg = '<svg viewBox="0 0 240 360" xmlns="http://www.w3.org/2000/svg">' +
-        '<defs>' +
-        '<linearGradient id="tg" x1="0" y1="0" x2="0.18" y2="1">' +
-        '<stop offset="0" stop-color="' + g3 + '"/><stop offset=".55" stop-color="' + g2 + '"/>' +
-        '<stop offset="1" stop-color="' + g1 + '"/></linearGradient>' +
-        '<linearGradient id="tgdark" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="' + g1 + '"/><stop offset="1" stop-color="' + dark + '"/></linearGradient>' +
-        '<linearGradient id="trunk" x1="0" y1="0" x2="1" y2="0">' +
-        '<stop offset="0" stop-color="#3d2414"/><stop offset=".45" stop-color="#7a4a27"/>' +
-        '<stop offset="1" stop-color="#4a2c18"/></linearGradient>' +
-        '<radialGradient id="starglow"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/>' +
-        '<stop offset=".45" stop-color="#ffd166" stop-opacity=".28"/>' +
-        '<stop offset="1" stop-color="#ffd166" stop-opacity="0"/></radialGradient>' +
-        '</defs>' +
-        '<ellipse cx="120" cy="344" rx="88" ry="9" fill="' + (light ? "#78939f" : "#000000") + '" opacity=".16"/>' +
-        '<g class="tree-sway">' +
-        // Ствол с корой и корнями.
-        '<path d="M111 286 L129 286 L132 334 Q120 340 108 334 Z" fill="url(#trunk)"/>' +
-        '<path d="M115 292 L115 330M120 290 L120 334M125 292 L125 330" stroke="#2c1a0d" stroke-width=".8" opacity=".45"/>' +
-        '<path d="M108 334 Q100 338 92 342M132 334 Q140 338 148 342" fill="none" stroke="#5b3a21" stroke-width="3" stroke-linecap="round"/>';
-
-      // Задний слой: тёмная хвоя на пару пикселей ниже — даёт глубину.
-      for (const t of tiers) {
-        svg += '<path d="' + tierPath(t.top + 4, t.half + 3, t.h + 4, t.steps) +
-          '" fill="' + dark + '" opacity=".55" transform="translate(2 3)"/>';
-      }
-      // Основные ярусы снизу вверх.
-      for (const t of tiers) {
-        svg += '<path d="' + tierPath(t.top, t.half, t.h, t.steps) + '" fill="url(#tg)"/>';
-      }
-      // Тонкие веточные линии внутри ярусов — фактура хвои.
-      svg += '<g fill="none" stroke="' + dark + '" stroke-linecap="round" opacity=".18">';
-      for (const t of tiers) {
-        for (let k = 1; k <= 4; k++) {
-          const f = k / 5;
-          const y = t.top + t.h * (0.28 + f * 0.55);
-          const w = t.half * (0.26 + f * 0.6);
-          svg += '<path d="M' + cx + ' ' + (t.top + t.h * 0.18).toFixed(1) + ' Q' +
-            (cx - w * 0.45).toFixed(1) + ' ' + (y - 6).toFixed(1) + ' ' +
-            (cx - w).toFixed(1) + ' ' + y.toFixed(1) + '"/>';
-          svg += '<path d="M' + cx + ' ' + (t.top + t.h * 0.18).toFixed(1) + ' Q' +
-            (cx + w * 0.45).toFixed(1) + ' ' + (y - 6).toFixed(1) + ' ' +
-            (cx + w).toFixed(1) + ' ' + y.toFixed(1) + '"/>';
-        }
-      }
-      svg += '</g>';
-
-      // Кончики хвои: короткие иглы на зубцах ярусов. Силуэт перестаёт быть
-      // гладким треугольником и читается как ветки.
-      svg += '<g stroke="' + g1 + '" stroke-width="1.1" stroke-linecap="round" opacity=".8">';
-      for (const t of tiers) {
-        for (let i = 1; i <= t.steps; i++) {
-          const f = i / t.steps;
-          const y = t.top + t.h * f;
-          for (const side of [-1, 1]) {
-            const x = cx + side * t.half * (0.24 + 0.76 * f);
-            const d = side;
-            svg += '<path d="M' + x.toFixed(1) + ' ' + y.toFixed(1) +
-              ' l' + (d * 3.4).toFixed(1) + ' 4.2 M' + x.toFixed(1) + ' ' + y.toFixed(1) +
-              ' l' + (d * 0.8).toFixed(1) + ' 5.6 M' + x.toFixed(1) + ' ' + y.toFixed(1) +
-              ' l' + (d * 5.2).toFixed(1) + ' 1.2"/>';
-          }
-        }
-      }
-      svg += '</g>';
-
-      if (TREE_SNOW) {
-        // Снег лежит на верхних кромках веток: тонкая линия + мягкие комки
-        // на кончиках, а не белый конус поверх всей ёлки.
-        svg += '<g fill="none" stroke="' + pale + '" stroke-linecap="round" opacity=".9">';
-        for (const t of tiers) {
-          svg += '<path d="' + tierSnow(t.top, t.half, t.h, t.steps, 1) + '" stroke-width="' +
-            (t.half > 80 ? 3.2 : 2.6) + '"/>';
-          svg += '<path d="' + tierSnow(t.top, t.half, t.h, t.steps, -1) + '" stroke-width="' +
-            (t.half > 80 ? 3.2 : 2.6) + '"/>';
-        }
-        svg += '</g><g fill="' + pale + '" opacity=".95">';
-        for (const t of tiers) {
-          for (let i = 1; i <= t.steps; i++) {
-            const f = i / t.steps;
-            const y = t.top + t.h * f;
-            const xr = cx + t.half * (0.24 + 0.76 * f);
-            const xl = cx - t.half * (0.24 + 0.76 * f);
-            const rx = (2.2 + t.half * 0.035).toFixed(1);
-            const ry = (1.2 + t.half * 0.008).toFixed(1);
-            svg += '<ellipse cx="' + xr.toFixed(1) + '" cy="' + (y - 1.2).toFixed(1) + '" rx="' + rx + '" ry="' + ry + '"/>';
-            svg += '<ellipse cx="' + xl.toFixed(1) + '" cy="' + (y - 1.2).toFixed(1) + '" rx="' + rx + '" ry="' + ry + '"/>';
-          }
-        }
-        svg += '<ellipse cx="120" cy="33" rx="7" ry="2.2"/></g>';
-      }
-
-      if (TREE_GARLAND) {
-        // Гирлянды крепим к краям ярусов и провисаем к центру. Раньше кривые
-        // выходили за силуэт ёлки; теперь каждая дуга считается по ширине
-        // своего яруса, поэтому огоньки всегда лежат на ветках.
-        const specs = [
-          { top: 70, half: 50, h: 78, f: 0.64, sag: 1.03 },
-          { top: 110, half: 68, h: 96, f: 0.60, sag: 1.03 },
-          { top: 152, half: 84, h: 116, f: 0.58, sag: 1.02 },
-          { top: 198, half: 98, h: 136, f: 0.70, sag: 0.92 }
-        ];
-        const qp = (a, b, c, d, e, f, t) => [
-          (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * e,
-          (1 - t) * (1 - t) * b + 2 * (1 - t) * t * d + t * t * f
-        ];
-        const garlands = [];
-        for (const t of specs) {
-          const y0 = t.top + t.h * t.f;
-          const half = t.half * (0.24 + 0.76 * t.f);
-          const x0 = cx - half * 0.94;
-          const x1 = cx + half * 0.94;
-          // Контрольная точка квадратичной кривой: середина провиса.
-          const yc = y0 + 2 * ((t.top + t.h * t.sag) - y0);
-          garlands.push([x0, y0, cx, yc, x1, y0]);
-        }
-
-        // Тонкий провод с лёгким тёплым свечением.
-        svg += '<g fill="none" stroke-linecap="round">';
-        for (const q of garlands) {
-          svg += '<path d="M' + q[0].toFixed(1) + ' ' + q[1].toFixed(1) + ' Q' + q[2].toFixed(1) +
-            ' ' + q[3].toFixed(1) + ' ' + q[4].toFixed(1) + ' ' + q[5].toFixed(1) +
-            '" stroke="#d9b45b" stroke-width="1.5" opacity=".18"/>';
-          svg += '<path d="M' + q[0].toFixed(1) + ' ' + q[1].toFixed(1) + ' Q' + q[2].toFixed(1) +
-            ' ' + q[3].toFixed(1) + ' ' + q[4].toFixed(1) + ' ' + q[5].toFixed(1) +
-            '" stroke="#f0cf7a" stroke-width=".8" opacity=".66"/>';
-        }
-        svg += '</g>';
-
-        // Лампочки: мягкое гало + яркая точка + блик. Гало без filter,
-        // чтобы анимация opacity не пересчитывала тяжёлый blur каждый кадр.
-        let k = 0;
-        const perGarland = 8;
-        for (const q of garlands) {
-          for (let i = 0; i < perGarland; i++) {
-            const t = 0.07 + (i / (perGarland - 1)) * 0.86;
-            const p = qp(q[0], q[1], q[2], q[3], q[4], q[5], t);
-            const c = pal[k % pal.length];
-            const delay = (-((k * 0.21) % 2.6)).toFixed(2);
-            const r = i % 3 === 0 ? 2.05 : 1.8;
-            svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) +
-              '" r="5" fill="' + c + '" opacity=".13"/>' +
-              '<circle class="gb" style="animation-delay:' + delay + 's" cx="' + p[0].toFixed(1) +
-              '" cy="' + p[1].toFixed(1) + '" r="' + r + '" fill="' + c + '"/>' +
-              '<circle cx="' + (p[0] - 0.5).toFixed(1) + '" cy="' + (p[1] - 0.6).toFixed(1) +
-              '" r=".55" fill="#fff" opacity=".7"/>';
-            k++;
-          }
-        }
-      }
-
-      // Тёплые огоньки по ярусам: мягкое свечение без тяжёлого filter.
-      svg += '<g>';
-      let li = 0;
-      for (const t of tiers) {
-        for (const f of [0.36, 0.58, 0.8]) {
-          const y = t.top + t.h * f - 3;
-          for (const side of [-1, 1]) {
-            const x = cx + side * t.half * (0.2 + 0.72 * f);
-            const c = li % 3 === 0 ? "#ffd166" : (li % 3 === 1 ? "#fff2b0" : "#ff9d6b");
-            const delay = (-(li * 0.37) % 3.2).toFixed(2);
-            svg += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4.4" fill="' + c + '" opacity=".14"/>' +
-              '<circle class="tl" style="animation-delay:' + delay + 's" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
-              '" r="1.55" fill="' + c + '"/>';
-            li++;
-          }
-        }
-      }
-      svg += '</g>';
-
-      if (TREE_TOYS > 0) {
-        const spots = [
-          [104, 92], [136, 96], [120, 116], [88, 158], [110, 146],
-          [132, 152], [154, 166], [120, 186], [66, 230], [90, 214],
-          [112, 204], [136, 208], [160, 220], [186, 238], [120, 246],
-          [76, 280], [100, 264], [142, 266], [168, 280], [54, 286],
-          [120, 300], [196, 300], [80, 306], [158, 306]
-        ];
-        const count = Math.min(spots.length, TREE_TOYS);
-        for (let i = 0; i < count; i++) {
-          // Игрушки распределяем по всей ёлке, а не только по верхним ярусам:
-          // иначе при 12 игрушках низ остаётся пустым.
-          const [x, y] = spots[Math.floor((i + 0.5) * spots.length / count)];
-          const color = pal[i % pal.length];
-          const kind = i % 7;
-          const s = 0.85 + ((i * 7) % 5) * 0.06;
-          let shape = "";
-          if (kind === 0) {
-            shape = '<circle cx="0" cy="5" r="5.2" fill="' + color + '"/>' +
-              '<circle cx="-1.7" cy="3" r="1.5" fill="#fff" opacity=".6"/>' +
-              '<rect x="-1.1" y="-1.2" width="2.2" height="2.2" rx=".6" fill="#d9b45b"/>';
-          } else if (kind === 1) {
-            shape = '<polygon points="0,0 1.8,4.2 6.2,4.2 2.6,7 4,11.4 0,8.6 -4,11.4 -2.6,7 -6.2,4.2 -1.8,4.2" fill="' + color + '"/>' +
-              '<circle cx="0" cy="5" r="1" fill="#fff" opacity=".55"/>';
-          } else if (kind === 2) {
-            shape = '<path d="M-5 9 Q-4 -2 0 -2 Q4 -2 5 9 Z" fill="' + color + '"/>' +
-              '<path d="M-4 2 Q0 4 4 2" fill="none" stroke="#fff" stroke-width=".8" opacity=".45"/>' +
-              '<circle cx="0" cy="10.2" r="1.5" fill="#ffd166"/>';
-          } else if (kind === 3) {
-            shape = '<path d="M-3 11 Q-3 0 2 0 Q6 0 6 4" fill="none" stroke="' + color +
-              '" stroke-width="2.7" stroke-linecap="round"/>' +
-              '<path d="M-3 11 Q-3 2 1 2" fill="none" stroke="#fff" stroke-width=".9" opacity=".6"/>';
-          } else if (kind === 4) {
-            let arms = "";
-            for (let a = 0; a < 6; a++) {
-              const an = a * Math.PI / 3;
-              arms += '<line x1="0" y1="5" x2="' + (Math.cos(an) * 4.6).toFixed(1) +
-                '" y2="' + (5 + Math.sin(an) * 4.6).toFixed(1) + '"/>';
-            }
-            shape = '<g stroke="' + color + '" stroke-width="1.15" stroke-linecap="round">' + arms +
-              '</g><circle cx="0" cy="5" r="1.1" fill="#fff" opacity=".8"/>';
-          } else if (kind === 5) {
-            shape = '<rect x="-4" y="1" width="8" height="8" rx="1" fill="' + color + '"/>' +
-              '<rect x="-4.6" y=".2" width="9.2" height="2.4" rx=".8" fill="#fff" opacity=".35"/>' +
-              '<path d="M0 1v8M-4 4h8" stroke="#ffe3a6" stroke-width="1.1"/>';
-          } else {
-            // Ледяная карамель: белая трость с красной спиралью.
-            shape = '<path d="M-3 12 L-3 3 Q-3 -2 1.5 -2 Q5 -2 5 1.5" fill="none" stroke="#f7fbff" stroke-width="3.2" stroke-linecap="round"/>' +
-              '<path d="M-3 12 L-3 3 Q-3 -2 1.5 -2 Q5 -2 5 1.5" fill="none" stroke="#e5484d" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="1.6 2.2"/>' +
-              '<path d="M-2.2 10.5 L-2.2 3" stroke="#fff" stroke-width=".8" opacity=".8" stroke-linecap="round"/>';
-          }
-          svg += '<g class="orn" data-i="' + i + '"><g transform="translate(' + x + ' ' + y + ') scale(' + s.toFixed(2) + ')">' +
-            '<line x1="0" y1="0" x2="0" y2="2" stroke="#d9b45b" stroke-width=".8"/>' +
-            '<ellipse cx="0" cy="2.2" rx="1.2" ry=".5" fill="#000" opacity=".18"/>' +
-            shape + '</g></g>';
-        }
-      }
-
-      // Подарки и юбка — отдельно от веток: они не должны качаться.
-      svg += '</g>';
-      if (TREE_GIFTS) {
-        svg += '<g>' +
-          '<ellipse cx="120" cy="341" rx="78" ry="9" fill="#8f2f36"/>' +
-          '<ellipse cx="120" cy="339" rx="78" ry="8" fill="#c0444b"/>' +
-          '<path d="M42 339 Q120 352 198 339" fill="none" stroke="#f4d58d" stroke-width="2" opacity=".65"/>';
-        const gifts = [
-          [62, 314, 34, 25, "#d94f4f", "#ffe3a6"],
-          [100, 324, 38, 19, "#4f7fd9", "#ffe3a6"],
-          [142, 310, 30, 29, "#4fae7a", "#ffe3a6"],
-          [86, 330, 25, 14, "#a97bff", "#ffe3a6"]
-        ];
-        for (const g of gifts) {
-          const [x, y, w, h, c, rib] = g;
-          svg += '<ellipse cx="' + (x + w / 2) + '" cy="' + (y + h + 1) + '" rx="' + (w * 0.58) + '" ry="3" fill="#000" opacity=".18"/>' +
-            '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2.5" fill="' + c + '"/>' +
-            '<rect x="' + (x - 1) + '" y="' + (y - 3) + '" width="' + (w + 2) + '" height="5.5" rx="1.5" fill="' + c + '" opacity=".95"/>' +
-            '<rect x="' + (x + w / 2 - 2) + '" y="' + (y - 3) + '" width="4" height="' + (h + 3) + '" fill="' + rib + '"/>' +
-            '<path d="M' + (x + w / 2) + ' ' + (y - 3) + ' q-7 -7 -8 0 q5 4 8 0 q3 -7 8 0 q-1 4 -8 0" fill="' + rib + '"/>';
-        }
-        svg += '</g>';
-      }
-
-      svg += '<g class="tree-sway">';
-      if (TREE_STAR) {
-        // Звезда с мягким гало и лучами; качается вместе с верхушкой.
-        const star = (cx, cy, outer, inner, n) => {
-          let p = "";
-          for (let i = 0; i < n * 2; i++) {
-            const r = i % 2 === 0 ? outer : inner;
-            const a = -Math.PI / 2 + i * Math.PI / n;
-            p += (cx + Math.cos(a) * r).toFixed(1) + "," + (cy + Math.sin(a) * r).toFixed(1) + " ";
-          }
-          return p.trim();
+      function rnd(s) {
+        return function () {
+          s |= 0; s = s + 0x6D2B79F5 | 0;
+          let t = Math.imul(s ^ s >>> 15, 1 | s);
+          t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+          return ((t ^ t >>> 14) >>> 0) / 4294967296;
         };
-        svg += '<circle cx="120" cy="22" r="30" fill="url(#starglow)"/>' +
-          '<g class="star-rays" stroke="#ffe9a8" stroke-width=".8" opacity=".4" stroke-linecap="round">' +
-          '<path d="M120 2v6M120 36v6M100 22h6M134 22h6M106 8l4 4M134 32l4 4M134 12l-4 4M106 32l-4 4"/>' +
-          '</g>' +
-          '<g class="star-core">' +
-          '<polygon points="' + star(120, 22, 15, 6.4, 5) + '" fill="#ffd166" stroke="#fff2b0" stroke-width=".9"/>' +
-          '<polygon points="' + star(120, 22, 9, 3.8, 5) + '" fill="#fff3bd" opacity=".75"/>' +
-          '</g>';
       }
-      svg += '</g></svg>';
-      host.innerHTML = svg;
+      function hw(y) { return 10 + (y - 50) * 0.31; }
 
-      let near = false;
-      let lastMove = 0;
-      document.addEventListener("pointermove", function (e) {
-        if (!active) return;
-        const now = performance.now();
-        if (now - lastMove < 90) return;
-        lastMove = now;
-        const r = host.getBoundingClientRect();
-        if (!r.width) return;
-        const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
-        const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
-        const n = Math.hypot(dx, dy) < 170;
-        if (n !== near) {
-          near = n;
-          host.classList.toggle("near", n);
-          host.style.setProperty("--toy-amp", (baseToy + (n ? 2.4 : 0)).toFixed(2) + "deg");
+      // Ветвь: ствол-линия и две хвоинки на каждом шаге. Снег — короткие
+      // светлые штрихи поверх ветви, без сплошной белой заливки.
+      function branch(g, r, x0, y0, s, L, d, layer, y) {
+        const sh = [0.5, 0.8, 1][layer];
+        const n = Math.ceil(L / 1.4);
+        function pt(t) { return [x0 + s * L * t, y0 + d * t * t - 0.1 * L * t * (1 - t)]; }
+        g.lineWidth = 0.9;
+        for (let i = 0; i <= n; i++) {
+          const t = i / n, p = pt(t), q = pt(t + 0.02);
+          const a = Math.atan2(q[1] - p[1], q[0] - p[0]);
+          for (let m = 0; m < 2; m++) {
+            const phi = (0.55 + 0.75 * r()) * (r() < 0.15 ? -0.7 : 1);
+            const ang2 = a + s * phi;
+            const len = (5 + 4.5 * r()) * (1 - 0.35 * t);
+            const li = 11 + 9 * sh + r() * 7 + (s < 0 ? 3 : 0) + t * 4 - (y - 50) / 45;
+            g.strokeStyle = "hsl(" + (148 + r() * 10) + ",40%," + li + "%)";
+            g.beginPath();
+            g.moveTo(p[0], p[1]);
+            g.lineTo(p[0] + Math.cos(ang2) * len, p[1] + Math.sin(ang2) * len);
+            g.stroke();
+          }
         }
-      }, { passive: true });
+        if (st.snow && layer > 0 && r() < 0.75) {
+          g.lineCap = "round";
+          for (let t = 0.08; t < 0.8; t += 0.08) {
+            const p = pt(t), q = pt(t + 0.08);
+            g.lineWidth = 3.2 * (1 - 0.5 * t);
+            g.strokeStyle = "rgba(238,244,252," + (0.55 + 0.35 * r()) + ")";
+            g.beginPath();
+            g.moveTo(p[0], p[1] - 1.3);
+            g.lineTo(q[0], q[1] - 1.3);
+            g.stroke();
+          }
+        }
+        if (layer > 0) {
+          let e = pt(0.93);
+          tips.push({ x: e[0], y: e[1] + 1.5 });
+          if (r() < 0.6) { e = pt(0.65); tips.push({ x: e[0], y: e[1] + 1.5 }); }
+        }
+      }
 
-      host.addEventListener("click", function (e) {
-        const orn = e.target.closest ? e.target.closest(".orn") : null;
-        if (!orn) return;
-        orn.classList.remove("ring");
-        void orn.getBoundingClientRect();
-        orn.classList.add("ring");
-        clearTimeout(orn._ringT);
-        orn._ringT = setTimeout(function () { orn.classList.remove("ring"); }, 720);
+      function scal(g, R, b, w) {
+        for (let m = 0; m < 3; m++) {
+          const x1 = R - w * m, x2 = R - w * (m + 1);
+          g.quadraticCurveTo((x1 + x2) / 2, b + 13, x2, b);
+        }
+      }
+
+      // Простая ёлка: четыре яруса-треугольника с мягкой тенью и снежной
+      // кромкой. Она читается как значок, а не как ветви реального дерева.
+      function simpleTree(g) {
+        const T = [[40, 122, 34], [72, 174, 56], [108, 234, 78], [144, 296, 98]];
+        const q = rnd(21);
+        for (let i = 3; i >= 0; i--) {
+          const a = T[i][0], b = T[i][1], h = T[i][2];
+          const L = 120 - h, R = 120 + h, w = 2 * h / 3;
+          const gr = g.createLinearGradient(L, 0, R, 0);
+          gr.addColorStop(0, "#3a9c68");
+          gr.addColorStop(0.55, "#1f7048");
+          gr.addColorStop(1, "#14553a");
+          g.fillStyle = gr;
+          g.beginPath();
+          g.moveTo(120, a);
+          g.lineTo(R, b);
+          scal(g, R, b, w);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = "#eef4fb";
+          g.lineWidth = 2.6;
+          g.beginPath();
+          g.moveTo(R, b);
+          scal(g, R, b, w);
+          g.stroke();
+          for (let m = 0; m < 7; m++) {
+            const u = (m + 0.5) / 7 * 3, sc = Math.floor(u), f = u - sc;
+            tips.push({ x: R - w * (sc + f), y: b + 26 * f * (1 - f) + 1 });
+          }
+          for (let m = 0; m < 4; m++) {
+            const y = a + (b - a) * (0.35 + 0.5 * q());
+            const ww = h * (y - a) / (b - a);
+            tips.push({ x: 120 + (q() * 2 - 1) * (ww - 12), y: y });
+          }
+        }
+      }
+
+      function box(g, x, y, w, h, c, rb) {
+        g.fillStyle = c;
+        g.fillRect(x, y, w, h);
+        g.fillStyle = "rgba(0,0,0,.18)";
+        g.fillRect(x + w * 0.6, y, w * 0.4, h);
+        g.fillStyle = rb;
+        g.fillRect(x + w / 2 - 2, y, 4, h);
+        g.fillRect(x, y + h * 0.4, w, 3);
+        g.fillStyle = "rgba(255,255,255,.8)";
+        g.fillRect(x, y - 1.5, w, 2);
+        g.strokeStyle = rb;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.ellipse(x + w / 2 - 3, y - 3, 3, 2.2, -0.4, 0, Math.PI * 2);
+        g.ellipse(x + w / 2 + 3, y - 3, 3, 2.2, 0.4, 0, Math.PI * 2);
+        g.stroke();
+      }
+
+      function buildStatic() {
+        const S = 3;
+        const r = rnd(11);
+        off = document.createElement("canvas");
+        off.width = 240 * S;
+        off.height = 360 * S;
+        const g = off.getContext("2d");
+        g.scale(S, S);
+        g.lineCap = "round";
+        tips = [];
+        const tg = g.createLinearGradient(112, 0, 128, 0);
+        tg.addColorStop(0, "#7a4f30");
+        tg.addColorStop(1, "#3b2416");
+        g.fillStyle = tg;
+        g.beginPath();
+        g.moveTo(113, 270);
+        g.lineTo(127, 270);
+        g.lineTo(130, 326);
+        g.lineTo(110, 326);
+        g.fill();
+        g.strokeStyle = "#1c4a31";
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(120, 32);
+        g.lineTo(120, 60);
+        g.stroke();
+        for (let i = 0; i < (st.style === "simple" ? 0 : 14); i++) {
+          const y = 52 + i * 18.5;
+          for (let ly = 0; ly < 3; ly++) {
+            for (let si = 0; si < 2; si++) {
+              const s = si ? 1 : -1;
+              const L = hw(y) * (0.8 + 0.3 * r()) * (ly === 0 ? 0.85 : 1) * (i === 0 ? 0.6 : 1);
+              branch(g, r, 120 + s * r() * 2, y + (r() - 0.5) * 5 + ly * 1.5, s, L, L * (0.25 + 0.2 * r()), ly, y);
+            }
+          }
+        }
+        if (st.style === "simple") simpleTree(g);
+        if (st.snow) {
+          const mg = g.createRadialGradient(120, 326, 4, 120, 326, 112);
+          mg.addColorStop(0, "#fbfdff");
+          mg.addColorStop(0.7, "#dfe8f2");
+          mg.addColorStop(1, "rgba(223,232,242,0)");
+          g.fillStyle = mg;
+          g.beginPath();
+          g.ellipse(120, 326, 112, 12, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        if (st.gifts) {
+          box(g, 36, 304, 28, 20, "#b5303a", "#f0d58c");
+          box(g, 174, 309, 22, 15, "#3e78b8", "#e9eef5");
+          box(g, 152, 314, 16, 10, "#e0a82e", "#b5303a");
+        }
+
+        const q = rnd(5);
+        const pool = tips.slice().sort(function () { return q() - 0.5; });
+        toys = [];
+        for (let j = 0; j < Math.min(st.n, pool.length); j++) {
+          const p = pool[j];
+          toys.push({
+            x: p.x, y: p.y, l: 7 + q() * 5, rad: 4.4 + q() * 1.8,
+            c: pal[j % pal.length], th: 0, om: (q() - 0.5) * 0.4,
+            band: q() < 0.3, bx: p.x, by: p.y
+          });
+        }
+
+        lights = [];
+        if (st.style === "simple") {
+          const TT = [[40, 122, 34], [72, 174, 56], [108, 234, 78], [144, 296, 98]];
+          for (let zi = 0; zi < 8; zi++) {
+            const tz = TT[zi >> 1], za = tz[0], zb = tz[1], zh = tz[2];
+            const y0 = za + (zb - za) * (zi % 2 ? 0.72 : 0.42);
+            const zw = zh * (y0 - za) / (zb - za) * 0.92;
+            const N = 5 + (zi >> 1) * 2;
+            for (let m = 0; m < N; m++) {
+              const t = (m + 0.5) / N;
+              lights.push({
+                x: 120 - zw + 2 * zw * t,
+                y: y0 + 9 * 4 * t * (1 - t),
+                f: true, ph: zi * 3 + m * 1.7,
+                w: (m + zi) % 5 === 3 ? "#ffb55a" : "#fff0c4", s: zi
+              });
+            }
+          }
+        } else {
+          for (let s2 = 0; s2 < 2; s2++) {
+            for (let m = 0; m < 46; m++) {
+              const yy = 60 + m * (240 / 46), ph = m * 0.7 + s2 * 2.2;
+              lights.push({
+                x: 120 + Math.sin(ph) * hw(yy) * 0.8, y: yy,
+                f: Math.cos(ph) > 0, ph: m * 1.7 + s2,
+                w: m % 5 === 3 ? "#ffb55a" : "#fff0c4", s: s2
+              });
+            }
+          }
+        }
+
+        flakes = [];
+        for (let f = 0; f < 40; f++) {
+          flakes.push({ x: -20 + q() * 280, y: q() * 360, v: 14 + q() * 16, r: 0.8 + q() * 1.3, p: q() * 6 });
+        }
+      }
+
+      function frame(t) {
+        if (!off) return;
+        const dt = Math.min(0.033, (t - tPrev) / 1000 || 0.016);
+        tPrev = t;
+        let w = st.wind * (0.6 * Math.sin(t * 0.0006) + 0.3 * Math.sin(t * 0.0017 + 1) + 0.25 * Math.sin(t * 0.0041 + 2));
+        tV += (-60 * tA - 3.2 * tV) * dt;
+        tA += tV * dt;
+        ang = w * 0.012 + tA;
+        const av = (ang - pa) / dt;
+        let al = Math.max(-40, Math.min(40, (av - pav) / dt));
+        pa = ang;
+        pav = av;
+        if (RM) { ang = 0; al = 0; w = 0; }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.save();
+        ctx.translate(PX, PY);
+        ctx.rotate(ang);
+        ctx.translate(-PX, -PY);
+        ctx.drawImage(off, 0, 0, 240, 360);
+
+        if (st.garland) {
+          ctx.strokeStyle = "rgba(60,50,30,.75)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          for (let i = 1; i < lights.length; i++) {
+            const a = lights[i - 1], b = lights[i];
+            if (a.f && b.f && a.s === b.s) {
+              ctx.moveTo(a.x, a.y);
+              ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + 3, b.x, b.y);
+            }
+          }
+          ctx.stroke();
+          lights.forEach(function (l) {
+            if (!l.f) return;
+            const tw = RM ? 1 : 0.65 + 0.35 * Math.sin(t * 0.002 + l.ph);
+            const gr = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, 6);
+            gr.addColorStop(0, "rgba(255,214,140," + (0.35 * tw) + ")");
+            gr.addColorStop(1, "rgba(255,214,140,0)");
+            ctx.fillStyle = gr;
+            ctx.fillRect(l.x - 6, l.y - 6, 12, 12);
+            ctx.fillStyle = l.w;
+            ctx.globalAlpha = 0.55 + 0.45 * tw;
+            ctx.beginPath();
+            ctx.arc(l.x, l.y, 1.7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          });
+        }
+
+        if (st.toys) {
+          toys.forEach(function (o) {
+            if (!RM) {
+              o.om += (-(380 / o.l) * Math.sin(o.th) - 1.1 * o.om - al * (PY - o.y) * Math.cos(o.th) / o.l + w * 55 * Math.cos(o.th) / o.l) * dt;
+              o.th = Math.max(-1.3, Math.min(1.3, o.th + o.om * dt));
+            }
+            const bx = o.x + o.l * Math.sin(o.th), by = o.y + o.l * Math.cos(o.th);
+            o.bx = bx;
+            o.by = by;
+            ctx.strokeStyle = "#d8c27a";
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(o.x, o.y);
+            ctx.lineTo(bx, by - o.rad);
+            ctx.stroke();
+            ctx.fillStyle = "#d8c27a";
+            ctx.fillRect(bx - 1.6, by - o.rad - 1.6, 3.2, 2.4);
+            const gr = ctx.createRadialGradient(bx - o.rad * 0.35, by - o.rad * 0.4, 0.5, bx, by, o.rad * 1.1);
+            gr.addColorStop(0, "#fff");
+            gr.addColorStop(0.25, o.c);
+            gr.addColorStop(1, "rgba(0,0,0,.55)");
+            ctx.fillStyle = o.c;
+            ctx.beginPath();
+            ctx.arc(bx, by, o.rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = gr;
+            ctx.globalAlpha = 0.9;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            if (o.band) {
+              ctx.strokeStyle = "rgba(255,255,255,.65)";
+              ctx.lineWidth = 0.9;
+              ctx.beginPath();
+              ctx.ellipse(bx, by + o.rad * 0.1, o.rad * 0.95, o.rad * 0.3, 0, 0.1, 3.05);
+              ctx.stroke();
+            }
+          });
+        }
+
+        if (st.star) {
+          const sx = Math.max(0.3, Math.abs(Math.cos(RM ? 0 : t * 0.0007)));
+          ctx.save();
+          ctx.translate(120, 34);
+          ctx.scale(sx, 1);
+          for (let i = 0; i < 10; i++) {
+            const a1 = -Math.PI / 2 + i * Math.PI / 5;
+            const a2 = a1 + Math.PI / 5;
+            const r1 = i % 2 ? 6 : 14, r2 = i % 2 ? 14 : 6;
+            ctx.fillStyle = i % 2 ? "#f7cf5c" : "#d9a21f";
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a1) * r1, Math.sin(a1) * r1);
+            ctx.lineTo(Math.cos(a2) * r2, Math.sin(a2) * r2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+
+        if (st.snow) {
+          flakes.forEach(function (f) {
+            if (!RM) {
+              f.y += f.v * dt;
+              f.x += (Math.sin(f.p + t * 0.001) * 8 + w * 26) * dt;
+              if (f.y > 330) { f.y = -6; f.x = -20 + Math.random() * 280; }
+            }
+            ctx.fillStyle = "rgba(255,255,255,.85)";
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+      }
+
+      function loop(t) {
+        if (!run) return;
+        frame(t);
+        requestAnimationFrame(loop);
+      }
+
+      function go() {
+        const want = !RM && vis && !document.hidden;
+        if (want && !run) {
+          run = true;
+          tPrev = performance.now();
+          requestAnimationFrame(loop);
+        } else if (!want) {
+          run = false;
+          frame(performance.now());
+        }
+      }
+
+      function size() {
+        const d = Math.min(devicePixelRatio || 1, 2);
+        const w = Math.max(120, Math.round(cv.clientWidth || 240));
+        const nw = Math.round(w * d);
+        const nh = Math.round(w * 1.5 * d);
+        if (cv.width !== nw || cv.height !== nh) {
+          cv.width = nw;
+          cv.height = nh;
+        }
+        k = cv.width / 240;
+      }
+
+      function ping(o, dir) {
+        if (!o) return;
+        o.om += dir * 8;
+        toys.forEach(function (p) {
+          if (p !== o && Math.hypot(p.x - o.x, p.y - o.y) < 32) p.om += dir * 3;
+        });
+        tV += dir * 0.25;
+        hits++;
+        if (!run) frame(performance.now());
+      }
+
+      cv.addEventListener("pointerdown", function (e) {
+        if (!st.toys || !toys.length) return;
+        const b = cv.getBoundingClientRect();
+        if (!b.width || !b.height) return;
+        const x = (e.clientX - b.left) / b.width * 240 - PX;
+        const y = (e.clientY - b.top) / b.height * 360 - PY;
+        const c = Math.cos(-ang), s = Math.sin(-ang);
+        const px = PX + x * c - y * s, py = PY + x * s + y * c;
+        let best = null, bd = 1e9;
+        toys.forEach(function (o) {
+          if (typeof o.bx !== "number") return;
+          const d = Math.hypot(o.bx - px, o.by - py);
+          if (d < o.rad + 7 && d < bd) { bd = d; best = o; }
+        });
+        if (best) ping(best, px < best.bx ? 1 : -1);
       });
+
+      cv.addEventListener("keydown", function (e) {
+        if ((e.key === "Enter" || e.key === " ") && toys.length) {
+          e.preventDefault();
+          ping(toys[Math.floor(Math.random() * toys.length)], Math.random() < 0.5 ? 1 : -1);
+        }
+      });
+
+      addEventListener("resize", function () {
+        size();
+        if (!run) frame(performance.now());
+      }, { passive: true });
+      document.addEventListener("visibilitychange", go);
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (e) {
+          vis = e[0].isIntersecting;
+          go();
+        }).observe(cv);
+      }
+
+      size();
+      buildStatic();
+      go();
 
       window.__orvynTreeStats = function () {
         return {
-          active: document.body.classList.contains("nytree-on"),
-          toys: host.querySelectorAll(".orn").length,
-          star: !!host.querySelector(".star-core"),
-          gifts: TREE_GIFTS,
-          wind: wind
+          active: true, style: style, toys: toys.length, star: st.star,
+          gifts: st.gifts, wind: Math.round(windPower * 100), hits: hits,
+          canvas: !!cv
         };
+      };
+      window.__orvynTreePing = function (i) {
+        if (!toys.length) return false;
+        const n = Math.max(0, Math.min(toys.length - 1, Number(i) || 0));
+        ping(toys[n], 1);
+        return true;
       };
     })();
 

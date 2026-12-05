@@ -666,6 +666,7 @@ impl App {
                     "winterAuto" => self.store.settings.winter_auto,
                     "winterOn" => self.store.settings.winter_on,
                     "decorSettle" => self.store.settings.decor_settle,
+                    "snowDrag" => self.store.settings.snow_drag,
                     "plowOn" => self.store.settings.plow_on,
                     "countdownOn" => self.store.settings.countdown_on,
                     "frostOn" => self.store.settings.frost_on,
@@ -942,8 +943,23 @@ impl App {
                 self.refresh();
             }
             "importRun" => {
-                let id = v["id"].as_str().unwrap_or("").to_string();
-                self.import_run(&id);
+                let ids: Vec<String> = v["ids"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str())
+                            .map(|s| s.chars().take(120).collect::<String>())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let parts = import::Parts {
+                    bookmarks: v["bookmarks"].as_bool().unwrap_or(true),
+                    history: v["history"].as_bool().unwrap_or(true),
+                    passwords: v["passwords"].as_bool().unwrap_or(false),
+                    search: v["search"].as_bool().unwrap_or(true),
+                };
+                let winpass = v["winpass"].as_str().unwrap_or("").to_string();
+                self.import_run(&ids, parts, &winpass);
             }
             "importPasswords" => self.import_passwords_csv(),
             "themeSave" => {
@@ -1144,6 +1160,10 @@ impl App {
                 let id = v["id"].as_u64().unwrap_or(0);
                 let action = v["action"].as_str().unwrap_or("");
                 self.download_action(id, action);
+            }
+            "downloadDrag" => {
+                let id = v["id"].as_u64().unwrap_or(0);
+                self.download_drag(id);
             }
             "closeDownloads" => {
                 self.panel = None;

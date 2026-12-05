@@ -1190,7 +1190,8 @@
   .dlsearch .dlclear svg { width: 12px; height: 12px; }
   .dlsearch .dlclear:hover { background: var(--surface3); color: var(--text); }
   .dlrow { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px;
-           cursor: pointer; transition: background var(--motion-fast) var(--ease-out); }
+           cursor: pointer; user-select: none;
+           transition: background var(--motion-fast) var(--ease-out); }
   /* У загрузок не используем content-visibility: он меняет scrollHeight уже
      после reportPanelRect(), из-за чего клип-регион chrome-слоя остаётся
      короче панели, а первый scroll до низа не доходит. Для закладок ниже
@@ -2546,6 +2547,9 @@
   // Загрузки: панель как в Firefox и отдельный режим библиотеки (все загрузки).
   let dlLib = false;
   let dlQuery = "";
+  // Перетаскивание файла из списка: после drag клик по строке не должен
+  // открывать файл. Флаг снимает следующий pointerdown (новый жест).
+  let dlDragGuard = false;
   // Последний завершённый ID, который пользователь уже видел в панели.
   // Нужен, чтобы акцент на иконке не горел вечно после первой загрузки.
   let dlSeenId = -1;
@@ -3481,6 +3485,7 @@
     if (name === "particlesAutoOptimize") return !!st.particlesAutoOptimize;
     if (name === "particlesNewyearPages") return !!st.particlesNewyearPages;
     if (name === "particlesNewyearChrome") return !!st.particlesNewyearChrome;
+    if (name === "snowDrag") return st.snowDrag !== false;
     if (name === "treeOn") return !!st.treeOn;
     if (name === "treeSnow") return !!st.treeSnow;
     if (name === "treeStar") return !!st.treeStar;
@@ -3595,6 +3600,7 @@
         plowSpeed: String(st.plowSpeed ?? 55),
         plowSize: String(st.plowSize ?? 100),
         treePos: st.treePos || "right",
+        treeStyle: st.treeStyle || "real",
         treeSize: String(st.treeSize ?? 100),
         treeToys: String(st.treeToys ?? 12),
         treeWind: String(st.treeWind ?? 35),
@@ -3803,9 +3809,16 @@
   // «бисера» из одинаковых белых точек и без gradient на каждый кадр.
   const snowCanvas = $("snowfx");
   const SNOW_STEP = 6;
+  // Сугроб на нижней кромке хрома: в покое 3–5 px, мышью можно наметать
+  // до 27 px. Выше кнопок не поднимаем: это декоративный слой.
+  const SNOW_BASE_MIN = 3, SNOW_BASE_MAX = 5, SNOW_MAX = 27;
   let snowRAF = 0, snowLast = 0, snowW = 0, snowH = 0, snowDpr = 1;
-  let snowFlakes = [], snowPile = new Float32Array(0), snowProfile = new Float32Array(0);
+  let snowFlakes = [], snowPile = new Float32Array(0), snowBase = new Float32Array(0);
+  let snowProfile = new Float32Array(0);
   let snowSprites = null;
+  // Перетаскивание снега: тонкая зона у гребня, не весь canvas.
+  let snowDragOn = false, snowDragId = -1, snowDragX = 0, snowDragY = 0;
+  let snowDragGuard = false;
 
   function snowActive() {
     if (!snowCanvas || st.particles === false) return false;
@@ -3830,7 +3843,15 @@
     const cols = Math.max(1, Math.ceil(snowW / SNOW_STEP));
     if (snowPile.length !== cols) {
       snowPile = new Float32Array(cols);
+      snowBase = new Float32Array(cols);
       snowProfile = new Float32Array(cols);
+      // Мягкая кромка в покое: 3–5 px с плавной волной, без «пилы».
+      for (let i = 0; i < cols; i++) {
+        const w = 0.5 + 0.5 * Math.sin(i * 0.075 + 0.6)
+          + 0.22 * Math.sin(i * 0.23 + 2.1);
+        snowBase[i] = SNOW_BASE_MIN + (SNOW_BASE_MAX - SNOW_BASE_MIN) * Math.max(0, Math.min(1, w));
+        snowPile[i] = snowBase[i];
+      }
     }
   }
 
@@ -3885,10 +3906,131 @@
     if (!snowPile.length) return;
     const b = Math.floor(x / SNOW_STEP);
     if (b < 0 || b >= snowPile.length) return;
-    snowPile[b] = Math.min(3.8, snowPile[b] + amount);
-    if (b > 0) snowPile[b - 1] = Math.min(3.8, snowPile[b - 1] + amount * 0.3);
-    if (b + 1 < snowPile.length) snowPile[b + 1] = Math.min(3.8, snowPile[b + 1] + amount * 0.3);
+    snowPile[b] = Math.min(SNOW_MAX, snowPile[b] + amount);
+    if (b > 0) snowPile[b - 1] = Math.min(SNOW_MAX, snowPile[b - 1] + amount * 0.3);
+    if (b + 1 < snowPile.length) snowPile[b + 1] = Math.min(SNOW_MAX, snowPile[b + 1] + amount * 0.3);
   }
+
+  function snowSeed() {
+    for (let i = 0; i < snowPile.length; i++) {
+      if (snowPile[i] < snowBase[i]) snowPile[i] = snowBase[i];
+    }
+  }
+
+  // Лавинки: крутой перепад высот перетекает к соседям, поэтому сугроб
+  // не превращается в вертикальную стену. Работает в том же rAF, без второго.
+  function snowSettle() {
+    const n = snowPile.length;
+    for (let i = 0; i < n - 1; i++) {
+      const d = snowPile[i] - snowPile[i + 1];
+      if (d > 1.5) {
+        const m = (d - 1.5) * 0.16;
+        snowPile[i] -= m;
+        snowPile[i + 1] = Math.min(SNOW_MAX, snowPile[i + 1] + m);
+      } else if (d < -1.5) {
+        const m = (-d - 1.5) * 0.16;
+        snowPile[i + 1] -= m;
+        snowPile[i] = Math.min(SNOW_MAX, snowPile[i] + m);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      if (snowPile[i] > SNOW_MAX) snowPile[i] = SNOW_MAX;
+      else if (snowPile[i] < snowBase[i]) snowPile[i] = snowBase[i];
+    }
+  }
+
+  // Толчок снега: горизонтальное движение переносит массу вперёд, движение
+  // вверх наметает, вниз приминает. Трогаем только тонкую полосу у гребня,
+  // поэтому кнопки под сугробом остаются кликабельными.
+  function snowPush(cx, dx, dy) {
+    const n = snowPile.length;
+    if (!n) return;
+    const r = snowCanvas.getBoundingClientRect();
+    const x = cx - r.left;
+    const c = Math.max(0, Math.min(n - 1, Math.floor(x / SNOW_STEP)));
+    const brush = 3;
+    if (Math.abs(dx) > 0.3) {
+      const dir = dx > 0 ? 1 : -1;
+      const amt = Math.min(2.4, Math.abs(dx) * 0.16);
+      const start = dir > 0 ? brush : -brush;
+      const end = -start;
+      for (let k = start; ; k -= dir) {
+        const i = c + k;
+        if (i >= 0 && i < n) {
+          const w = 1 - Math.abs(k) / (brush + 1);
+          const take = Math.min(Math.max(0, snowPile[i] - snowBase[i]), amt * w);
+          if (take > 0) {
+            snowPile[i] -= take;
+            const j = Math.max(0, Math.min(n - 1, i + dir * 2));
+            snowPile[j] = Math.min(SNOW_MAX, snowPile[j] + take);
+          }
+        }
+        if (k === end) break;
+      }
+    }
+    if (Math.abs(dy) > 0.3) {
+      const add = -dy * 0.09;
+      for (let k = -brush; k <= brush; k++) {
+        const i = c + k;
+        if (i < 0 || i >= n) continue;
+        const w = 1 - Math.abs(k) / (brush + 1);
+        snowPile[i] = Math.max(snowBase[i], Math.min(SNOW_MAX, snowPile[i] + add * w));
+      }
+    }
+  }
+
+  function snowHit(e) {
+    if (!snowCanvas || !snowPile.length || st.snowDrag === false) return false;
+    if (!snowActive() || e.button !== 0) return false;
+    const t = e.target;
+    if (t && t.closest && t.closest(
+      "button, input, select, textarea, a, [contenteditable], [role=button], .item, .tab, .dlrow"
+    )) return false;
+    const r = snowCanvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < 0 || x > snowW || y < 0 || y > snowH) return false;
+    const i = Math.max(0, Math.min(snowPile.length - 1, Math.floor(x / SNOW_STEP)));
+    const surface = snowH - snowPile[i];
+    // Только тонкая полоса у гребня (6 px), а не весь сугроб.
+    return Math.abs(y - surface) <= 6;
+  }
+
+  window.addEventListener("pointerdown", function (e) {
+    if (!snowHit(e)) { snowDragGuard = false; return; }
+    e.preventDefault();
+    e.stopPropagation();
+    snowDragOn = true;
+    snowDragId = e.pointerId;
+    snowDragX = e.clientX;
+    snowDragY = e.clientY;
+    snowDragGuard = true;
+    try { snowCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+  }, true);
+  window.addEventListener("pointermove", function (e) {
+    if (!snowDragOn || e.pointerId !== snowDragId) return;
+    const dx = e.clientX - snowDragX, dy = e.clientY - snowDragY;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    snowPush(e.clientX, dx, dy);
+    snowDragX = e.clientX;
+    snowDragY = e.clientY;
+  }, { passive: false });
+  function snowDragEnd(e) {
+    if (!snowDragOn || e.pointerId !== snowDragId) return;
+    snowDragOn = false;
+    snowDragId = -1;
+    try { snowCanvas.releasePointerCapture(e.pointerId); } catch (err) {}
+  }
+  window.addEventListener("pointerup", snowDragEnd);
+  window.addEventListener("pointercancel", snowDragEnd);
+  window.addEventListener("blur", function () { snowDragOn = false; snowDragId = -1; });
+  // Клик, завершивший жест по снегу, не должен нажимать кнопку под ним.
+  window.addEventListener("click", function (e) {
+    if (!snowDragGuard) return;
+    snowDragGuard = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   // Сугроб: сглаженный heightmap, мягкая заливка сверху вниз, блик по гребню
   // и редкие искры. Никаких одинаковых кружков вдоль кромки.
@@ -3909,6 +4051,8 @@
     }
     if (!any) return;
     const base = snowH;
+    let peak = 0;
+    for (let i = 0; i < n; i++) if (snowProfile[i] > peak) peak = snowProfile[i];
     ctx.beginPath();
     ctx.moveTo(0, base);
     let px = 0, py = base - snowProfile[0];
@@ -3923,7 +4067,7 @@
     ctx.lineTo(snowW, base + 2);
     ctx.lineTo(0, base + 2);
     ctx.closePath();
-    const grad = ctx.createLinearGradient(0, base - 6, 0, base + 1);
+    const grad = ctx.createLinearGradient(0, base - Math.max(6, peak + 3), 0, base + 1);
     grad.addColorStop(0, light ? "rgba(255,255,255,.98)" : "rgba(248,252,255,.97)");
     grad.addColorStop(.55, light ? "rgba(238,246,255,.92)" : "rgba(226,240,252,.85)");
     grad.addColorStop(1, light ? "rgba(214,229,243,.78)" : "rgba(202,220,238,.62)");
@@ -3981,7 +4125,7 @@
       if (f.x < -6) f.x = snowW + 6;
       if (f.x > snowW + 6) f.x = -6;
       if (f.y >= snowH - 1) {
-        snowDeposit(f.x, 0.5);
+        snowDeposit(f.x, 0.3);
         f.y = -f.r - Math.random() * 18;
         f.x = Math.random() * snowW;
       }
@@ -3990,11 +4134,16 @@
       ctx.drawImage(sprite, f.x - s / 2, f.y - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
-    // Медленное таяние сугроба.
-    const melt = dt * 0.008;
+    // Медленное таяние: сугроб оседает обратно к кромке 3–5 px, а не в ноль.
+    const melt = dt * 0.04;
     for (let i = 0; i < snowPile.length; i++) {
-      if (snowPile[i] > 0) snowPile[i] = Math.max(0, snowPile[i] - melt);
+      const base = snowBase[i] || 0;
+      if (snowPile[i] > base) {
+        const ex = snowPile[i] - base;
+        snowPile[i] = Math.max(base, snowPile[i] - melt * (1 + ex * 0.2));
+      }
     }
+    snowSettle();
     snowDrawBank(ctx, light);
     snowRAF = requestAnimationFrame(snowFrame);
   }
@@ -4011,12 +4160,37 @@
     }
     if (!snowRAF) {
       snowResize();
+      snowSeed();
       snowSpawn();
       snowLast = performance.now();
       snowRAF = requestAnimationFrame(snowFrame);
     }
   }
   window.addEventListener("resize", function () { if (snowRAF) snowResize(); });
+
+  // Тестовые хуки для QA: реальные значения heightmap, без подмены картинки.
+  window.__orvynSnowStats = function () {
+    let min = Infinity, max = 0;
+    for (let i = 0; i < snowPile.length; i++) {
+      if (snowPile[i] < min) min = snowPile[i];
+      if (snowPile[i] > max) max = snowPile[i];
+    }
+    return {
+      active: snowActive(), count: snowPile.length,
+      min: snowPile.length ? Math.round(min * 10) / 10 : 0,
+      max: Math.round(max * 10) / 10,
+      drag: st.snowDrag !== false, dragOn: snowDragOn, h: snowH
+    };
+  };
+  window.__orvynSnowPush = function (cx, dx, dy) {
+    snowPush(Number(cx) || 0, Number(dx) || 0, Number(dy) || 0);
+    return true;
+  };
+  window.__orvynSnowSurface = function (cx) {
+    if (!snowPile.length) return snowH;
+    const i = Math.max(0, Math.min(snowPile.length - 1, Math.floor((Number(cx) || 0) / SNOW_STEP)));
+    return snowH - snowPile[i];
+  };
 
   // ---------------------------------------------------------------------
   // Зимние украшения хрома (D): снег на верхних кромках, гирлянда, машина.
@@ -4100,7 +4274,8 @@
     // опущена на толщину, иначе сугроб обрезался бы за экраном.
     if (tab && tab.y < 2) tab.y = 2;
     decorSurfaces = list;
-    decorSeed();
+    // Снег на кромке отключён; машина ездит по пустой кромке.
+    if (st.decorSettle) decorSeed();
     return true;
   }
 
@@ -5489,21 +5664,37 @@
 
     if (st.panel === "import") {
       h += '<div class="phead"><span class="t">Импорт из браузеров</span><span class="act" data-a="close">Закрыть</span></div>';
-      h += '<div class="bigstats"><div class="n">⇩</div><div class="h">закладки, история и пароли</div>' +
-           '<div class="note">ORVYN читает данные локально и только добавляет их к твоим. В других браузерах ничего не меняется. Если браузер запущен и держит базу, закрой его и попробуй снова.</div></div>';
-      h += '<div class="sect">Найдено на этом ПК</div>';
+      h += '<div class="bigstats"><div class="n">⇩</div><div class="h">закладки, история, поиск и пароли</div>' +
+           '<div class="note">ORVYN читает данные локально и только добавляет их к твоим. В других браузерах ничего не меняется. Куки, токены сессий, автозаполнение платежей, ключи и крипто-кошельки не импортируются. Если браузер запущен и держит базу, закрой его и обнови список.</div></div>';
+      h += '<div class="sect">Что переносить</div>';
+      h += '<div class="sform"><div class="fline" style="flex-wrap:wrap">' +
+           '<label class="sadv"><input type="checkbox" data-import-cat="bookmarks" checked> Закладки</label>' +
+           '<label class="sadv"><input type="checkbox" data-import-cat="history" checked> История</label>' +
+           '<label class="sadv"><input type="checkbox" data-import-cat="search" checked> Поиск</label>' +
+           '<label class="sadv"><input type="checkbox" data-import-cat="passwords"> Пароли</label></div>' +
+           '<div class="note">Пароли читаются только после подтверждения Windows Hello и только в поддерживаемом формате Chromium. Защищённые App-Bound Encryption (v20) пропускаются — для них нужен CSV-экспорт.</div></div>';
+      h += '<div class="sect">Профили на этом ПК</div>';
       if (!st.importBrowsers || !st.importBrowsers.length) {
         h += '<div class="note">Профили не найдены. Если браузер установлен, запусти его хотя бы раз, чтобы он создал профиль.</div>';
       } else {
+        h += '<div class="sform"><div class="fline" style="flex-wrap:wrap"><button class="pbtn" data-a="importScan">Обновить список</button></div></div>';
         for (const b of st.importBrowsers) {
-          const parts = [];
-          if (b.bookmarks) parts.push("закладки");
-          if (b.history) parts.push("история");
-          const path = b.profile.length > 72 ? "…" + b.profile.slice(-71) : b.profile;
-          h += '<div class="item"><span class="ic">' + I.down + '</span><div class="body"><div class="l1">' + esc(b.name) + '</div><div class="l2">' + esc(parts.join(" · ")) + ' · ' + esc(path) + '</div></div><button class="pbtn" data-import="' + esc(b.id) + '">Импортировать</button></div>';
+          const counts = [];
+          if (b.bookmarks) counts.push(b.bookmarks + " закладок");
+          if (b.history) counts.push(b.history + " истории");
+          if (b.passwords) counts.push(b.passwords + " паролей");
+          if (b.locked) counts.push(b.locked + " v20");
+          if (b.search) counts.push("поиск: " + b.search);
+          const profile = b.profile && b.profile.length > 48 ? b.profile.slice(0, 47) + "…" : (b.profile || "");
+          h += '<div class="item"><input type="checkbox" class="pvsel" data-import-pick="' + esc(b.id) + '" checked>' +
+               '<div class="body"><div class="l1">' + esc(b.name) + '</div>' +
+               '<div class="l2">' + esc(profile || "профиль") + (counts.length ? " · " + esc(counts.join(" · ")) : " · нет данных") + '</div>' +
+               (b.note ? '<div class="l2">' + esc(b.note) + '</div>' : '') + '</div></div>';
         }
       }
-      h += '<div class="sect">Пароли</div>';
+      h += '<div class="sform"><div class="fline" style="flex-wrap:wrap"><button class="pbtn primary" data-import-run>Импортировать выбранное</button></div>' +
+           '<div class="note">Один клик: отмечены все профили. Пароли подтверждаются Windows Hello; если оно не настроено, используйте CSV ниже.</div></div>';
+      h += '<div class="sect">Пароли через CSV</div>';
       h += '<div class="sform"><div class="note">Chrome и Edge: chrome://password-manager/settings → «Экспорт паролей». Firefox: about:logins → «Экспорт». CSV не зашифрован — удали файл после импорта.</div>' +
            '<div class="fline" style="flex-wrap:wrap"><button class="pbtn" data-a="importPasswords">Импортировать пароли из CSV…</button>' +
            (st.vault ? '' : '<button class="pbtn" data-a="passwords">Открыть менеджер паролей</button>') + '</div>' +
@@ -5848,6 +6039,7 @@
         '<span class="note">только для новогодних</span></div>' +
       '<div class="item" data-t="particlesNewyearPages"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Новогодние на страницах</div><div class="l2">новые вкладки: ёлки, огни, снег</div></div>' + switchRow(st.particlesNewyearPages) + '</div>' +
       '<div class="item" data-t="particlesNewyearChrome"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Снег в верхней строке</div><div class="l2">скапливается, убирает машинка</div></div>' + switchRow(st.particlesNewyearChrome) + '</div>' +
+      '<div class="item" data-t="snowDrag"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Двигать снегом мышью</div><div class="l2">толкать сугроб на нижней кромке: лавины и таяние</div></div>' + switchRow(st.snowDrag !== false) + '</div>' +
       '<div class="fline"><button class="pbtn" type="button" id="particlesNewyearBtn">' + (st.particlesNewyearPages || st.particlesNewyearChrome ? "Выключить новый год" : "Новый год: ёлки и огни") + '</button><span class="note" style="flex:1 1 auto">включает оба переключателя сразу</span></div>' +
       pRange("Прозрачность", "particlesOpacity", 20, 100, 5, st.particlesOpacity ?? 100, "%") +
       '<div class="fline"><button class="pbtn" type="button" id="particlesResetBtn">Сбросить</button><span class="note" style="flex:1 1 auto">вернуть звёзды, 60, авто</span></div>' +
@@ -5886,11 +6078,9 @@
           '<span class="note">—</span>' +
           '<input class="num" style="width:76px" data-set="winterEnd" data-k="winterEnd" value="' + esc(st.winterEnd || "01-14") + '" placeholder="01-14" title="Конец, MM-DD"></div>' +
           '<div class="note">Формат MM-DD. Диапазон может переходить через Новый год. Ручное «Включить сейчас» работает всегда.</div>'), true);
-      h += wcard("snow", "Снег", "тонкая кромка сверху",
-        '<div class="item" data-t="decorSettle"><span class="ic">' + I.chip + '</span><div class="body"><div class="l1">Снег на кромке окна</div><div class="l2">тонкая морозная линия сверху, без «лохмотьев»</div></div>' + switchRow(st.decorSettle) + '</div>' +
-        pRange("Плотность снега", "decorThickness", 1, 6, 1, st.decorThickness ?? 3, " px") +
-        wmore(pRange("Таяние", "decorMelt", 0, 100, 5, st.decorMelt ?? 20, "%")), true);
-      h += wcard("plow", "Снегоуборщик", "проезжает и очищает кромку",
+      // Снег на кромке окна убран: он рисовал белую линию поверх хрома,
+      // а нормальный снег уже включается в «Автосезоне» выше.
+      h += wcard("plow", "Снегоуборщик", "проезжает по кромке",
         '<div class="item" data-t="plowOn"><span class="ic">' + I.gear + '</span><div class="body"><div class="l1">Снегоуборщик</div><div class="l2">проезжает и очищает кромку</div></div>' + switchRow(st.plowOn) + '</div>' +
         pRange("Интервал машины", "plowInterval", 20, 600, 10, st.plowInterval ?? 90, " с") +
         '<div class="fline"><button class="pbtn" type="button" data-decor-now>Позвать снегоуборщик</button><span class="note" style="flex:1 1 auto">или двойной клик по пустому месту вкладок</span></div>' +
@@ -5901,6 +6091,9 @@
           '<button class="pbtn" type="button" data-plow-auto>Авто (акцент темы)</button></div>'), true);
       h += wcard("tree", "Ёлка и игрушки", "угол новой вкладки",
         '<div class="item" data-t="treeOn"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Ёлка на новой вкладке</div><div class="l2">показывается в углу, скрывается на узком окне</div></div>' + switchRow(st.treeOn) + '</div>' +
+        '<div class="fline"><span class="note" style="flex:1 1 auto">Стиль</span><select data-set="treeStyle">' +
+          '<option value="real"' + ((st.treeStyle || "real") === "real" ? " selected" : "") + '>Реалистичная</option>' +
+          '<option value="simple"' + (st.treeStyle === "simple" ? " selected" : "") + '>Простая</option></select></div>' +
         '<div class="fline"><span class="note" style="flex:1 1 auto">Сторона</span><select data-set="treePos">' +
           '<option value="right"' + ((st.treePos || "right") === "right" ? " selected" : "") + '>Справа</option>' +
           '<option value="left"' + (st.treePos === "left" ? " selected" : "") + '>Слева</option></select></div>' +
@@ -6636,8 +6829,22 @@
         }
       };
     });
-    p.querySelectorAll("[data-import]").forEach((el) => {
-      el.onclick = () => ipc({ cmd: "importRun", id: el.getAttribute("data-import") });
+    p.querySelectorAll("[data-import-run]").forEach((el) => {
+      el.onclick = () => {
+        const ids = Array.from(p.querySelectorAll("[data-import-pick]:checked"))
+          .map((x) => x.getAttribute("data-import-pick"));
+        const cat = (name) => {
+          const box = p.querySelector('[data-import-cat="' + name + '"]');
+          return !!(box && box.checked);
+        };
+        el.disabled = true;
+        el.textContent = "Импортирую…";
+        ipc({
+          cmd: "importRun", ids,
+          bookmarks: cat("bookmarks"), history: cat("history"),
+          passwords: cat("passwords"), search: cat("search")
+        });
+      };
     });
     p.querySelectorAll("[data-music]").forEach((el) => {
       el.onclick = () => {
@@ -7059,12 +7266,42 @@
     }
     p.querySelectorAll(".dlrow").forEach((row) => {
       const id = Number(row.getAttribute("data-dlid"));
+      let downX = 0, downY = 0, armed = false, pointerId = -1;
+      row.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || (e.target.closest && e.target.closest("button"))) return;
+        const d = (st.downloads || []).find((x) => x.id === id);
+        if (!d || d.state !== "completed" || !d.path) return;
+        armed = true;
+        downX = e.clientX;
+        downY = e.clientY;
+        pointerId = e.pointerId;
+        try { row.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      row.addEventListener("pointermove", (e) => {
+        if (!armed || e.pointerId !== pointerId) return;
+        const dx = e.clientX - downX, dy = e.clientY - downY;
+        // 5 px: меньше — обычный клик, больше — начинаем перетаскивание.
+        if (dx * dx + dy * dy < 25) return;
+        armed = false;
+        dlDragGuard = true;
+        ipc({ cmd: "downloadDrag", id });
+      });
+      row.addEventListener("pointerup", () => { armed = false; });
+      row.addEventListener("pointercancel", () => { armed = false; });
       row.onclick = (e) => {
+        // Клик после перетаскивания не открывает файл.
+        if (dlDragGuard) { dlDragGuard = false; return; }
         if (e.target.closest("button")) return;
         const d = (st.downloads || []).find((x) => x.id === id);
         if (!d) return;
         const action = dlRowAction(d);
         if (action) ipc({ cmd: "download", action, id });
+      };
+      row.oncontextmenu = (e) => {
+        e.preventDefault();
+        const d = (st.downloads || []).find((x) => x.id === id);
+        if (!d || !window.__orvynCtxOpen) return;
+        window.__orvynCtxOpen({ x: e.clientX, y: e.clientY, dl: { id, state: d.state } });
       };
     });
     if (st.panel === "downloads") applyDlSearch();
@@ -7094,7 +7331,7 @@
       "decorSettle", "decorThickness", "decorMelt", "plowOn", "plowInterval",
       "plowSpeed", "plowSize", "plowColor",
       "treeOn", "treePos", "treeSize", "treeToys", "treeSnow", "treeStar",
-      "treeGifts", "treeWind", "treeGarland", "treeColors",
+      "treeGifts", "treeWind", "treeGarland", "treeColors", "treeStyle",
       "countdownOn", "frostOn", "fireworksOn", "ntpSettle", "ntpSearchRing"];
     const markDecorCustom = () => {
       try { localStorage.setItem("orvyn.decorPreset", "custom"); } catch (e) {}
@@ -7464,6 +7701,26 @@
   }
 
   function ctxBuild(p) {
+    // Правое меню панели загрузок: действия только по id, путь остаётся в Rust.
+    if (p.dl) {
+      const items = [];
+      if (p.dl.state === "completed") {
+        items.push({ label: "Открыть", act: "dl.open" });
+        items.push({ label: "Показать в папке", act: "dl.folder" });
+        items.push("sep");
+        items.push({ label: "Удалить", act: "dl.delete_file" });
+      } else if (p.dl.state === "progress" || p.dl.state === "paused" || p.dl.state === "blocked") {
+        items.push({ label: p.dl.state === "paused" ? "Продолжить" : "Отменить", act: p.dl.state === "paused" ? "dl.resume" : "dl.cancel" });
+      } else {
+        items.push({ label: "Повторить", act: "dl.retry" });
+        if (p.dl.state === "canceled" || p.dl.state === "interrupted") {
+          items.push({ label: "Удалить", act: "dl.delete_file" });
+        }
+      }
+      items.push("sep");
+      items.push({ label: "Убрать из списка", act: "dl.clear" });
+      return items;
+    }
     const items = [];
     const sel = String(p.sel || "").trim();
     if (p.editable) {
@@ -7552,6 +7809,11 @@
     const act = row.getAttribute("data-ctx");
     const d = ctxData || {};
     ctxHideDom();
+    if (d.dl) {
+      const action = String(act || "").replace(/^dl\./, "");
+      if (action) ipc({ cmd: "download", action, id: d.dl.id });
+      return;
+    }
     ipc({
       cmd: "ctxAct",
       act,
@@ -7632,6 +7894,7 @@
 
   $("ctxmenu").addEventListener("contextmenu", (e) => e.preventDefault());
   document.addEventListener("pointerdown", (e) => {
+    dlDragGuard = false;
     if (!ctxOpen) return;
     const el = $("ctxmenu");
     if (!el.contains(e.target)) { hideCtxMenu(true); return; }

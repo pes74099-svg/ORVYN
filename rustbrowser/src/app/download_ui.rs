@@ -143,6 +143,39 @@ impl App {
                     }
                 }
             }
+            "delete_file" => {
+                // JS присылает только id: путь берём из записи загрузки.
+                let path = self.downloads[pos].path.clone();
+                let removable = matches!(state.as_str(), "completed" | "canceled" | "interrupted");
+                if !removable {
+                    self.status =
+                        "Файл ещё не готов: сначала отмените или дождитесь загрузки.".to_string();
+                } else if path.is_empty() {
+                    self.status = "У загрузки нет пути к файлу.".to_string();
+                } else if !std::path::Path::new(&path).exists() {
+                    downloads::forget(id);
+                    self.downloads.retain(|d| d.id != id);
+                    downloads::save_downloads(&self.dl_entries());
+                    self.status = "Файл уже удалён или перемещён.".to_string();
+                } else {
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => {
+                            downloads::forget(id);
+                            self.downloads.retain(|d| d.id != id);
+                            downloads::save_downloads(&self.dl_entries());
+                            self.status = "Файл удалён.".to_string();
+                        }
+                        Err(e) => {
+                            crate::logging::warn(&format!(
+                                "download delete failed id={id}: {e}"
+                            ));
+                            self.status =
+                                "Не удалось удалить файл: возможно, он открыт в другой программе."
+                                    .to_string();
+                        }
+                    }
+                }
+            }
             "clear" => {
                 downloads::forget(id);
                 self.downloads.retain(|d| d.id != id);
@@ -160,6 +193,33 @@ impl App {
             self.layout();
         }
         self.refresh();
+    }
+
+    pub(super) fn download_drag(&mut self, id: u64) {
+        // JS присылает только id: путь, состояние и наличие файла проверяем
+        // здесь, чтобы из веб-интерфейса нельзя было перетащить чужой путь.
+        let Some(d) = self.downloads.iter().find(|d| d.id == id) else {
+            crate::logging::warn(&format!("download drag missing id={id}"));
+            return;
+        };
+        let state = d.state.clone();
+        let path = d.path.clone();
+        if state != "completed" {
+            self.status = "Перетаскивать можно только завершённые загрузки.".to_string();
+            self.refresh();
+            return;
+        }
+        if path.is_empty() {
+            self.status = "У загрузки нет пути к файлу.".to_string();
+            self.refresh();
+            return;
+        }
+        crate::logging::info(&format!("download drag id={id}"));
+        if let Err(e) = crate::dragdrop::drag_file(&path) {
+            crate::logging::warn(&format!("download drag failed id={id}: {e}"));
+            self.status = e;
+            self.refresh();
+        }
     }
 
     pub(super) fn refresh_downloads(&mut self, force: bool) {
