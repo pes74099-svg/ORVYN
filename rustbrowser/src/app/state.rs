@@ -626,6 +626,8 @@ impl App {
             "particlesLayers": self.store.settings.particles_layers,
             "particlesGusts": self.store.settings.particles_gusts,
             "particlesFocusDim": self.store.settings.particles_focus_dim,
+            "particlesPauseMinimized": self.store.settings.particles_pause_minimized,
+            "particlesPauseBattery": self.store.settings.particles_pause_battery,
             // Зимний набор: активность считает storage::winter_active по
             // локальной дате; UI только рисует, ничего не решает сам.
             "winterActive": storage::winter_active(&self.store.settings),

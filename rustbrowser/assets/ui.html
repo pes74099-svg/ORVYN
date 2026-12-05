@@ -267,7 +267,9 @@
      выглядит спокойным, а не строчным. Ширина волны кратна шагу 36 px,
      чтобы рисунок не рвался на стыке. */
   #garland {
-    position: fixed; left: 0; right: 0; top: 0; height: 18px; z-index: 4;
+    /* Не прижимаем к самому краю окна: на maximized/rounded-окнах верхние
+       2 px срезаются, и дуги гирлянды выглядят обрезанными. */
+    position: fixed; left: 2px; right: 2px; top: 2px; height: 18px; z-index: 4;
     pointer-events: none; opacity: 0; transition: opacity .4s var(--ease-out);
     contain: strict;
     background-image: var(--g-wire-img, linear-gradient(transparent, transparent));
@@ -276,7 +278,7 @@
   }
   body.winter-garland #garland { opacity: var(--g-op, .8); }
   /* Не залезаем на кнопки окна справа: гирлянда живёт над вкладками. */
-  body.style-chrome #garland { right: 142px; }
+  body.style-chrome #garland { right: 144px; }
   #garland::before, #garland::after {
     content: ""; position: absolute; inset: 0;
     background-repeat: repeat-x; background-size: var(--g-step, 56px) 18px;
@@ -3486,12 +3488,16 @@
     const p = $("panel");
     if (!p) return;
     const term = (($("setsearch") || {}).value || "").trim().toLowerCase();
+    // Поиск как в Firefox: запрос ищет по всем разделам, а не только по
+    // выбранному чипу. Иначе «загруз» на вкладке «Дополнительно» даёт пустой
+    // экран, хотя раздел «Загрузки» существует.
+    const scopeAll = setSec === "all" || !!term;
     clearSettingsHighlight(p);
     p.querySelectorAll(".setsec").forEach((sec) => {
       const id = sec.getAttribute("data-sec");
       let visible = 0;
       sec.querySelectorAll(".item, .sform").forEach((el) => {
-        let show = setSec === "all" || id === setSec;
+        let show = scopeAll || id === setSec;
         if (show && el.hasAttribute("data-adv") && !setAdv) show = false;
         if (show && term && !el.textContent.toLowerCase().includes(term)) show = false;
         el.style.display = show ? "" : "none";
