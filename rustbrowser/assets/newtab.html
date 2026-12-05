@@ -2457,12 +2457,37 @@
     function collect() {
       // Канва больше не рисует «шапки» над прозрачными плитками: они висели
       // в воздухе. Зимний акцент даёт мягкий блик на самих кружках (CSS).
+      // Оставляем только места с реальной кромкой: верх поисковой строки и
+      // нижний край окна.
       surfaces = [];
+      const sf = document.getElementById("sf");
+      if (sf) addSurface(sf, 1.1);
+      const bottom = addLine(0, innerWidth, innerHeight - 1, 1.1);
+      bottom.bottom = true;
       dirty = true;
+    }
+
+    // Синтетическая линия без элемента: низ окна.
+    function addLine(x0, x1, y, maxH) {
+      const n = Math.max(2, Math.ceil((x1 - x0) / STEP));
+      const s = {
+        el: null, maxH, n, hm: new Float32Array(n),
+        x0: Math.round(x0), y: Math.round(y)
+      };
+      for (let i = 0; i < n; i++) {
+        const w = 0.62 + 0.24 * Math.sin(i * 0.55) + 0.11 * Math.sin(i * 1.9 + 0.8);
+        s.hm[i] = Math.max(0, Math.min(maxH, maxH * w));
+      }
+      surfaces.push(s);
+      return s;
     }
 
     function positions() {
       for (const s of surfaces) {
+        if (!s.el) {
+          if (s.bottom) s.y = innerHeight - 1;
+          continue;
+        }
         const r = s.el.getBoundingClientRect();
         s.x0 = Math.round(r.left);
         s.y = Math.round(r.top);
@@ -2537,7 +2562,7 @@
       if (snowPaused()) return;
       resize();
       positions();
-      const melt = 0.006 + (Number(window.__orvynNtpMelt) || 20) * 0.0004;
+      const melt = 0.0002 + (Number(window.__orvynNtpMelt) || 20) * 0.000005;
       for (const s of surfaces) {
         for (let i = 0; i < s.n; i++) {
           if (s.hm[i] > 0) s.hm[i] = Math.max(0, s.hm[i] - melt * (0.7 + (i % 4) * 0.1));

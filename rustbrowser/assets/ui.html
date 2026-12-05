@@ -4066,6 +4066,7 @@
   let decorRAF = 0;
   let decorDirty = true;
   let plowNext = 0;
+  let decorSettlePrev = false;
   const plow = { on: false, x: 0, y: 0, scale: 1, speed: 0, last: 0, drawAt: 0, splash: [] };
 
   // Пауза всего зимнего слоя. winterActive считает Rust по локальной дате
@@ -4090,6 +4091,15 @@
     };
   }
 
+  // Синтетическая кромка без DOM-элемента: нужна для нижней линии тулбара.
+  function decorLine(x0, x1, y, maxH) {
+    const n = Math.max(2, Math.ceil((x1 - x0) / DECOR_STEP));
+    return {
+      x0: Math.round(x0), x1: Math.round(x1), y: Math.round(y),
+      step: DECOR_STEP, n, maxH: Math.max(1, maxH), hm: new Float32Array(n)
+    };
+  }
+
   // Пересобираем кромки только при смене геометрии хрома, а не каждый render.
   function decorBuild(force) {
     if (!decorCanvas) return false;
@@ -4103,11 +4113,30 @@
     // порванная бумага поверх вкладок.
     const thick = Math.max(1, Math.min(6, Number(st.decorThickness) || 3));
     const snowH = 0.55 + thick * 0.14;
-    const list = [decorSurface($("tabbar"), snowH, 0)].filter(Boolean);
+    // Снег лежит на выбранных кромках: верх полосы вкладок, верх поисковой
+    // строки, нижняя кромка тулбара. Низ окна рисует канва новой вкладки.
+    const list = [];
+    const tab = decorSurface($("tabbar"), snowH, 0);
+    if (tab) list.push(tab);
+    const omni = decorSurface($("omni"), snowH * 0.8, 8);
+    if (omni) list.push(omni);
+    const tb = $("toolbar");
+    if (tb) {
+      const r = tb.getBoundingClientRect();
+      if (r.width > 40) list.push(decorLine(r.left + 2, r.right - 2, r.bottom - 1, snowH * 0.9));
+    }
     // У верхней кромки окна снег рисуем вниз от края: базовая линия
     // опущена на толщину, иначе сугроб обрезался бы за экраном.
-    if (list[0] && list[0].y < 2) list[0].y = 2;
+    if (tab && tab.y < 2) tab.y = 2;
     decorSurfaces = list;
+    decorSeed();
+    return true;
+  }
+
+  // Базовый профиль сугроба. Нужен и при пересборке кромки, и при повторном
+  // включении «Снега на полосе вкладок»: иначе после очистки полоса остаётся
+  // пустой до редких случайных пятен, и переключатель выглядит сломанным.
+  function decorSeed() {
     // Сплошной, но очень низкий профиль: без случайных разрывов и «крошки».
     // Лёгкая волна не даёт линии выглядеть рамкой, а края плавно тают.
     for (const s of decorSurfaces) {
@@ -4117,7 +4146,6 @@
       }
     }
     decorDirty = true;
-    return true;
   }
 
   function decorResize() {
@@ -4140,7 +4168,11 @@
   // сползают к соседям (лавинки), поэтому кромка не превращается в ровный
   // частокол одинаковых бугорков.
   function decorAccumulate() {
-    const melt = 0.012 + (Number(st.decorMelt) || 0) * 0.0008;
+    // Таяние — медленный фон, а не «выключение за полминуты». Прежние
+    // 0,012 + 0,0008·melt съедали весь сугроб (~450 колонок) примерно за
+    // 20 секунд, и снег пропадал даже при включённом накоплении. Теперь
+    // убыль сравнима с приростом новых пятен и профиль держится.
+    const melt = 0.0003 + (Number(st.decorMelt) || 0) * 0.00001;
     for (const s of decorSurfaces) {
       for (let i = 0; i < s.n; i++) {
         if (s.hm[i] > 0) s.hm[i] = Math.max(0, s.hm[i] - melt * (0.7 + (i % 5) * 0.08));
@@ -4559,6 +4591,11 @@
     }
     decorResize();
     decorBuild();
+    // Переключили «Снег на полосе вкладок» обратно на вкл — сразу возвращаем
+    // базовый сугроб, а не ждём случайных пятен.
+    const settle = !!st.decorSettle;
+    if (settle && !decorSettlePrev && decorSurfaces.length) decorSeed();
+    decorSettlePrev = settle;
     // Таймер нужен только снегу и расписанию машины. Если осталась одна
     // гирлянда (чистый CSS), JavaScript в простое не крутится вообще.
     const needTimer = !!st.decorSettle || !!st.plowOn;
