@@ -19,7 +19,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $root = "C:\orbit"
-$version = "1.3.2"
+$version = "1.3.3"
 $rel = Join-Path $root "releases\ORVYN-$version"
 $browserDir = Join-Path $root "rustbrowser"
 $setupDir = Join-Path $root "rustbrowser-setup"

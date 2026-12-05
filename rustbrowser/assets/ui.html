@@ -330,15 +330,18 @@
   .tab.incognito .fav { background: linear-gradient(135deg,#b39dff,#6d4bd8); }
   .tab.active .fav { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
   .tab .ttl { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .tab .x, .tab .pin { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center;
+  .tab .x, .tab .pin { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto;
             font-size: 12px; opacity: 0; transition: opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
   .tab .mute { width: 14px; height: 14px; display: grid; place-items: center; color: var(--danger); flex: 0 0 auto; }
   .tab .mute svg { width: 12px; height: 12px; }
-  .tab .x { color: var(--muted); }
+  .tab .x { border: 0; background: transparent; padding: 0; margin: 0; font: inherit; line-height: 1;
+            cursor: pointer; color: var(--muted); appearance: none; -webkit-appearance: none; }
   .tab .pin svg { width: 12px; height: 12px; }
-  .tab:hover .x, .tab.active .x, .tab:hover .pin, .tab.pinned .pin { opacity: .7; }
+  .tab:hover .x, .tab:hover .pin, .tab.pinned .pin { opacity: .78; }
+  .tab.active .x { opacity: .92; color: var(--text); }
   .tab .x:hover, .tab .pin:hover { opacity: 1; color: var(--text);
     background: color-mix(in srgb, var(--text) 14%, transparent); }
+  .tab .x:focus-visible { opacity: 1; outline: 1.5px solid var(--accent); outline-offset: 1px; }
   .tab.pinned { min-width: 52px; max-width: 52px; padding: 0 6px; justify-content: center; gap: 4px; }
   .tab.pinned .ttl, .tab.pinned .x { display: none; }
   .tab.pinned .pin { opacity: .95; color: var(--accent); }
@@ -1657,6 +1660,7 @@
   body[data-ui-preset="chrome"] .tab.active .ear { display: none; }
   body[data-ui-preset="chrome"] .tab .fav { width: 16px; height: 16px; }
   body[data-ui-preset="chrome"] .tab .x { width: 16px; height: 16px; border-radius: 50%; font-size: 12px; }
+  body[data-ui-preset="chrome"] .tab.active .x { opacity: .92; color: var(--chrome-text); }
   body[data-ui-preset="chrome"] .tab .x:hover { background: color-mix(in srgb, var(--chrome-text) 14%, transparent); }
 
   body[data-ui-preset="chrome"] #addtab {
@@ -2765,11 +2769,19 @@
                   '<span class="ttl">' + esc(title) + '</span>' +
                   (t.muted ? '<span class="mute" title="Звук выключен">' + I.mute + '</span>' : '') +
                   '<span class="pin" title="' + (t.pinned ? "Открепить" : "Закрепить") + '">' + I.pin + '</span>' +
-                  '<span class="x" title="Закрыть">✕</span>';
+                  '<button type="button" class="x" aria-label="Закрыть вкладку" title="Закрыть" draggable="false">✕</button>';
       }
       el.innerHTML = tabBody;
+      const closeBtn = el.querySelector(".x");
+      if (closeBtn) {
+        closeBtn.onmousedown = (e) => { if (e.button === 0) e.stopPropagation(); };
+        closeBtn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); };
+      }
       el.onclick = (e) => {
-        if (e.target.closest(".x")) closeTabAnimated(t.id, el);
+        if (e.target.closest(".x")) {
+          e.stopPropagation();
+          closeTabAnimated(t.id, el);
+        }
         else if (e.target.closest(".mute")) ipc({ cmd: "muteTab", id: t.id });
         else if (e.target.closest(".pin")) ipc({ cmd: "pinTab", id: t.id });
         else if (e.target.closest(".gccoll")) {
@@ -2781,6 +2793,11 @@
         else ipc({ cmd: "selectTab", id: t.id });
       };
       el.oncontextmenu = (e) => {
+        if (e.target.closest(".x")) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         hideTabCard();
@@ -2791,6 +2808,10 @@
       el.onauxclick = (e) => { if (e.button === 1) closeTabGuarded(t.id, el); };
       el.draggable = true;
       el.ondragstart = (e) => {
+        if (e.target && e.target.closest && e.target.closest(".x")) {
+          e.preventDefault();
+          return;
+        }
         try {
           e.dataTransfer.setData("text/plain", String(t.id));
           e.dataTransfer.effectAllowed = "move";
