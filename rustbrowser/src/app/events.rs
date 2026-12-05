@@ -175,6 +175,12 @@ impl App {
                     self.new_tab_full(Some(url), true, proxied || music, false, incognito);
                 }
             }
+            UserEvent::ExternalUrl(url) => {
+                let t = url.trim();
+                if !t.is_empty() {
+                    self.new_tab_full(Some(t.to_string()), true, false, false, false);
+                }
+            }
             UserEvent::ProxyTest(result) => {
                 self.proxy_status = result;
                 self.refresh();

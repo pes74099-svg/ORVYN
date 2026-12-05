@@ -159,6 +159,18 @@ pub fn strip_tracking(url: &str) -> String {
     }
 }
 
+/// Внешняя ссылка из командной строки. Разрешаем только веб-схемы и
+/// внутренние страницы ORVYN: путь к локальному файлу или `file://` не
+/// должен попадать в навигацию без явного решения пользователя.
+pub fn web_url_arg(arg: &str) -> Option<String> {
+    let t = arg.trim();
+    if t.starts_with("https://") || t.starts_with("http://") || t.starts_with("orvyn://") {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
+
 pub fn is_bad_host(host: &str) -> bool {
     BAD_HOSTS.iter().any(|b| host == *b || host.ends_with(&format!(".{b}")))
 }
@@ -401,6 +413,23 @@ mod tests {
         // Причина тоже не должна вставлять живой HTML.
         assert!(!html.contains("<b>причина</b>"));
         assert!(html.contains("&lt;b&gt;причина&lt;/b&gt;"));
+    }
+
+    #[test]
+    fn external_url_arg_accepts_only_web_schemes() {
+        assert_eq!(
+            web_url_arg("https://example.com/a").as_deref(),
+            Some("https://example.com/a")
+        );
+        assert_eq!(
+            web_url_arg(" http://example.com ").as_deref(),
+            Some("http://example.com")
+        );
+        assert_eq!(web_url_arg("orvyn://newtab").as_deref(), Some("orvyn://newtab"));
+        assert!(web_url_arg("C:\\Windows\\notepad.exe").is_none());
+        assert!(web_url_arg("file:///C:/x").is_none());
+        assert!(web_url_arg("javascript:alert(1)").is_none());
+        assert!(web_url_arg("--profile").is_none());
     }
 
     #[test]

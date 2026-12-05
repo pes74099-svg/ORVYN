@@ -30,9 +30,12 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
 use tao::platform::windows::WindowExtWindows;
+use windows::Win32::Foundation::{HWND, LRESULT, WPARAM};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE,
+    SWP_NOSIZE, WM_COPYDATA,
 };
 use windows::Win32::Foundation::POINT;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -516,6 +519,41 @@ fn apply_bits_to_core(core: &ICoreWebView2, origin: &str, bits: u8) {
     }
 }
 
+/// Канал для ссылок от второго экземпляра. Оконная подпрограмма получает
+/// WM_COPYDATA на UI-потоке и кладёт строку сюда; отдельный поток переводит
+/// её в событие цикла событий.
+static URL_RELAY_TX: std::sync::OnceLock<std::sync::Mutex<mpsc::Sender<String>>> =
+    std::sync::OnceLock::new();
+
+unsafe extern "system" fn url_relay_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_COPYDATA && lparam.0 != 0 {
+        let cds = &*(lparam.0 as *const COPYDATASTRUCT);
+        if cds.dwData == instance::URL_COPYDATA_MAGIC && !cds.lpData.is_null() {
+            let len = cds.cbData as usize / std::mem::size_of::<u16>();
+            let data = std::slice::from_raw_parts(cds.lpData as *const u16, len);
+            let url = String::from_utf16_lossy(data)
+                .trim_end_matches('\0')
+                .to_string();
+            if !url.is_empty() {
+                if let Some(tx) = URL_RELAY_TX.get() {
+                    if let Ok(tx) = tx.lock() {
+                        let _ = tx.send(url);
+                    }
+                }
+            }
+            return LRESULT(1);
+        }
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
 #[derive(Debug)]
 enum UserEvent {
     Chrome(String),
@@ -524,6 +562,8 @@ enum UserEvent {
     Loaded { id: usize, pane: u8, url: String, done: bool },
     Title { id: usize, pane: u8, title: String },
     NewWindow { url: String, proxied: bool, incognito: bool },
+    /// Ссылка от второго экземпляра ORVYN (WM_COPYDATA из другого процесса).
+    ExternalUrl(String),
     SearchDone { id: usize, q: String, html: String },
     ProxyTest(String),
     BadSite { id: usize, pane: u8, url: String, reason: Option<String> },
@@ -8000,8 +8040,19 @@ pub fn run(profile_id: &str) {
     }
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", &args);
 
+    // Второй экземпляр присылает ссылку как WM_COPYDATA. Оконная подпрограмма
+    // перекладывает её в канал, чтобы вкладку создал уже этот процесс через
+    // обычное событие цикла событий.
+    let (url_tx, url_rx) = mpsc::channel::<String>();
+    let _ = URL_RELAY_TX.set(std::sync::Mutex::new(url_tx));
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let proxy_url = proxy.clone();
+    std::thread::spawn(move || {
+        for url in url_rx {
+            let _ = proxy_url.send_event(UserEvent::ExternalUrl(url));
+        }
+    });
 
     // Высокоприоритетный IPC-поток для событий активной вкладки — исключает микрофризы при 4K/60fps.
     let (ipc_tx, ipc_rx) = mpsc::channel();
@@ -8025,6 +8076,16 @@ pub fn run(profile_id: &str) {
         .build(&event_loop)
         .expect("не удалось создать окно");
     trace.mark("run: window built");
+    // Подпрограмма окна принимает ссылки от второго экземпляра. Ставим её
+    // сразу после создания окна, до показа, чтобы не потерять ранний запуск.
+    unsafe {
+        let _ = SetWindowSubclass(
+            HWND(window.hwnd() as *mut std::ffi::c_void),
+            Some(url_relay_proc),
+            1,
+            0,
+        );
+    }
 
     // DWM Glass/Mica/Acrylic — полупрозрачный фон окна через Win32 DWM API.
     // DWMWA_MICA_ENABLED = 1019.
@@ -8056,8 +8117,8 @@ pub fn run(profile_id: &str) {
             ai += 2;
             continue;
         }
-        if !a.is_empty() && !a.starts_with('-') {
-            urls.push(a.clone());
+        if let Some(u) = security::web_url_arg(a) {
+            urls.push(u);
         }
         ai += 1;
     }

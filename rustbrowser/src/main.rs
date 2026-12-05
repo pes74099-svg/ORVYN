@@ -43,6 +43,7 @@ fn main() {
     let mut profile_id = storage::DEFAULT_PROFILE_ID.to_string();
     let mut guest = false;
     let mut invalid_profile = false;
+    let mut open_url: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--profile" && i + 1 < args.len() {
@@ -52,6 +53,12 @@ fn main() {
             guest = true;
             i += 1;
         } else {
+            // Первый не-флаг аргумент — внешняя ссылка. Разрешаем только
+            // http(s)/orvyn: путь к локальному файлу не должен открываться
+            // в браузере из командной строки.
+            if open_url.is_none() {
+                open_url = security::web_url_arg(&args[i]);
+            }
             i += 1;
         }
     }
@@ -82,13 +89,23 @@ fn main() {
         );
     }
     if !primary {
+        // Ссылку передаём до фокуса: WM_COPYDATA синхронный, окно успевает
+        // поставить вкладку в очередь, а второй процесс сразу выходит.
+        let forwarded = open_url
+            .as_deref()
+            .map(|u| instance::send_url_to_profile(&profile_id, u))
+            .unwrap_or(false);
         if !instance::focus_existing_with_profile(&profile_id) {
             instance::notify_running_with_profile(&profile_id);
         }
-        logging::warn(&format!("второй экземпляр профиля {profile_id}: показан уже открытое окно, выход"));
+        logging::warn(&format!(
+            "второй экземпляр профиля {profile_id}: ссылка передана={forwarded}, показано открытое окно, выход"
+        ));
         return;
     }
     logging::info(&format!("профиль: {profile_id}"));
+    // Отдельная кнопка на панели задач для каждого дополнительного профиля.
+    instance::set_app_user_model_id(&profile_id);
     logging::info(&format!("WebView2Loader: {}", webview_loader::report()));
     if !webview_loader::runtime_present() {
         logging::warn("WebView2 Runtime не найден: ORVYN не сможет открыть окно без него");

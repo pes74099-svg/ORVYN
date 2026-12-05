@@ -7,18 +7,23 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, LPARAM,
+};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenMutexW, SYNCHRONIZATION_ACCESS_RIGHTS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, MessageBoxW, SetForegroundWindow, ShowWindow, MB_ICONINFORMATION, MB_OK,
-    SW_RESTORE,
+    FindWindowW, IsIconic, MessageBoxW, SendMessageW, SetForegroundWindow, ShowWindow,
+    MB_ICONINFORMATION, MB_OK, SW_RESTORE, WM_COPYDATA,
 };
 
 pub const BRAND: &str = "ORVYN";
 pub const MUTEX_NAME_BASE: &str = "Local\\ORVYN.SingleInstance.v1";
 pub const WINDOW_TITLE: &str = "ORVYN 1.3.1";
+/// Метка WM_COPYDATA: второй экземпляр передаёт ссылку уже открытому окну.
+pub const URL_COPYDATA_MAGIC: usize = 0x4F52_5552; // "ORUR"
 
 static MUTEX: AtomicUsize = AtomicUsize::new(0);
 
@@ -78,6 +83,49 @@ pub fn focus_existing_with_profile(profile_id: &str) -> bool {
         let _ = SetForegroundWindow(hwnd);
     }
     true
+}
+
+/// Передать внешнюю ссылку уже открытому окну профиля через WM_COPYDATA.
+/// Возвращает `true`, если окно приняло сообщение: второй экземпляр после
+/// этого выходит, а вкладка появляется в работающем браузере.
+pub fn send_url_to_profile(profile_id: &str, url: &str) -> bool {
+    let title = wide(&format!("{WINDOW_TITLE} [{profile_id}]"));
+    let Ok(hwnd) = (unsafe { FindWindowW(PCWSTR::null(), PCWSTR(title.as_ptr())) }) else {
+        return false;
+    };
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let mut data: Vec<u16> = url.encode_utf16().collect();
+    data.push(0);
+    let cds = COPYDATASTRUCT {
+        dwData: URL_COPYDATA_MAGIC,
+        cbData: (data.len() * std::mem::size_of::<u16>()) as u32,
+        lpData: data.as_ptr() as *mut std::ffi::c_void,
+    };
+    let res = unsafe {
+        SendMessageW(
+            hwnd,
+            WM_COPYDATA,
+            None,
+            Some(LPARAM(&cds as *const COPYDATASTRUCT as isize)),
+        )
+    };
+    res.0 != 0
+}
+
+/// Свой AppUserModelID на профиль: Windows группирует окна по нему, поэтому
+/// у каждого дополнительного профиля отдельная кнопка на панели задач.
+/// Профиль по умолчанию не трогаем, чтобы не разорвать связь с закреплённым
+/// ярлыком, у которого своего AUMID нет.
+pub fn set_app_user_model_id(profile_id: &str) {
+    if profile_id == crate::storage::DEFAULT_PROFILE_ID {
+        return;
+    }
+    let id = wide(&format!("ORVYN.Profile.{profile_id}"));
+    let _ = unsafe {
+        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(PCWSTR(id.as_ptr()))
+    };
 }
 
 /// Если окно найти не удалось, честно сообщаем, что браузер уже запущен.
