@@ -950,9 +950,6 @@ struct App {
     inject: String,
     /// Вариант внедрения для приватного окна: скрипты выключены по умолчанию.
     inject_private: String,
-    /// Свет гирлянды сейчас включён на страницах. Нужен, чтобы смена сезона
-    /// в полночь обновляла открытые вкладки без перезапуска.
-    winter_light_on: bool,
     /// Готовый HTML новой вкладки: 50+ подстановок в 160 КБ не делаем на каждый Ctrl+T.
     newtab_cache: Option<String>,
     /// Подписи последних отправленных в UI истории/закладок. Неизменённые массивы
@@ -1619,8 +1616,6 @@ impl App {
         }
         let inject = adblock::inject_script(&store.settings, &store.site_rules);
         let inject_private = adblock::inject_script_private(&store.settings, &store.site_rules);
-        let winter_light_on =
-            storage::winter_active(&store.settings) && store.settings.garland_mode != "off";
         trace.mark("app: inject scripts built");
         let ai_history = store.ai_history.clone();
         let rules_url = store.settings.adblock_rules_url.clone();
@@ -1689,7 +1684,6 @@ impl App {
             last_blocked: Instant::now(),
             inject,
             inject_private,
-            winter_light_on,
             newtab_cache: None,
             history_sig: 0,
             bookmarks_sig: 0,
@@ -6895,13 +6889,6 @@ impl App {
 
     fn tick(&mut self) {
         let now = Instant::now();
-        // Зимний сезон может начаться/закончиться в полночь: обновляем свет
-        // на открытых страницах, не дожидаясь перезапуска.
-        let winter_on =
-            storage::winter_active(&self.store.settings) && self.store.settings.garland_mode != "off";
-        if winter_on != self.winter_light_on {
-            self.garland_changed();
-        }
         self.drain_pending_destroy();
         // Надёжное определение сворачивания: WM_SIZE/WM_WINDOWPOSCHANGED приходят
         // не для всех путей (Win+D, панель задач, ShowWindow), а IsIconic — всегда.
@@ -7253,46 +7240,6 @@ impl App {
         self.inject = adblock::inject_script(&self.store.settings, &self.store.site_rules);
         self.inject_private =
             adblock::inject_script_private(&self.store.settings, &self.store.site_rules);
-    }
-
-    /// Пересчитать слой света на всех открытых вкладках (обе панели split view).
-    fn refresh_winter_light(&mut self) {
-        self.winter_light_on =
-            storage::winter_active(&self.store.settings) && self.store.settings.garland_mode != "off";
-        let js = crate::winter::light_js(&self.store.settings);
-        for t in &self.tabs {
-            if let Some(wv) = &t.webview {
-                let _ = wv.evaluate_script(&js);
-            }
-            if let Some(sp) = &t.split {
-                if let Some(wv) = &sp.webview {
-                    let _ = wv.evaluate_script(&js);
-                }
-            }
-        }
-    }
-
-    /// Настройки гирлянды меняют и хром, и свет на страницах.
-    fn garland_changed(&mut self) {
-        self.rebuild_inject();
-        self.refresh_winter_light();
-        self.refresh();
-    }
-
-    /// Обновить свет на одной вкладке после загрузки документа: стартовый
-    /// скрипт вкладки мог быть собран до последней смены настроек.
-    fn refresh_winter_light_tab(&self, id: usize, pane: u8) {
-        let js = crate::winter::light_js(&self.store.settings);
-        if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
-            let wv = if pane == 1 {
-                t.split.as_ref().and_then(|s| s.webview.as_ref())
-            } else {
-                t.webview.as_ref()
-            };
-            if let Some(wv) = wv {
-                let _ = wv.evaluate_script(&js);
-            }
-        }
     }
 
     fn set_setting(&mut self, key: &str, v: &Value) {        match key {
@@ -7683,25 +7630,25 @@ impl App {
             "winterAuto" => {
                 self.store.settings.winter_auto = v.as_bool().unwrap_or(true);
                 self.decor_changed_ntp();
-                self.garland_changed();
+                self.refresh();
             }
             "winterOn" => {
                 self.store.settings.winter_on = v.as_bool().unwrap_or(false);
                 self.decor_changed_ntp();
-                self.garland_changed();
+                self.refresh();
             }
             "winterStart" => {
                 if let Some(s) = v.as_str().filter(|x| storage::parse_md(x).is_some()) {
                     self.store.settings.winter_start = s.to_string();
                     self.decor_changed_ntp();
-                    self.garland_changed();
+                    self.refresh();
                 }
             }
             "winterEnd" => {
                 if let Some(s) = v.as_str().filter(|x| storage::parse_md(x).is_some()) {
                     self.store.settings.winter_end = s.to_string();
                     self.decor_changed_ntp();
-                    self.garland_changed();
+                    self.refresh();
                 }
             }
             "decorSettle" => {
@@ -7743,45 +7690,6 @@ impl App {
                     || (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
                 self.store.settings.plow_color = if ok { c } else { "auto".to_string() };
                 self.decor_changed();
-            }
-            "garlandMode" => {
-                let m = v.as_str().unwrap_or("off");
-                self.store.settings.garland_mode = match m {
-                    "warm" | "cold" | "multi" => m.to_string(),
-                    _ => "off".to_string(),
-                };
-                self.garland_changed();
-            }
-            "garlandShape" => {
-                let m = v.as_str().unwrap_or("classic");
-                self.store.settings.garland_shape = match m {
-                    "classic" | "star" | "candle" | "snowflake" | "ball" => m.to_string(),
-                    _ => "classic".to_string(),
-                };
-                self.decor_changed();
-            }
-            "garlandAnim" => {
-                let m = v.as_str().unwrap_or("steady");
-                self.store.settings.garland_anim = match m {
-                    "steady" | "blink" | "chase" | "fade" | "random" => m.to_string(),
-                    _ => "steady".to_string(),
-                };
-                self.garland_changed();
-            }
-            "garlandBright" => {
-                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(55);
-                self.store.settings.garland_bright = (n as u32).clamp(20, 100);
-                self.garland_changed();
-            }
-            "garlandSize" => {
-                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(100);
-                self.store.settings.garland_size = (n as u32).clamp(60, 160);
-                self.garland_changed();
-            }
-            "garlandStep" => {
-                let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(48);
-                self.store.settings.garland_step = (n as u32).clamp(24, 72);
-                self.garland_changed();
             }
             "treePos" => {
                 let p = v.as_str().unwrap_or("right");

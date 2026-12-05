@@ -26,7 +26,6 @@ mod userscripts_install;
 mod vault;
 mod vpn;
 mod webview_loader;
-mod winter;
 
 use std::ffi::CString;
 use windows::core::PCSTR;

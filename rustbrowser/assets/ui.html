@@ -260,132 +260,6 @@
   }
   body.winter-decor #decorfx { opacity: 1; }
 
-  /* Гирлянда — чистый CSS поверх кромки вкладок: крошечные лампочки и очень
-     спокойное мерцание прозрачности. Никакого JS-таймера на каждый кадр. */
-  /* Гирлянда: лампочки висят ниже кромки, с мягким ореолом и тонким
-     проводом. Два слоя мерцают с разным периодом, поэтому мигание
-     выглядит спокойным, а не строчным. Ширина волны кратна шагу 36 px,
-     чтобы рисунок не рвался на стыке. */
-  #garland {
-    /* Не прижимаем к самому краю окна: на maximized/rounded-окнах верхние
-       2 px срезаются, и дуги гирлянды выглядят обрезанными. */
-    position: fixed; left: 0; right: 0; top: 2px; height: 18px; z-index: 4;
-    pointer-events: none; opacity: 0; transition: opacity .4s var(--ease-out);
-    /* Без paint-containment: мягкий свет от лампочек должен выходить за
-       пределы полосы и падать на вкладки. */
-    contain: layout style;
-    /* Свет гасим на нижней кромке полосы вкладок: иначе drop-shadow
-       подсвечивает 1-px границы тулбара/омнибокса, и они читаются как
-       белые линии рядом с гирляндой. */
-    clip-path: inset(0 0 -20px 0);
-    background-image: var(--g-wire-img, linear-gradient(transparent, transparent));
-    background-size: var(--g-step, 56px) 18px;
-    background-position: 0 0; background-repeat: repeat-x;
-    /* На обычных пресетах мягко гасим самый край, чтобы плитка не рвалась. */
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
-    mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
-  }
-  body.winter-garland #garland { opacity: var(--g-op, .8); }
-  /* Chrome: провод идёт до правого края, а лампочки гаснут до кнопок окна,
-     чтобы не обрываться посреди волны. */
-  body.style-chrome #garland { -webkit-mask-image: none; mask-image: none; }
-  body.style-chrome #garland::before,
-  body.style-chrome #garland::after,
-  body.style-chrome #garland .galt,
-  body.style-chrome #garland .gsweep {
-    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 190px), transparent calc(100% - 140px));
-    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 190px), transparent calc(100% - 140px));
-  }
-  #garland::before, #garland::after {
-    content: ""; position: absolute; inset: 0;
-    background-repeat: repeat-x; background-size: var(--g-step, 56px) 18px;
-    will-change: opacity;
-  }
-  /* Свет: два drop-shadow на слой. Первый — плотный ореол вокруг стекла,
-     второй — широкое пятно, которое ложится на полосу вкладок. Тень
-     считается по альфе лампочек, поэтому повтор плитки не даёт швов.
-     Вторую тень не отпускаем ниже полосы вкладок: иначе она подсвечивает
-     границы тулбара и омнибокса, и те выглядят белыми линиями. */
-  #garland::before {
-    background-image: var(--g-img1, none); background-position: 0 0;
-    filter: drop-shadow(0 3px 6px var(--g-glow1, transparent))
-            drop-shadow(0 10px 16px var(--g-glow1, transparent));
-  }
-  #garland::after {
-    background-image: var(--g-img2, none); background-position: 0 0;
-    filter: drop-shadow(0 3px 6px var(--g-glow2, transparent))
-            drop-shadow(0 10px 16px var(--g-glow2, transparent));
-  }
-  /* Третий цвет для «разноцветной»: средняя лампа на шаг. */
-  #garland .galt {
-    position: absolute; inset: 0; background-repeat: repeat-x;
-    background-size: var(--g-step, 56px) 18px; background-position: 0 0;
-    background-image: var(--g-img3, none); opacity: 0; pointer-events: none;
-    filter: drop-shadow(0 3px 6px var(--g-glow3, transparent))
-            drop-shadow(0 10px 16px var(--g-glow3, transparent));
-  }
-  body.gmulti #garland .galt { opacity: .97; }
-  body.gmulti.ganim-fade #garland .galt { animation: garlandFadeB 7.6s ease-in-out infinite -.9s; }
-  body.gmulti.ganim-blink #garland .galt { animation: garlandBlink 1.4s steps(1, end) infinite -.35s; }
-  body.gmulti.ganim-random #garland .galt { animation: garlandFlicker2 9.1s ease-in-out infinite -.8s; }
-  body.gmulti.ganim-chase #garland .galt { opacity: .8; }
-  body.noanim #garland .galt { animation: none; opacity: .92; }
-  /* Бегущие огни: мягкая световая волна проходит по неподвижным лампам. */
-  #garland .gsweep {
-    position: absolute; top: 0; bottom: 0; left: -180px; width: 180px;
-    opacity: 0; pointer-events: none; mix-blend-mode: screen;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent);
-  }
-  body.ganim-steady #garland::before, body.ganim-steady #garland::after {
-    animation: none; opacity: .97;
-  }
-  body.ganim-fade #garland::before { animation: garlandFadeA 6.8s ease-in-out infinite; }
-  body.ganim-fade #garland::after { animation: garlandFadeB 8.3s ease-in-out infinite; }
-  body.ganim-blink #garland::before { animation: garlandBlink 1.4s steps(1, end) infinite; }
-  body.ganim-blink #garland::after { animation: garlandBlink 1.4s steps(1, end) infinite -.7s; }
-  body.ganim-random #garland::before { animation: garlandFlicker 6.8s ease-in-out infinite; }
-  body.ganim-random #garland::after { animation: garlandFlicker2 8.3s ease-in-out infinite; }
-  body.ganim-chase #garland::before { animation: none; opacity: .8; }
-  body.ganim-chase #garland::after { animation: none; opacity: .8; }
-  body.ganim-chase #garland .gsweep { opacity: .55; animation: garlandSweep 2.6s linear infinite; }
-  @keyframes garlandFadeA {
-    0%, 100% { opacity: .5; }
-    50% { opacity: 1; }
-  }
-  @keyframes garlandFadeB {
-    0%, 100% { opacity: 1; }
-    50% { opacity: .5; }
-  }
-  @keyframes garlandBlink {
-    0%, 42% { opacity: 1; }
-    50%, 92% { opacity: .18; }
-    100% { opacity: 1; }
-  }
-  @keyframes garlandSweep {
-    from { transform: translateX(0); }
-    to { transform: translateX(calc(100vw + 360px)); }
-  }
-  @keyframes garlandFlicker {
-    0%, 100% { opacity: .78; }
-    30% { opacity: 1; }
-    60% { opacity: .86; }
-    82% { opacity: .95; }
-  }
-  @keyframes garlandFlicker2 {
-    0%, 100% { opacity: .96; }
-    26% { opacity: .8; }
-    54% { opacity: 1; }
-    76% { opacity: .86; }
-  }
-  body.noanim #garland::before,
-  body.noanim #garland::after { animation: none; opacity: .92; }
-  body.noanim #garland .gsweep { display: none; }
-  /* Выключенная гирлянда не должна крутить анимации вхолостую. */
-  body:not(.winter-garland) #garland::before,
-  body:not(.winter-garland) #garland::after,
-  body:not(.winter-garland) #garland .galt,
-  body:not(.winter-garland) #garland .gsweep { animation-play-state: paused; }
-
   /* ---------- вкладки ---------- */
   #tabbar {
     position: relative; z-index: 2;
@@ -1937,8 +1811,6 @@
   body[data-ui-preset="chrome"].helium .omni-pw { width: 24px; height: 24px; border-radius: 50%; }
   body[data-ui-preset="chrome"].helium .omni-pw svg { width: 15px; height: 15px; }
   body[data-ui-preset="chrome"].helium #addtab { border-radius: 8px; align-self: center; }
-  /* Helium — минимальный пресет: зимний декор и гирлянду не показываем. */
-  body[data-ui-preset="chrome"].helium #garland { display: none !important; }
 
   /* ---------- Memory Saver: вкладки, карточка, меню, подсказка ---------- */
   .tab.sleep .ttl, .tab.frozen .ttl { opacity: .55; }
@@ -2163,7 +2035,6 @@
   <div id="loadingbg"></div>
   <canvas id="snowfx" aria-hidden="true"></canvas>
   <canvas id="decorfx" aria-hidden="true"></canvas>
-  <div id="garland" aria-hidden="true"><i class="galt"></i><i class="gsweep"></i></div>
 
   <div id="tabbar" class="row">
     <div id="tablist"></div>
@@ -3723,12 +3594,6 @@
         plowInterval: String(st.plowInterval ?? 90),
         plowSpeed: String(st.plowSpeed ?? 55),
         plowSize: String(st.plowSize ?? 100),
-        garlandMode: st.garlandMode || "off",
-        garlandShape: st.garlandShape || "classic",
-        garlandAnim: st.garlandAnim || "steady",
-        garlandBright: String(st.garlandBright ?? 55),
-        garlandSize: String(st.garlandSize ?? 100),
-        garlandStep: String(st.garlandStep ?? 48),
         treePos: st.treePos || "right",
         treeSize: String(st.treeSize ?? 100),
         treeToys: String(st.treeToys ?? 12),
@@ -4164,12 +4029,10 @@
   // энергии и скрытой вкладке — в простое JavaScript почти не работает.
   // ---------------------------------------------------------------------
   const decorCanvas = $("decorfx");
-  const garlandEl = $("garland");
   const DECOR_STEP = 3;
   let decorW = 0, decorH = 0, decorDpr = 1;
   let decorSurfaces = [];
   let decorSig = "";
-  let garlandSig = "";
   let decorTimer = 0;
   let decorRAF = 0;
   let decorDirty = true;
@@ -4469,172 +4332,6 @@
     }
   }
 
-  // Векторная гирлянда: провод-цепная линия и лампочки выбранной формы
-  // рисуются в SVG-плитку, повторяются по ширине. Это дешевле canvas:
-  // анимацию (мигание/затухание/бегущие огни) делает композитор GPU,
-  // а JavaScript в простое не крутится.
-  function garlandWireUrl(step, wire) {
-    const sag = Math.max(4, Math.min(9, step * 0.16));
-    const n = (v) => Number(v).toFixed(2);
-    const mid = n(step / 2);
-    // Тень и сам провод. Без отдельного белого блика и золотой штриховки:
-    // на тёмной теме они читались как две светлые линии рядом с гирляндой.
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
-      '" height="18" viewBox="0 0 ' + step + ' 18">' +
-      '<path d="M0 2.7 Q ' + mid + ' ' + n(2.7 + sag * 2) + ' ' + step +
-      ' 2.7" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.5"/>' +
-      '<path d="M0 2 Q ' + mid + ' ' + n(2 + sag * 2) + ' ' + step +
-      ' 2" fill="none" stroke="' + wire + '" stroke-width="1.05"/>' +
-      '<circle cx="0" cy="2" r=".8" fill="#f0cf7a" opacity=".35"/>' +
-      '<circle cx="' + step + '" cy="2" r=".8" fill="#f0cf7a" opacity=".35"/></svg>';
-    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-  }
-  function garlandBulbUrl(shape, color, step, gsz, pos, wire) {
-    const s = Math.max(.6, Math.min(1.6, gsz));
-    const sag = Math.max(4, Math.min(9, step * 0.16));
-    const cx = step * pos;
-    // Квадратичная кривая провода: в середине провис сильнее.
-    const wy = 2 + sag * (4 * pos * (1 - pos));
-    const cy = wy + 2.1 * s;
-    const r = 3.1 * s;
-    const n = (v) => Number(v).toFixed(2);
-    let body = "";
-    if (shape === "star") {
-      const pts = [];
-      for (let i = 0; i < 10; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / 5;
-        const rr = i % 2 ? r * 0.46 : r;
-        pts.push(n(cx + Math.cos(a) * rr) + "," + n(cy + Math.sin(a) * rr));
-      }
-      body = '<polygon points="' + pts.join(" ") +
-        '" fill="url(#glass)" stroke="' + color + '" stroke-width=".35"/>' +
-        '<polygon points="' + pts.join(" ") +
-        '" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".3"/>';
-    } else if (shape === "candle") {
-      body = '<rect x="' + n(cx - 1.55 * s) + '" y="' + n(cy - 1.5 * s) +
-        '" width="' + n(3.1 * s) + '" height="' + n(5.2 * s) + '" rx="0.6" fill="url(#glass)"/>' +
-        '<rect x="' + n(cx - 1.55 * s) + '" y="' + n(cy + 2.6 * s) +
-        '" width="' + n(3.1 * s) + '" height="' + n(0.7 * s) + '" rx="0.3" fill="#6b5a45"/>' +
-        '<ellipse cx="' + n(cx) + '" cy="' + n(cy - 2.8 * s) + '" rx="' + n(1.0 * s) +
-        '" ry="' + n(1.7 * s) + '" fill="#ffd166"/>' +
-        '<ellipse cx="' + n(cx) + '" cy="' + n(cy - 2.4 * s) + '" rx="' + n(0.4 * s) +
-        '" ry="' + n(0.8 * s) + '" fill="#fff6d0"/>';
-    } else if (shape === "snowflake") {
-      let arms = "";
-      for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3;
-        arms += '<line x1="' + n(cx) + '" y1="' + n(cy) + '" x2="' +
-          n(cx + Math.cos(a) * r * 1.12) + '" y2="' + n(cy + Math.sin(a) * r * 1.12) + '"/>';
-        const bx = cx + Math.cos(a) * r * 0.72;
-        const by = cy + Math.sin(a) * r * 0.72;
-        for (const d of [-0.6, 0.6]) {
-          arms += '<line x1="' + n(bx) + '" y1="' + n(by) + '" x2="' +
-            n(bx + Math.cos(a + d) * r * 0.35) + '" y2="' +
-            n(by + Math.sin(a + d) * r * 0.35) + '"/>';
-        }
-      }
-      body = '<g stroke="' + color + '" stroke-width="' + n(1.0 * s) +
-        '" stroke-linecap="round">' + arms + '</g>' +
-        '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(0.85 * s) +
-        '" fill="#fff" opacity=".75"/>';
-    } else if (shape === "ball") {
-      body = '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(3.0 * s) +
-        '" fill="url(#glass)" stroke="' + color + '" stroke-width=".35"/>' +
-        '<ellipse cx="' + n(cx - 1.0 * s) + '" cy="' + n(cy - 1.15 * s) + '" rx="' + n(0.75 * s) +
-        '" ry="' + n(0.55 * s) + '" fill="#fff" opacity=".7" transform="rotate(-25 ' +
-        n(cx - 1.0 * s) + ' ' + n(cy - 1.15 * s) + ')"/>';
-    } else {
-      body = '<rect x="' + n(cx - 1.05 * s) + '" y="' + n(cy - 2.95 * s) +
-        '" width="' + n(2.1 * s) + '" height="' + n(1.25 * s) + '" rx="0.3" fill="url(#cap)"/>' +
-        '<line x1="' + n(cx - 0.8 * s) + '" y1="' + n(cy - 2.55 * s) + '" x2="' + n(cx + 0.8 * s) +
-        '" y2="' + n(cy - 2.55 * s) + '" stroke="#d9c39a" stroke-width=".35" opacity=".5"/>' +
-        '<ellipse cx="' + n(cx) + '" cy="' + n(cy + 0.15 * s) + '" rx="' + n(1.95 * s) +
-        '" ry="' + n(2.5 * s) + '" fill="url(#glass)"/>' +
-        '<ellipse cx="' + n(cx) + '" cy="' + n(cy + 0.15 * s) + '" rx="' + n(1.95 * s) +
-        '" ry="' + n(2.5 * s) + '" fill="url(#shade)"/>' +
-        '<ellipse cx="' + n(cx - 0.55 * s) + '" cy="' + n(cy - 0.4 * s) + '" rx="' + n(0.55 * s) +
-        '" ry="' + n(0.85 * s) + '" fill="#fff" opacity=".68"/>' +
-        '<path d="M ' + n(cx - 0.55 * s) + ' ' + n(cy + 0.8 * s) + ' L ' + n(cx - 0.2 * s) + ' ' +
-        n(cy - 0.3 * s) + ' L ' + n(cx + 0.2 * s) + ' ' + n(cy + 0.8 * s) + ' L ' + n(cx + 0.55 * s) +
-        ' ' + n(cy - 0.3 * s) + '" fill="none" stroke="#fff6d0" stroke-width=".42" opacity=".8"/>';
-    }
-    const hookEnd = cy - (shape === "classic" ? 2.95 : shape === "ball" ? 3.0 : shape === "candle" ? 1.5 : 0.6) * s;
-    const hook = '<line x1="' + n(cx) + '" y1="' + n(wy) + '" x2="' + n(cx) + '" y2="' +
-      n(hookEnd) + '" stroke="' + wire + '" stroke-width=".8" opacity=".9"/>';
-    const glow = 2.6 * s;
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
-      '" height="18" viewBox="0 0 ' + step + ' 18">' +
-      '<defs>' +
-      '<radialGradient id="glow"><stop offset="0" stop-color="' + color +
-      '" stop-opacity=".55"/><stop offset=".55" stop-color="' + color +
-      '" stop-opacity=".16"/><stop offset="1" stop-color="' + color +
-      '" stop-opacity="0"/></radialGradient>' +
-      '<radialGradient id="glass" cx="35%" cy="30%" r="72%">' +
-      '<stop offset="0" stop-color="#fff" stop-opacity=".9"/>' +
-      '<stop offset=".32" stop-color="' + color + '"/>' +
-      '<stop offset="1" stop-color="' + color + '"/></radialGradient>' +
-      '<radialGradient id="shade" cx="38%" cy="32%" r="72%">' +
-      '<stop offset="0" stop-color="#000" stop-opacity="0"/>' +
-      '<stop offset=".6" stop-color="#000" stop-opacity="0"/>' +
-      '<stop offset="1" stop-color="#000" stop-opacity=".28"/></radialGradient>' +
-      '<linearGradient id="cap" x1="0" y1="0" x2="1" y2="1">' +
-      '<stop offset="0" stop-color="#9a805e"/><stop offset=".45" stop-color="#5b4a36"/>' +
-      '<stop offset="1" stop-color="#2b241c"/></linearGradient>' +
-      '</defs>' +
-      '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(glow) + '" fill="url(#glow)"/>' +
-      hook + body + '</svg>';
-    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-  }
-
-  // Цвет лампочки с прозрачностью для мягкого света.
-  function garlandRgba(hex, a) {
-    const v = parseInt(String(hex).replace("#", ""), 16);
-    return "rgba(" + ((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255) + "," + a + ")";
-  }
-
-  // Стиль гирлянды: цвет, форма лампочек и режим анимации.
-  function decorGarland() {
-    if (!garlandEl) return;
-    const mode = st.winterActive ? (st.garlandMode || "off") : "off";
-    let c1 = "#ffd27a", c2 = "#ffd27a", c3 = "#ffd27a";
-    if (mode === "cold") { c1 = "#bfe6ff"; c2 = "#e2f6ff"; c3 = "#9fd8ff"; }
-    else if (mode === "multi") { c1 = "#ff6b6b"; c2 = "#ffd166"; c3 = "#5be3a5"; }
-    const b = Math.max(20, Math.min(100, Number(st.garlandBright) || 55));
-    // Яркость управляет общей плотностью: 20% — едва теплится,
-    // 100% — отчётливо горит.
-    garlandEl.style.setProperty("--g-op", String(0.55 + (b / 100) * 0.45));
-    const gsz = Math.max(60, Math.min(160, Number(st.garlandSize) || 100)) / 100;
-    const gst = Math.max(24, Math.min(72, Number(st.garlandStep) || 48));
-    const shape = st.garlandShape || "classic";
-    const anim = st.garlandAnim || "steady";
-    const light = document.body.classList.contains("light");
-    // Пересобираем SVG-плитки только при смене параметров, а не на каждый
-    // render: иначе строки data:image пересоздавались бы без причины.
-    const sig = [mode, shape, anim, b, gsz, gst, light].join("|");
-    if (sig !== garlandSig) {
-      garlandSig = sig;
-      garlandEl.style.setProperty("--g-step", gst + "px");
-      // Провод: тёплый тёмный кабель. Раньше на тёмной теме он был белым
-      // и читался как отдельная белая линия рядом с лампочками.
-      const wire = light ? "rgba(70,62,48,.62)" : "rgba(148,136,112,.5)";
-      garlandEl.style.setProperty("--g-wire-img", garlandWireUrl(gst, wire));
-      garlandEl.style.setProperty("--g-img1", garlandBulbUrl(shape, c1, gst, gsz, 0.25, wire));
-      garlandEl.style.setProperty("--g-img2", garlandBulbUrl(shape, c2, gst, gsz, 0.75, wire));
-      garlandEl.style.setProperty("--g-img3", garlandBulbUrl(shape, c3, gst, gsz, 0.5, wire));
-      // Свет: на тёмной теме чуть сильнее, на светлой — сдержаннее.
-      // Не разгоняем до единицы: на 1-px границах свет сливался в белую линию.
-      const glowA = (0.22 + (b / 100) * 0.26) * (light ? 0.8 : 1);
-      garlandEl.style.setProperty("--g-glow1", garlandRgba(c1, glowA));
-      garlandEl.style.setProperty("--g-glow2", garlandRgba(c2, glowA));
-      garlandEl.style.setProperty("--g-glow3", garlandRgba(c3, glowA));
-      document.body.classList.toggle("gmulti", mode === "multi");
-      ["steady", "blink", "chase", "fade", "random"].forEach((m) => {
-        document.body.classList.toggle("ganim-" + m, anim === m);
-      });
-    }
-    document.body.classList.toggle("winter-garland", mode !== "off" && !decorPaused());
-  }
-
   function decorPlowStop() {
     plow.on = false;
     if (decorRAF) { cancelAnimationFrame(decorRAF); decorRAF = 0; }
@@ -4735,7 +4432,6 @@
   // Вход из render(): включает/выключает слой, следит за размерами.
   function syncDecor() {
     if (!decorCanvas) return;
-    decorGarland();
     const on = !decorPaused();
     document.body.classList.toggle("winter-decor", on);
     if (!on) {
@@ -4797,7 +4493,7 @@
     return {
       active: !decorPaused(), plow: plow.on, plowX: Math.round(plow.x),
       surfaces: decorSurfaces.length, snow: Math.round(snow * 10) / 10,
-      timer: !!decorTimer, garland: document.body.classList.contains("winter-garland")
+      timer: !!decorTimer
     };
   };
   window.__orvynPlowReset = function () { decorPlowStop(); return true; };
@@ -6203,27 +5899,6 @@
           '<div class="fline"><span class="note" style="flex:1 1 auto">Цвет машины</span>' +
           '<input type="color" class="plowcolor" data-set="plowColor" value="' + plowc + '" title="Цвет кузова">' +
           '<button class="pbtn" type="button" data-plow-auto>Авто (акцент темы)</button></div>'), true);
-      h += wcard("garland", "Гирлянда в строке вкладок", "форма, режим и яркость",
-        '<div class="fline"><span class="note" style="flex:1 1 auto">Гирлянда</span><select data-set="garlandMode">' +
-          '<option value="off"' + ((st.garlandMode || "off") === "off" ? " selected" : "") + '>Выключена</option>' +
-          '<option value="warm"' + (st.garlandMode === "warm" ? " selected" : "") + '>Тёплая</option>' +
-          '<option value="cold"' + (st.garlandMode === "cold" ? " selected" : "") + '>Холодная</option>' +
-          '<option value="multi"' + (st.garlandMode === "multi" ? " selected" : "") + '>Разноцветная</option></select></div>' +
-        '<div class="fline"><span class="note" style="flex:1 1 auto">Форма лампочек</span><select data-set="garlandShape">' +
-          '<option value="classic"' + ((st.garlandShape || "classic") === "classic" ? " selected" : "") + '>Классические</option>' +
-          '<option value="ball"' + (st.garlandShape === "ball" ? " selected" : "") + '>Шарики</option>' +
-          '<option value="star"' + (st.garlandShape === "star" ? " selected" : "") + '>Звёзды</option>' +
-          '<option value="snowflake"' + (st.garlandShape === "snowflake" ? " selected" : "") + '>Снежинки</option>' +
-          '<option value="candle"' + (st.garlandShape === "candle" ? " selected" : "") + '>Свечи</option></select></div>' +
-        '<div class="fline"><span class="note" style="flex:1 1 auto">Режим гирлянды</span><select data-set="garlandAnim">' +
-          '<option value="steady"' + ((st.garlandAnim || "steady") === "steady" ? " selected" : "") + '>Постоянно</option>' +
-          '<option value="blink"' + (st.garlandAnim === "blink" ? " selected" : "") + '>Мигание</option>' +
-          '<option value="chase"' + (st.garlandAnim === "chase" ? " selected" : "") + '>Бегущие огни</option>' +
-          '<option value="fade"' + (st.garlandAnim === "fade" ? " selected" : "") + '>Плавное затухание</option>' +
-          '<option value="random"' + (st.garlandAnim === "random" ? " selected" : "") + '>Случайное</option></select></div>' +
-        wmore(pRange("Яркость гирлянды", "garlandBright", 20, 100, 5, st.garlandBright ?? 55, "%") +
-          pRange("Размер лампочек", "garlandSize", 60, 160, 10, st.garlandSize ?? 100, "%") +
-          pRange("Шаг гирлянды", "garlandStep", 24, 72, 4, st.garlandStep ?? 48, " px")), true);
       h += wcard("tree", "Ёлка и игрушки", "угол новой вкладки",
         '<div class="item" data-t="treeOn"><span class="ic">' + I.star + '</span><div class="body"><div class="l1">Ёлка на новой вкладке</div><div class="l2">показывается в углу, скрывается на узком окне</div></div>' + switchRow(st.treeOn) + '</div>' +
         '<div class="fline"><span class="note" style="flex:1 1 auto">Сторона</span><select data-set="treePos">' +
@@ -7417,8 +7092,7 @@
       "particlesNewyearChrome"];
     const decorIOWinter = ["winterAuto", "winterOn", "winterStart", "winterEnd",
       "decorSettle", "decorThickness", "decorMelt", "plowOn", "plowInterval",
-      "plowSpeed", "plowSize", "plowColor", "garlandMode", "garlandShape",
-      "garlandAnim", "garlandBright", "garlandSize", "garlandStep",
+      "plowSpeed", "plowSize", "plowColor",
       "treeOn", "treePos", "treeSize", "treeToys", "treeSnow", "treeStar",
       "treeGifts", "treeWind", "treeGarland", "treeColors",
       "countdownOn", "frostOn", "fireworksOn", "ntpSettle", "ntpSearchRing"];
