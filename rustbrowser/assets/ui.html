@@ -269,18 +269,33 @@
   #garland {
     /* Не прижимаем к самому краю окна: на maximized/rounded-окнах верхние
        2 px срезаются, и дуги гирлянды выглядят обрезанными. */
-    position: fixed; left: 2px; right: 2px; top: 2px; height: 18px; z-index: 4;
+    position: fixed; left: 0; right: 0; top: 2px; height: 18px; z-index: 4;
     pointer-events: none; opacity: 0; transition: opacity .4s var(--ease-out);
     /* Без paint-containment: мягкий свет от лампочек должен выходить за
        пределы полосы и падать на вкладки. */
     contain: layout style;
+    /* Свет гасим на нижней кромке полосы вкладок: иначе drop-shadow
+       подсвечивает 1-px границы тулбара/омнибокса, и они читаются как
+       белые линии рядом с гирляндой. */
+    clip-path: inset(0 0 -20px 0);
     background-image: var(--g-wire-img, linear-gradient(transparent, transparent));
     background-size: var(--g-step, 56px) 18px;
     background-position: 0 0; background-repeat: repeat-x;
+    /* На обычных пресетах мягко гасим самый край, чтобы плитка не рвалась. */
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
   }
   body.winter-garland #garland { opacity: var(--g-op, .8); }
-  /* Не залезаем на кнопки окна справа: гирлянда живёт над вкладками. */
-  body.style-chrome #garland { right: 144px; }
+  /* Chrome: провод идёт до правого края, а лампочки гаснут до кнопок окна,
+     чтобы не обрываться посреди волны. */
+  body.style-chrome #garland { -webkit-mask-image: none; mask-image: none; }
+  body.style-chrome #garland::before,
+  body.style-chrome #garland::after,
+  body.style-chrome #garland .galt,
+  body.style-chrome #garland .gsweep {
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 190px), transparent calc(100% - 140px));
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 190px), transparent calc(100% - 140px));
+  }
   #garland::before, #garland::after {
     content: ""; position: absolute; inset: 0;
     background-repeat: repeat-x; background-size: var(--g-step, 56px) 18px;
@@ -288,24 +303,26 @@
   }
   /* Свет: два drop-shadow на слой. Первый — плотный ореол вокруг стекла,
      второй — широкое пятно, которое ложится на полосу вкладок. Тень
-     считается по альфе лампочек, поэтому повтор плитки не даёт швов. */
+     считается по альфе лампочек, поэтому повтор плитки не даёт швов.
+     Вторую тень не отпускаем ниже полосы вкладок: иначе она подсвечивает
+     границы тулбара и омнибокса, и те выглядят белыми линиями. */
   #garland::before {
     background-image: var(--g-img1, none); background-position: 0 0;
-    filter: drop-shadow(0 4px 7px var(--g-glow1, transparent))
-            drop-shadow(0 14px 22px var(--g-glow1, transparent));
+    filter: drop-shadow(0 3px 6px var(--g-glow1, transparent))
+            drop-shadow(0 10px 16px var(--g-glow1, transparent));
   }
   #garland::after {
     background-image: var(--g-img2, none); background-position: 0 0;
-    filter: drop-shadow(0 4px 7px var(--g-glow2, transparent))
-            drop-shadow(0 14px 22px var(--g-glow2, transparent));
+    filter: drop-shadow(0 3px 6px var(--g-glow2, transparent))
+            drop-shadow(0 10px 16px var(--g-glow2, transparent));
   }
   /* Третий цвет для «разноцветной»: средняя лампа на шаг. */
   #garland .galt {
     position: absolute; inset: 0; background-repeat: repeat-x;
     background-size: var(--g-step, 56px) 18px; background-position: 0 0;
     background-image: var(--g-img3, none); opacity: 0; pointer-events: none;
-    filter: drop-shadow(0 4px 7px var(--g-glow3, transparent))
-            drop-shadow(0 14px 22px var(--g-glow3, transparent));
+    filter: drop-shadow(0 3px 6px var(--g-glow3, transparent))
+            drop-shadow(0 10px 16px var(--g-glow3, transparent));
   }
   body.gmulti #garland .galt { opacity: .97; }
   body.gmulti.ganim-fade #garland .galt { animation: garlandFadeB 7.6s ease-in-out infinite -.9s; }
@@ -4425,20 +4442,16 @@
     const sag = Math.max(4, Math.min(9, step * 0.16));
     const n = (v) => Number(v).toFixed(2);
     const mid = n(step / 2);
-    // Тень, сам провод, тонкий блик и золотая мишура. Провод повторяется
-    // в плитке, поэтому стык не виден.
+    // Тень и сам провод. Без отдельного белого блика и золотой штриховки:
+    // на тёмной теме они читались как две светлые линии рядом с гирляндой.
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + step +
       '" height="18" viewBox="0 0 ' + step + ' 18">' +
       '<path d="M0 2.7 Q ' + mid + ' ' + n(2.7 + sag * 2) + ' ' + step +
       ' 2.7" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.5"/>' +
       '<path d="M0 2 Q ' + mid + ' ' + n(2 + sag * 2) + ' ' + step +
       ' 2" fill="none" stroke="' + wire + '" stroke-width="1.05"/>' +
-      '<path d="M0 1.55 Q ' + mid + ' ' + n(1.55 + sag * 2) + ' ' + step +
-      ' 1.55" fill="none" stroke="rgba(255,255,255,.16)" stroke-width=".45"/>' +
-      '<path d="M0 4.3 Q ' + mid + ' ' + n(4.3 + sag * 1.7) + ' ' + step +
-      ' 4.3" fill="none" stroke="#d9b45b" stroke-width="1.1" opacity=".38" stroke-dasharray="2.5 4.5"/>' +
-      '<circle cx="0" cy="2" r=".9" fill="#f0cf7a" opacity=".5"/>' +
-      '<circle cx="' + step + '" cy="2" r=".9" fill="#f0cf7a" opacity=".5"/></svg>';
+      '<circle cx="0" cy="2" r=".8" fill="#f0cf7a" opacity=".35"/>' +
+      '<circle cx="' + step + '" cy="2" r=".8" fill="#f0cf7a" opacity=".35"/></svg>';
     return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   }
   function garlandBulbUrl(shape, color, step, gsz, pos, wire) {
@@ -4566,14 +4579,16 @@
     if (sig !== garlandSig) {
       garlandSig = sig;
       garlandEl.style.setProperty("--g-step", gst + "px");
-      // Провод: на тёмной теме светлее фона, на светлой — холодный серый.
-      const wire = light ? "rgba(54,76,104,.28)" : "rgba(255,255,255,.22)";
+      // Провод: тёплый тёмный кабель. Раньше на тёмной теме он был белым
+      // и читался как отдельная белая линия рядом с лампочками.
+      const wire = light ? "rgba(70,62,48,.62)" : "rgba(148,136,112,.5)";
       garlandEl.style.setProperty("--g-wire-img", garlandWireUrl(gst, wire));
       garlandEl.style.setProperty("--g-img1", garlandBulbUrl(shape, c1, gst, gsz, 0.25, wire));
       garlandEl.style.setProperty("--g-img2", garlandBulbUrl(shape, c2, gst, gsz, 0.75, wire));
       garlandEl.style.setProperty("--g-img3", garlandBulbUrl(shape, c3, gst, gsz, 0.5, wire));
       // Свет: на тёмной теме чуть сильнее, на светлой — сдержаннее.
-      const glowA = (0.32 + (b / 100) * 0.32) * (light ? 0.75 : 1);
+      // Не разгоняем до единицы: на 1-px границах свет сливался в белую линию.
+      const glowA = (0.22 + (b / 100) * 0.26) * (light ? 0.8 : 1);
       garlandEl.style.setProperty("--g-glow1", garlandRgba(c1, glowA));
       garlandEl.style.setProperty("--g-glow2", garlandRgba(c2, glowA));
       garlandEl.style.setProperty("--g-glow3", garlandRgba(c3, glowA));
