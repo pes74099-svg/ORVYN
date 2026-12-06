@@ -2141,6 +2141,8 @@ impl App {
         };
         let panel_keep = if overlay == 4 && self.panel.is_some() {
             self.panel_rect.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
+        } else if overlay == 1 {
+            self.dom_overlay.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
         } else {
             None
         };
