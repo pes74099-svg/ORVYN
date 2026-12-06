@@ -254,6 +254,7 @@ fn url_encode(s: &str) -> String {
     out
 }
 const NEWTAB_HTML: &str = include_str!("../assets/newtab.html");
+const DOWNLOADS_HTML: &str = include_str!("../assets/downloads.html");
 const UI_HTML: &str = include_str!("../assets/ui.html");
 
 /// Подставляем пресет прямо в начальную разметку: стиль применён до первой отрисовки,
@@ -735,6 +736,7 @@ struct ChromeRegion {
     width: i32,
     bar_h: i32,
     pop: (i32, i32, i32, i32),
+    panel_keep: (i32, i32, i32, i32),
     card: (i32, i32, i32, i32),
     handle: (i32, i32, i32, i32),
     bubble: (i32, i32, i32, i32),
@@ -1493,6 +1495,17 @@ fn spawn_webview(
 
 /// Базовый цвет newtab.html — первый кадр страницы и фон окна новой вкладки.
 /// Должен совпадать с {{BASE}} в newtab.html и с --load-bg в ui.html.
+/// CSS-стек шрифта из настройки. Общий для внутренних страниц (NTP, загрузки).
+fn ui_font_css(font: &str) -> &'static str {
+    match font {
+        "system" => "system-ui, \"Segoe UI\", sans-serif",
+        "arial" => "Arial, sans-serif",
+        "georgia" => "Georgia, serif",
+        "consolas" => "Consolas, monospace",
+        _ => "\"Segoe UI\", system-ui, sans-serif",
+    }
+}
+
 fn newtab_base_for(s: &storage::Settings) -> ((u8, u8, u8, u8), &'static str) {
     let theme = s.theme.as_str();
     let style = s.ui_style.as_str();
@@ -2126,12 +2139,19 @@ impl App {
                 (r.3 * sf).round() as i32,
             )
         };
+        let panel_keep = if overlay == 4 && self.panel.is_some() {
+            self.panel_rect.map(|(px, py, pw, ph)| clamp_box(px, py, pw, ph))
+        } else {
+            None
+        };
         let pop_px = pop.map(to_px).unwrap_or((-1, -1, -1, -1));
+        let panel_keep_px = panel_keep.map(to_px).unwrap_or((-1, -1, -1, -1));
         let card_px = card.map(to_px).unwrap_or((-1, -1, -1, -1));
         let handle_px = handle.map(to_px).unwrap_or((-1, -1, -1, -1));
         let bubble_px = bubble.map(to_px).unwrap_or((-1, -1, -1, -1));
         if !hot
             && pop_px.0 == -1
+            && panel_keep_px.0 == -1
             && card_px.0 == -1
             && handle_px.0 == -1
             && bubble_px.0 == -1
@@ -2148,6 +2168,7 @@ impl App {
             width: (w * sf).round() as i32,
             bar_h: (top * sf).round() as i32,
             pop: pop_px,
+            panel_keep: panel_keep_px,
             card: card_px,
             handle: handle_px,
             bubble: bubble_px,
@@ -2159,7 +2180,7 @@ impl App {
         self.chrome_region = Some(key);
         unsafe {
             let bar = CreateRectRgn(0, 0, key.width, key.bar_h);
-            for (x0, y0, x1, y1) in [pop_px, card_px, handle_px, bubble_px] {
+            for (x0, y0, x1, y1) in [pop_px, panel_keep_px, card_px, handle_px, bubble_px] {
                 if x0 != -1 {
                     let r = CreateRectRgn(x0, y0, x1, y1);
                     CombineRgn(bar, bar, r, RGN_OR);
@@ -2557,13 +2578,7 @@ impl App {
         let shortcuts_json = serde_json::to_string(&list)
             .unwrap_or_else(|_| "[]".to_string())
             .replace("</", "<\\/");
-        let font = match s.ui_font.as_str() {
-            "system" => "system-ui, \"Segoe UI\", sans-serif",
-            "arial" => "Arial, sans-serif",
-            "georgia" => "Georgia, serif",
-            "consolas" => "Consolas, monospace",
-            _ => "\"Segoe UI\", system-ui, sans-serif",
-        };
+        let font = ui_font_css(&s.ui_font);
         // Класс есть всегда (в т.ч. wall-none) — так пресеты могут различать
         // «плоский фон» и пользовательские обои.
         let wall = format!("wall-{}", s.wallpaper);
@@ -2656,6 +2671,33 @@ impl App {
         html
     }
 
+    /// HTML внутренней страницы по её адресу. `None` — обычный сайт.
+    fn internal_page_html(&mut self, url: &str) -> Option<String> {
+        match url {
+            "" | "orvyn://newtab" => Some(self.newtab_html()),
+            "orvyn://downloads" => Some(self.downloads_page_html()),
+            _ => None,
+        }
+    }
+
+    /// Страница загрузок в стиле Firefox: список, поиск и все действия
+    /// повторяют панель, но занимают отдельную вкладку. Цвета — из темы ORVYN.
+    fn downloads_page_html(&self) -> String {
+        let s = &self.store.settings;
+        let theme = if s.light() {
+            "light"
+        } else if s.theme == "amoled" {
+            "amoled"
+        } else {
+            "dark"
+        };
+        DOWNLOADS_HTML
+            .replace("{{THEME}}", theme)
+            .replace("{{ACCENT}}", &s.accent)
+            .replace("{{ACCENT2}}", &s.accent2)
+            .replace("{{FONT}}", ui_font_css(&s.ui_font))
+    }
+
     fn new_tab(&mut self, url: Option<String>, activate: bool) {
         self.new_tab_full(url, activate, false, false, false);
     }
@@ -2710,16 +2752,30 @@ impl App {
         self.next_id += 1;
 
         let raw_url = url.clone();
-        let target = raw_url.as_deref().filter(|u| !u.is_empty() && *u != "orvyn://newtab");
-        // HTML новой вкладки строим только когда он реально нужен: для URL-вкладки
-        // это лишняя сборка большой строки в горячем пути.
-        let newtab = if target.is_none() { self.newtab_html() } else { String::new() };
-        let html = if target.is_none() { Some(newtab.as_str()) } else { None };
-        let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
-        let auto_music = raw_url.as_deref().map(music::is_music_url).unwrap_or(false);
-        self.start_trace.mark("tab: NTP html ready");
         let initial_url = raw_url.clone().unwrap_or_else(|| "orvyn://newtab".to_string());
-        let internal_page = target.is_none() || initial_url.starts_with("orvyn://");
+        // Внутренние страницы (новая вкладка, загрузки) грузим готовым HTML:
+        // WebView2 не открывает схему orvyn:// напрямую. Для обычного URL
+        // большой HTML не собираем — это лишняя работа в горячем пути.
+        let page_html = self.internal_page_html(&initial_url);
+        let target = if page_html.is_some() {
+            None
+        } else {
+            raw_url.as_deref().filter(|u| !u.is_empty())
+        };
+        let html = page_html.as_deref();
+        let background = if initial_url.is_empty() || initial_url == "orvyn://newtab" {
+            self.newtab_base().0
+        } else {
+            self.theme_bg()
+        };
+        let auto_music = raw_url.as_deref().map(music::is_music_url).unwrap_or(false);
+        let initial_title = if initial_url == "orvyn://downloads" {
+            "Загрузки"
+        } else {
+            "Новая вкладка"
+        };
+        self.start_trace.mark("tab: internal html ready");
+        let internal_page = page_html.is_some() || initial_url.starts_with("orvyn://");
         if !activate && self.store.settings.lazy_tabs && !auto_music && !incognito {
             let pos = if pinned {
                 self.tabs
@@ -2736,12 +2792,12 @@ impl App {
                     id,
                     webview: None,
                     pid: 0,
-                    title: "Новая вкладка".to_string(),
+                    title: initial_title.to_string(),
                     url: initial_url,
                     loading: false,
                     zoom: 1.0,
                     kind: TabKind::Web,
-                    internal_page: target.is_none(),
+                    internal_page,
                     proxied: false,
                     pinned,
                     incognito: false,
@@ -2853,13 +2909,12 @@ impl App {
         let _ = wv.set_visible(false);
         self.start_trace.mark("tab: webview created");
 
-        let initial_url = raw_url.unwrap_or_else(|| "orvyn://newtab".to_string());
         let tab_pid = webview_pid_by_hwnd(wv.hwnd().0);
         let tab = Tab {
             id,
             webview: Some(wv),
             pid: tab_pid,
-            title: "Новая вкладка".to_string(),
+            title: initial_title.to_string(),
             url: initial_url,
             loading: true,
             zoom: 1.0,
@@ -2938,14 +2993,18 @@ impl App {
             t.proxied = proxied;
         }
 
-        let target = if url.is_empty() || url == "orvyn://newtab" {
+        let page_html = self.internal_page_html(&url);
+        let target = if page_html.is_some() {
             None
         } else {
             Some(url.as_str())
         };
-        let newtab = if target.is_none() { self.newtab_html() } else { String::new() };
-        let html = if target.is_none() { Some(newtab.as_str()) } else { None };
-        let background = if target.is_none() { self.newtab_base().0 } else { self.theme_bg() };
+        let html = page_html.as_deref();
+        let background = if url.is_empty() || url == "orvyn://newtab" {
+            self.newtab_base().0
+        } else {
+            self.theme_bg()
+        };
         let bounds = self.content_rect();
         let env = self.chrome.environment();
         let args = self.args.clone();
@@ -3406,6 +3465,12 @@ impl App {
 
     /// Навигация в правой панели (адресная строка, ссылка, разрешение сайта).
     fn navigate_split(&mut self, url: &str) {
+        // Внутренняя страница загрузок не рассчитана на половину окна;
+        // открываем её обычной вкладкой, как Firefox из панели загрузок.
+        if url == "orvyn://downloads" {
+            self.open_downloads_page();
+            return;
+        }
         self.navigate_split_titled(url, None);
     }
 
@@ -6222,19 +6287,19 @@ impl App {
                 }
 
                 self.ensure_loaded(self.active);
-                let newtab = if url == "orvyn://newtab" {
-                    Some(self.newtab_html())
-                } else {
-                    None
-                };
+                let page_html = self.internal_page_html(&url);
                 if let Some(t) = self.tabs.get_mut(self.active) {
                     t.kind = TabKind::Web;
                     t.loading = true;
-                    t.internal_page = newtab.is_some() || url.starts_with("orvyn://");
+                    t.internal_page = page_html.is_some() || url.starts_with("orvyn://");
                     if let Some(wv) = t.webview.as_ref() {
-                        if let Some(html) = newtab {
-                            t.url = url;
-                            t.title = "Новая вкладка".to_string();
+                        if let Some(html) = page_html {
+                            t.url = url.clone();
+                            t.title = if url == "orvyn://downloads" {
+                                "Загрузки".to_string()
+                            } else {
+                                "Новая вкладка".to_string()
+                            };
                             let _ = wv.load_html(&html);
                         } else {
                             let _ = wv.load_url(&url);
@@ -6338,6 +6403,15 @@ impl App {
         let Some(t) = self.tabs.get(self.active) else { return };
         if let TabKind::Search(q) = t.kind.clone() {
             self.start_search(&q);
+            return;
+        }
+        // Страница загрузок живёт в NavigateToString: reload() может открыть
+        // пустой документ, поэтому пересобираем её и заново просим состояние.
+        if t.url == "orvyn://downloads" {
+            let html = self.downloads_page_html();
+            if let Some(wv) = t.webview.as_ref() {
+                let _ = wv.load_html(&html);
+            }
             return;
         }
         if let Some(wv) = t.webview.as_ref() {

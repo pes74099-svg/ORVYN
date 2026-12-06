@@ -118,6 +118,7 @@ impl App {
                         "reason": d.reason,
                         "created": d.created,
                         "finished": d.finished,
+                        "exists": d.state == "completed" && !d.path.is_empty() && std::path::Path::new(&d.path).exists(),
                     })
                 })
                 .collect()

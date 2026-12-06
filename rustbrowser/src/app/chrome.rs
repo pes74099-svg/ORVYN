@@ -219,9 +219,13 @@ impl App {
                     }
                     Some((x, y, w.max(1.0), h.max(1.0)))
                 });
+                let keep_panel = v.get("keepPanel").and_then(|k| k.as_bool()).unwrap_or(false);
                 if self.dom_overlay.is_some() {
-                    // Меню закладки должно быть поверх остальных оверлеев.
-                    self.panel = None;
+                    // Меню закладки должно быть поверх остальных оверлеев;
+                    // контекстное меню внутри панели (keepPanel) не закрывает саму панель.
+                    if !keep_panel {
+                        self.panel = None;
+                    }
                     self.tab_menu = None;
                     self.suggesting = false;
                     self.suggest_rect = None;
@@ -1156,6 +1160,7 @@ impl App {
                 self.zoom_by(d);
             }
             "dlFolder" => self.open_downloads_folder(),
+            "openDownloadsPage" => self.open_downloads_page(),
             "download" => {
                 let id = v["id"].as_u64().unwrap_or(0);
                 let action = v["action"].as_str().unwrap_or("");

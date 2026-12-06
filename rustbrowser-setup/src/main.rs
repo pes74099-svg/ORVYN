@@ -39,7 +39,7 @@ static LOADER_PAYLOAD: &[u8] = include_bytes!("../WebView2Loader.dll");
 const LOADER_NAME: &str = "WebView2Loader.dll";
 
 const APP_NAME: &str = "ORVYN";
-const VERSION: &str = "1.3.3";
+const VERSION: &str = "1.3.4";
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 const UNINSTALL_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ORVYN";
 
