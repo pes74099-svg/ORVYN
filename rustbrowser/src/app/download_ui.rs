@@ -5,6 +5,95 @@
 use super::*;
 
 impl App {
+    /// Полная страница загрузок (orvyn://downloads) в стиле Firefox.
+    /// Пустую вкладку переиспользуем, иначе открываем новую — как «Все
+    /// загрузки» в панели Firefox.
+    pub(super) fn open_downloads_page(&mut self) {
+        let blank = self
+            .current_tab()
+            .map(|t| t.url.is_empty() || t.url == "orvyn://newtab")
+            .unwrap_or(false);
+        if blank {
+            self.navigate("orvyn://downloads");
+        } else {
+            self.new_tab_full(
+                Some("orvyn://downloads".to_string()),
+                true,
+                false,
+                false,
+                false,
+            );
+        }
+    }
+
+    /// IPC со страницы загрузок. Принимаем только от самой страницы:
+    /// `internal_page` выставляется Rust при загрузке, веб-сайт его не получит.
+    pub(super) fn on_downloads_page(&mut self, id: usize, pane: u8, v: &Value) {
+        if pane != 0 {
+            return;
+        }
+        let allowed = self
+            .tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.internal_page && t.url == "orvyn://downloads")
+            .unwrap_or(false);
+        if !allowed {
+            crate::logging::warn("page IPC: dlPage вне страницы загрузок отклонён");
+            return;
+        }
+        let action = v["action"].as_str().unwrap_or("");
+        match action {
+            "state" => self.sync_downloads_page(),
+            "drag" => self.download_drag(v["id"].as_u64().unwrap_or(0)),
+            "folderAll" => self.open_downloads_folder(),
+            _ => {
+                let dl_id = v["id"].as_u64().unwrap_or(0);
+                self.download_action(dl_id, action);
+            }
+        }
+    }
+
+    /// Отправляет странице загрузок свежий список. Обычные сайты этот скрипт
+    /// не получают — обходим только вкладки с адресом orvyn://downloads.
+    pub(super) fn sync_downloads_page(&self) {
+        if !self
+            .tabs
+            .iter()
+            .any(|t| t.url == "orvyn://downloads" && t.webview.is_some())
+        {
+            return;
+        }
+        let items: Vec<Value> = self
+            .downloads
+            .iter()
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "name": d.name,
+                    "url": d.url,
+                    "path": d.path,
+                    "bytes": d.bytes,
+                    "total": d.total,
+                    "speed": d.speed,
+                    "state": d.state,
+                    "reason": d.reason,
+                    "created": d.created,
+                    "finished": d.finished,
+                })
+            })
+            .collect();
+        let payload = json!({ "downloads": items, "status": self.status });
+        let js = format!("window.dlRender && window.dlRender({payload});");
+        for t in self.tabs.iter() {
+            if t.url == "orvyn://downloads" {
+                if let Some(wv) = t.webview.as_ref() {
+                    let _ = wv.evaluate_script(&js);
+                }
+            }
+        }
+    }
+
     pub(super) fn download_action(&mut self, id: u64, action: &str) {
         if action == "clear_done" {
             let ids: Vec<u64> = self
@@ -29,6 +118,7 @@ impl App {
                 self.layout();
             }
             self.refresh();
+            self.sync_downloads_page();
             return;
         }
 
@@ -50,6 +140,7 @@ impl App {
                 }
                 self.status = "Загрузка разрешена вручную, качается заново.".to_string();
                 self.refresh();
+                self.sync_downloads_page();
                 return;
             }
         }
@@ -193,6 +284,7 @@ impl App {
             self.layout();
         }
         self.refresh();
+        self.sync_downloads_page();
     }
 
     pub(super) fn download_drag(&mut self, id: u64) {
@@ -207,11 +299,13 @@ impl App {
         if state != "completed" {
             self.status = "Перетаскивать можно только завершённые загрузки.".to_string();
             self.refresh();
+            self.sync_downloads_page();
             return;
         }
         if path.is_empty() {
             self.status = "У загрузки нет пути к файлу.".to_string();
             self.refresh();
+            self.sync_downloads_page();
             return;
         }
         crate::logging::info(&format!("download drag id={id}"));
@@ -219,6 +313,7 @@ impl App {
             crate::logging::warn(&format!("download drag failed id={id}: {e}"));
             self.status = e;
             self.refresh();
+            self.sync_downloads_page();
         }
     }
 
@@ -229,6 +324,7 @@ impl App {
         if force || self.last_dl_ui.elapsed() >= Duration::from_millis(300) {
             self.last_dl_ui = Instant::now();
             self.refresh();
+            self.sync_downloads_page();
         }
     }
 }

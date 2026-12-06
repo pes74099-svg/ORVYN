@@ -44,7 +44,7 @@ impl App {
         if !internal
             && matches!(
                 kind,
-                "shortcuts" | "shortcutsReset" | "panel" | "search" | "ready"
+                "shortcuts" | "shortcutsReset" | "panel" | "search" | "ready" | "dlPage"
             )
         {
             warn_ipc("page IPC: привилегированное сообщение от веб-страницы отклонено");
@@ -359,6 +359,10 @@ impl App {
                         self.refresh();
                     }
                 }
+            }
+            "dlPage" => {
+                self.on_downloads_page(id, pane, &v);
+                return;
             }
             "panel" => {
                 if let Some(name) = v["name"].as_str() {

@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="ru" data-theme="{{THEME}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Загрузки</title>
+<style>
+  :root {
+    --bg: #0b0f16;
+    --surface: #131a24;
+    --surface2: #19222f;
+    --surface3: #263345;
+    --text: #e7eef9;
+    --muted: #98a7ba;
+    --accent: {{ACCENT}};
+    --accent2: {{ACCENT2}};
+    --danger: #ff6b74;
+    --warn: #ffc35a;
+    --ok: #5ad48b;
+    --shadow: rgba(0, 0, 0, .42);
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    --bg: #f2f5fa;
+    --surface: #ffffff;
+    --surface2: #f3f6fb;
+    --surface3: #dfe6f0;
+    --text: #1b2432;
+    --muted: #5e6c80;
+    --danger: #d93b48;
+    --warn: #a96900;
+    --ok: #16843f;
+    --shadow: rgba(32, 48, 74, .16);
+    color-scheme: light;
+  }
+  html[data-theme="amoled"] {
+    --bg: #000000;
+    --surface: #08090c;
+    --surface2: #101218;
+    --surface3: #20242e;
+    --text: #edf2fb;
+    --muted: #95a1b4;
+    --shadow: rgba(0, 0, 0, .7);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 {{FONT}};
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button, input { font: inherit; }
+  .page {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 34px 28px 72px;
+  }
+  header {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 14px 18px;
+    margin-bottom: 18px;
+  }
+  .titles { min-width: 180px; }
+  h1 {
+    margin: 0;
+    font-size: 27px;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -.025em;
+  }
+  .sub {
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .tools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search > svg {
+    position: absolute;
+    left: 10px;
+    width: 15px;
+    height: 15px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search input {
+    width: 232px;
+    height: 34px;
+    padding: 0 32px 0 32px;
+    border: 1px solid var(--surface3);
+    border-radius: 8px;
+    outline: none;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .search input::placeholder { color: var(--muted); }
+  .search input:focus {
+    border-color: color-mix(in srgb, var(--accent) 62%, var(--surface3));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .search .qclear {
+    position: absolute;
+    right: 5px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .search .qclear:hover { color: var(--text); background: var(--surface2); }
+  .search .qclear svg { width: 13px; height: 13px; }
+  .btn {
+    height: 34px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--surface3);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .btn:hover { background: var(--surface2); border-color: color-mix(in srgb, var(--text) 22%, var(--surface3)); }
+  .btn svg { width: 15px; height: 15px; }
+  .btn.danger { color: var(--danger); }
+  .btn.danger:hover {
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--surface3));
+    background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+  }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .btn[disabled]:hover { background: var(--surface); border-color: var(--surface3); }
+  .listwrap {
+    border: 1px solid var(--surface3);
+    border-radius: 12px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 14px;
+    border-top: 1px solid var(--surface3);
+    outline: none;
+  }
+  .row:first-child { border-top: 0; }
+  .row:hover, .row:focus-visible { background: var(--surface2); }
+  .row:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent); }
+  .file {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    margin-top: 1px;
+    display: grid;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: .04em;
+    user-select: none;
+  }
+  .file svg { width: 19px; height: 19px; }
+  .t-arc { color: #ffb454; background: color-mix(in srgb, #ffb454 13%, transparent); border-color: color-mix(in srgb, #ffb454 30%, transparent); }
+  .t-app { color: #ff7f94; background: color-mix(in srgb, #ff7f94 12%, transparent); border-color: color-mix(in srgb, #ff7f94 28%, transparent); }
+  .t-pdf { color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 12%, transparent); border-color: color-mix(in srgb, #ff6b6b 28%, transparent); }
+  .t-doc { color: #6ea8fe; background: color-mix(in srgb, #6ea8fe 12%, transparent); border-color: color-mix(in srgb, #6ea8fe 28%, transparent); }
+  .t-xls { color: #57d68d; background: color-mix(in srgb, #57d68d 12%, transparent); border-color: color-mix(in srgb, #57d68d 28%, transparent); }
+  .t-ppt { color: #ff9f43; background: color-mix(in srgb, #ff9f43 12%, transparent); border-color: color-mix(in srgb, #ff9f43 28%, transparent); }
+  .t-img { color: #c792ea; background: color-mix(in srgb, #c792ea 12%, transparent); border-color: color-mix(in srgb, #c792ea 28%, transparent); }
+  .t-aud { color: #4fd1ff; background: color-mix(in srgb, #4fd1ff 12%, transparent); border-color: color-mix(in srgb, #4fd1ff 28%, transparent); }
+  .t-vid { color: #f78fb3; background: color-mix(in srgb, #f78fb3 12%, transparent); border-color: color-mix(in srgb, #f78fb3 28%, transparent); }
+  .t-code { color: #8bd450; background: color-mix(in srgb, #8bd450 12%, transparent); border-color: color-mix(in srgb, #8bd450 28%, transparent); }
+  .main { flex: 1 1 auto; min-width: 0; }
+  .line { display: flex; align-items: flex-start; gap: 10px; }
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -.008em;
+  }
+  .pct {
+    flex: 0 0 auto;
+    margin-top: 1px;
+    color: var(--accent);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .actions { flex: 0 0 auto; display: flex; gap: 1px; margin: -4px -4px 0 4px; }
+  .abtn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .abtn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+  .abtn.primary { color: var(--accent); }
+  .abtn.danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+  .abtn svg { width: 15px; height: 15px; }
+  .meta {
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .meta .host {
+    max-width: 42ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta.warn { color: var(--warn); }
+  .meta.err { color: var(--danger); }
+  .meta.ok { color: var(--ok); }
+  .bar {
+    max-width: 660px;
+    height: 4px;
+    margin-top: 7px;
+    border-radius: 99px;
+    background: var(--surface3);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    transition: width .2s ease;
+  }
+  .empty {
+    display: none;
+    padding: 62px 22px 66px;
+    text-align: center;
+  }
+  .empty.show { display: block; }
+  .empty .eicon {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 15px;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    color: var(--muted);
+    background: var(--surface2);
+    border: 1px solid var(--surface3);
+  }
+  .empty .eicon svg { width: 26px; height: 26px; }
+  .empty b { display: block; font-size: 15px; font-weight: 600; }
+  .empty span { display: block; margin-top: 5px; color: var(--muted); font-size: 12.5px; }
+  .nofilter {
+    display: none;
+    padding: 34px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .nofilter.show { display: block; }
+  .foot {
+    margin-top: 13px;
+    padding: 0 2px;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 224px;
+    padding: 5px;
+    border: 1px solid var(--surface3);
+    border-radius: 8px;
+    background: var(--surface2);
+    box-shadow: 0 14px 38px var(--shadow);
+  }
+  .menu button {
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 9px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .menu button:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  .menu button.danger { color: var(--danger); }
+  .menu button.danger:hover { background: color-mix(in srgb, var(--danger) 13%, transparent); }
+  .menu button svg { width: 14px; height: 14px; color: var(--muted); flex: 0 0 auto; }
+  .menu button.danger svg { color: var(--danger); }
+  .menu .msep { height: 1px; margin: 4px 6px; background: var(--surface3); }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    z-index: 70;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 9px 14px;
+    border: 1px solid var(--surface3);
+    border-radius: 9px;
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 12.5px;
+    box-shadow: 0 12px 34px var(--shadow);
+    transform: translateX(-50%);
+  }
+  .hidden { display: none !important; }
+  @media (max-width: 760px) {
+    .page { padding: 24px 16px 56px; }
+    .tools { width: 100%; margin-left: 0; }
+    .search { flex: 1 1 100%; }
+    .search input { width: 100%; }
+    .meta .host { max-width: 24ch; }
+    .row { gap: 10px; padding: 12px 11px; }
+    .file { flex-basis: 34px; width: 34px; height: 34px; }
+  }
+  @media (max-width: 520px) {
+    h1 { font-size: 23px; }
+    .btn .btxt { display: none; }
+    .btn { padding: 0 10px; }
+    .meta .hide-sm { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="titles">
+      <h1>Загрузки</h1>
+      <div class="sub" id="summary">Скачанные файлы и текущие загрузки</div>
+    </div>
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.4-3.4"></path></svg>
+        <input id="q" type="text" spellcheck="false" autocomplete="off" placeholder="Поиск загрузок" aria-label="Поиск загрузок">
+        <button class="qclear hidden" id="qclear" type="button" title="Очистить поиск" aria-label="Очистить поиск">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </label>
+      <button class="btn" id="folderBtn" type="button" title="Открыть папку загрузок">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V6a1.5 1.5 0 0 1 1.5-1.5h5L11 6h8.5A1.5 1.5 0 0 1 21 7.5v10A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"></path></svg>
+        <span class="btxt">Папка загрузок</span>
+      </button>
+      <button class="btn danger" id="clearBtn" type="button" title="Убрать завершённые, отменённые и неудачные загрузки из списка">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>
+        <span class="btxt">Очистить загрузки</span>
+      </button>
+    </div>
+  </header>
+  <div class="listwrap">
+    <div id="list"></div>
+    <div class="empty" id="empty">
+      <div class="eicon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5"></path><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"></path></svg>
+      </div>
+      <b id="emptyTitle">Пока нет загрузок</b>
+      <span id="emptyText">Скачайте файл — он появится в этом списке.</span>
+    </div>
+    <div class="nofilter" id="nofilter">Ничего не найдено.</div>
+  </div>
+  <div class="foot">Завершённый файл можно перетащить мышью в проводник. Двойной щелчок не требуется: обычный щелчок открывает файл.</div>
+</div>
+<div class="menu hidden" id="menu" role="menu"></div>
+<div class="toast hidden" id="toast" role="status"></div>
+<script>
+(function () {
+  "use strict";
+
+  var I = {
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.4-3.4"></path></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V6a1.5 1.5 0 0 1 1.5-1.5h5L11 6h8.5A1.5 1.5 0 0 1 21 7.5v10A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"></path></svg>',
+    open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"></path><path d="M19 14v4.5A1.5 1.5 0 0 1 17.5 20h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"></path></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 5v14M15 5v14"></path></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.4c0-.8.9-1.3 1.6-.9l9 6.6c.6.4.6 1.4 0 1.8l-9 6.6c-.7.5-1.6 0-1.6-.9Z"></path></svg>',
+    retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"></path><path d="M20 4v5h-5"></path></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="18.5" cy="12" r="1.5"></circle></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 2.9 8.1 7 9 4.1-.9 7-4.6 7-9V6Z"></path><path d="m9 12 2 2 4-4"></path></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11.3 7"></path><path d="M14 10a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.3-1.3"></path></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"></path></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5 12 15l4-4.5"></path><path d="M5 18h14"></path></svg>'
+  };
+
+  var listEl = document.getElementById("list");
+  var emptyEl = document.getElementById("empty");
+  var nofilterEl = document.getElementById("nofilter");
+  var summaryEl = document.getElementById("summary");
+  var searchEl = document.getElementById("q");
+  var qclearEl = document.getElementById("qclear");
+  var clearBtn = document.getElementById("clearBtn");
+  var folderBtn = document.getElementById("folderBtn");
+  var menuEl = document.getElementById("menu");
+  var toastEl = document.getElementById("toast");
+
+  var items = [];
+  var query = "";
+  var sig = "";
+  var firstState = true;
+  var lastStatus = "";
+  var dragGuard = false;
+  var drag = null;
+  var toastTimer = 0;
+
+  function ipc(payload) {
+    try { window.ipc.postMessage(JSON.stringify(payload)); } catch (e) {}
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function hostOf(url) {
+    if (!url) return "";
+    try { return new URL(url).hostname.replace(/^www\./, ""); }
+    catch (e) { return String(url).slice(0, 48); }
+  }
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " ГБ";
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " МБ";
+    if (n >= 1024) return (n / 1024).toFixed(0) + " КБ";
+    return n + " Б";
+  }
+
+  function fmtDay(ts) {
+    var d = new Date(ts * 1000);
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear();
+  }
+
+  function fmtWhen(ts) {
+    if (!ts) return "";
+    var d = new Date(ts * 1000);
+    var now = new Date();
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    var hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
+    if (d.toDateString() === now.toDateString()) return "сегодня, " + hm;
+    var y = new Date(now);
+    y.setDate(now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return "вчера, " + hm;
+    return fmtDay(ts) + ", " + hm;
+  }
+
+  function etaText(d) {
+    if (!d || d.state !== "progress" || !d.speed || d.total <= 0) return "";
+    var left = Math.max(0, d.total - d.bytes);
+    var sec = left / d.speed;
+    if (!isFinite(sec) || sec <= 0) return "";
+    if (sec < 60) return "осталось " + Math.max(1, Math.round(sec)) + " с";
+    if (sec < 3600) return "осталось " + Math.round(sec / 60) + " мин";
+    return "осталось " + (sec / 3600).toFixed(1) + " ч";
+  }
+
+  function plural(n, forms) {
+    n = Math.abs(n) % 100;
+    var n1 = n % 10;
+    if (n > 10 && n < 20) return forms[2];
+    if (n1 > 1 && n1 < 5) return forms[1];
+    if (n1 === 1) return forms[0];
+    return forms[2];
+  }
+
+  function ext(name) {
+    var m = String(name || "").match(/\.([a-z0-9]{1,6})$/i);
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  function typeOf(e) {
+    if (["zip", "rar", "7z", "tar", "gz", "xz", "bz2", "iso"].indexOf(e) >= 0) return "arc";
+    if (["exe", "msi", "bat", "cmd", "ps1", "apk"].indexOf(e) >= 0) return "app";
+    if (e === "pdf") return "pdf";
+    if (["doc", "docx", "rtf", "odt", "txt", "md"].indexOf(e) >= 0) return "doc";
+    if (["xls", "xlsx", "csv", "ods"].indexOf(e) >= 0) return "xls";
+    if (["ppt", "pptx", "odp"].indexOf(e) >= 0) return "ppt";
+    if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"].indexOf(e) >= 0) return "img";
+    if (["mp3", "wav", "flac", "ogg", "m4a", "aac", "opus"].indexOf(e) >= 0) return "aud";
+    if (["mp4", "mkv", "avi", "mov", "webm", "wmv"].indexOf(e) >= 0) return "vid";
+    if (["js", "json", "html", "css", "rs", "py", "ts", "c", "cpp", "java", "xml", "yml", "yaml", "toml"].indexOf(e) >= 0) return "code";
+    return "file";
+  }
+
+  function fileBadge(name) {
+    var e = ext(name);
+    var t = typeOf(e);
+    if (!e || t === "file") return '<div class="file t-file">' + I.download + "</div>";
+    return '<div class="file t-' + t + '"><span>' + esc(e.slice(0, 4).toUpperCase()) + "</span></div>";
+  }
+
+  function hostText(d) {
+    var h = hostOf(d.url);
+    return h ? '<span class="host" title="' + esc(d.url) + '">' + esc(h) + "</span>" : "";
+  }
+
+  function metaHtml(d) {
+    var bits = [];
+    var cls = "meta";
+    var host = hostOf(d.url);
+    if (d.state === "progress") {
+      bits.push('<span>' + esc(d.total > 0 ? fmtBytes(d.bytes) + " из " + fmtBytes(d.total) : fmtBytes(d.bytes)) + "</span>");
+      if (d.speed > 0) bits.push("<span>" + esc(fmtBytes(d.speed) + "/с") + "</span>");
+      var eta = etaText(d);
+      if (eta) bits.push("<span>" + esc(eta) + "</span>");
+    } else if (d.state === "paused") {
+      bits.push("<span>Пауза</span>");
+      bits.push('<span class="hide-sm">' + esc(d.total > 0 ? fmtBytes(d.bytes) + " из " + fmtBytes(d.total) : fmtBytes(d.bytes)) + "</span>");
+    } else if (d.state === "blocked") {
+      cls += " warn";
+      bits.push("<span>Придержано" + (d.reason ? ": " + esc(d.reason) : "") + "</span>");
+    } else if (d.state === "completed") {
+      var total = d.total > 0 ? d.total : d.bytes;
+      bits.push("<span>" + esc(fmtBytes(total)) + "</span>");
+      if (host) bits.push(hostText(d));
+      var whenC = fmtWhen(d.finished || d.created);
+      if (whenC) bits.push('<span class="hide-sm">' + esc(whenC) + "</span>");
+    } else if (d.state === "interrupted") {
+      cls += " err";
+      bits.push("<span>Ошибка" + (d.reason ? ": " + esc(d.reason) : "") + "</span>");
+      if (host) bits.push(hostText(d));
+      var whenE = fmtWhen(d.finished || d.created);
+      if (whenE) bits.push('<span class="hide-sm">' + esc(whenE) + "</span>");
+    } else if (d.state === "canceled") {
+      cls += " err";
+      bits.push("<span>Отменено</span>");
+      if (host) bits.push(hostText(d));
+      var whenX = fmtWhen(d.finished || d.created);
+      if (whenX) bits.push('<span class="hide-sm">' + esc(whenX) + "</span>");
+    } else {
+      bits.push("<span>" + esc(fmtBytes(d.bytes)) + "</span>");
+      if (host) bits.push(hostText(d));
+    }
+    return '<div class="' + cls + '">' + bits.join("") + "</div>";
+  }
+
+  function primaryAction(d) {
+    if (d.state === "progress") return "pause";
+    if (d.state === "paused" || d.state === "blocked") return "resume";
+    if (d.state === "completed") return "open";
+    if (d.state === "interrupted" || d.state === "canceled") return "retry";
+    return "";
+  }
+
+  function actionButtons(d) {
+    var h = "";
+    if (d.state === "progress") {
+      h += '<button class="abtn" type="button" data-act="pause" data-id="' + d.id + '" title="Приостановить" aria-label="Приостановить">' + I.pause + "</button>";
+      h += '<button class="abtn danger" type="button" data-act="cancel" data-id="' + d.id + '" title="Отменить" aria-label="Отменить">' + I.close + "</button>";
+    } else if (d.state === "paused") {
+      h += '<button class="abtn primary" type="button" data-act="resume" data-id="' + d.id + '" title="Продолжить" aria-label="Продолжить">' + I.play + "</button>";
+      h += '<button class="abtn danger" type="button" data-act="cancel" data-id="' + d.id + '" title="Отменить" aria-label="Отменить">' + I.close + "</button>";
+    } else if (d.state === "blocked") {
+      h += '<button class="abtn primary" type="button" data-act="resume" data-id="' + d.id + '" title="Разрешить загрузку" aria-label="Разрешить загрузку">' + I.shield + "</button>";
+      h += '<button class="abtn" type="button" data-act="clear" data-id="' + d.id + '" title="Убрать из списка" aria-label="Убрать из списка">' + I.close + "</button>";
+    } else if (d.state === "completed") {
+      h += '<button class="abtn primary" type="button" data-act="open" data-id="' + d.id + '" title="Открыть файл" aria-label="Открыть файл">' + I.open + "</button>";
+      h += '<button class="abtn" type="button" data-act="folder" data-id="' + d.id + '" title="Показать в папке" aria-label="Показать в папке">' + I.folder + "</button>";
+    } else {
+      h += '<button class="abtn primary" type="button" data-act="retry" data-id="' + d.id + '" title="Повторить" aria-label="Повторить">' + I.retry + "</button>";
+      h += '<button class="abtn" type="button" data-act="clear" data-id="' + d.id + '" title="Убрать из списка" aria-label="Убрать из списка">' + I.close + "</button>";
+    }
+    h += '<button class="abtn" type="button" data-act="menu" data-id="' + d.id + '" title="Другие действия" aria-label="Другие действия">' + I.more + "</button>";
+    return h;
+  }
+
+  function rowHtml(d) {
+    var pct = d.total > 0 ? Math.min(100, Math.max(0, Math.round(d.bytes / d.total * 100))) : 0;
+    var showBar = d.state === "progress" || d.state === "paused";
+    return '<div class="row" data-id="' + d.id + '" data-state="' + esc(d.state) + '" tabindex="0">' +
+      fileBadge(d.name) +
+      '<div class="main">' +
+        '<div class="line">' +
+          '<div class="name" title="' + esc(d.name) + '">' + esc(d.name || "файл") + "</div>" +
+          (d.state === "progress" ? '<span class="pct">' + pct + "%</span>" : "") +
+          '<div class="actions">' + actionButtons(d) + "</div>" +
+        "</div>" +
+        metaHtml(d) +
+        (showBar ? '<div class="bar"><span style="width:' + pct + '%"></span></div>' : "") +
+      "</div></div>";
+  }
+
+  function visibleItems() {
+    var q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(function (d) {
+      return (String(d.name || "") + " " + String(d.url || "")).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function updateSummary() {
+    var active = items.filter(function (d) {
+      return d.state === "progress" || d.state === "paused" || d.state === "blocked";
+    }).length;
+    if (!items.length) {
+      summaryEl.textContent = "Скачанные файлы и текущие загрузки";
+      return;
+    }
+    var s = items.length + " " + plural(items.length, ["загрузка", "загрузки", "загрузок"]);
+    if (active) s += " · активных: " + active;
+    summaryEl.textContent = s;
+  }
+
+  function updateClearButton() {
+    var done = items.some(function (d) {
+      return d.state === "completed" || d.state === "canceled" || d.state === "interrupted";
+    });
+    clearBtn.disabled = !done;
+  }
+
+  function applyFilter() {
+    var q = query.trim().toLowerCase();
+    qclearEl.classList.toggle("hidden", !q);
+    var shown = 0;
+    var rows = listEl.querySelectorAll(".row");
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var d = items.find(function (x) { return String(x.id) === row.getAttribute("data-id"); });
+      var ok = !q || (d && (String(d.name || "") + " " + String(d.url || "")).toLowerCase().indexOf(q) >= 0);
+      row.classList.toggle("hidden", !ok);
+      if (ok) shown++;
+    }
+    var hasItems = items.length > 0;
+    emptyEl.classList.toggle("show", !hasItems);
+    nofilterEl.classList.toggle("show", hasItems && shown === 0);
+    document.getElementById("emptyTitle").textContent = q && !hasItems ? "Ничего не найдено" : "Пока нет загрузок";
+    document.getElementById("emptyText").textContent = q && !hasItems ? "Попробуйте изменить запрос." : "Скачайте файл — он появится в этом списке.";
+  }
+
+  function renderRows() {
+    if (!items.length) {
+      listEl.innerHTML = "";
+    } else {
+      var sorted = items.slice().sort(function (a, b) {
+        var ar = (a.state === "progress" || a.state === "paused" || a.state === "blocked") ? 0 : 1;
+        var br = (b.state === "progress" || b.state === "paused" || b.state === "blocked") ? 0 : 1;
+        return (ar - br) || (b.id - a.id);
+      });
+      listEl.innerHTML = sorted.map(rowHtml).join("");
+    }
+    applyFilter();
+    updateSummary();
+    updateClearButton();
+  }
+
+  function rowSignature(list) {
+    return list.map(function (d) {
+      return [d.id, d.state, d.name, d.url, d.path, d.total, d.reason, d.created, d.finished].join("\u0001");
+    }).join("\u0002");
+  }
+
+  function patchRows() {
+    var changed = false;
+    for (var i = 0; i < items.length; i++) {
+      var d = items[i];
+      var row = listEl.querySelector('.row[data-id="' + d.id + '"]');
+      if (!row) { changed = true; continue; }
+      var bar = row.querySelector(".bar span");
+      if (bar) {
+        var pct = d.total > 0 ? Math.min(100, Math.max(0, Math.round(d.bytes / d.total * 100))) : 0;
+        bar.style.width = pct + "%";
+      }
+      var pctEl = row.querySelector(".pct");
+      if (pctEl) {
+        pctEl.textContent = (d.total > 0 ? Math.min(100, Math.max(0, Math.round(d.bytes / d.total * 100))) : 0) + "%";
+      }
+      var meta = row.querySelector(".meta");
+      if (meta) {
+        var tmp = document.createElement("div");
+        tmp.innerHTML = metaHtml(d);
+        var fresh = tmp.firstChild;
+        if (fresh && meta.className !== fresh.className) meta.className = fresh.className;
+        if (fresh && meta.innerHTML !== fresh.innerHTML) meta.innerHTML = fresh.innerHTML;
+      }
+    }
+    if (changed) renderRows();
+    else {
+      applyFilter();
+      updateSummary();
+      updateClearButton();
+    }
+  }
+
+  function current(id) {
+    return items.find(function (d) { return String(d.id) === String(id); }) || null;
+  }
+
+  function send(action, id) {
+    ipc({ rb: "dlPage", action: action, id: id == null ? 0 : Number(id) });
+  }
+
+  function toast(text) {
+    if (!text) return;
+    toastEl.textContent = text;
+    toastEl.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.add("hidden"); }, 4200);
+  }
+
+  window.dlRender = function (payload) {
+    if (!payload) return;
+    var incoming = Array.isArray(payload.downloads) ? payload.downloads : [];
+    if (firstState) {
+      firstState = false;
+      lastStatus = payload.status || "";
+    } else if (payload.status && payload.status !== lastStatus) {
+      lastStatus = payload.status;
+      toast(payload.status);
+    } else if (!payload.status) {
+      lastStatus = "";
+    }
+    items = incoming;
+    var nextSig = rowSignature(items);
+    if (nextSig !== sig) {
+      sig = nextSig;
+      renderRows();
+    } else {
+      patchRows();
+    }
+  };
+
+  function closeMenu() {
+    menuEl.classList.add("hidden");
+    menuEl.innerHTML = "";
+  }
+
+  function menuItem(label, action, id, icon, danger) {
+    return '<button type="button" role="menuitem" class="' + (danger ? "danger" : "") + '" data-menu-act="' +
+      esc(action) + '" data-menu-id="' + esc(id) + '">' + (icon || "") + "<span>" + esc(label) + "</span></button>";
+  }
+
+  function openMenu(d, x, y) {
+    var h = "";
+    if (d.state === "completed") {
+      h += menuItem("Открыть", "open", d.id, I.open);
+      h += menuItem("Показать в папке", "folder", d.id, I.folder);
+      h += '<div class="msep"></div>';
+      h += menuItem("Копировать ссылку", "copy_url", d.id, I.link);
+      h += menuItem("Копировать путь", "copy_path", d.id, I.copy);
+      h += '<div class="msep"></div>';
+      h += menuItem("Удалить файл", "delete_file", d.id, I.trash, true);
+      h += menuItem("Убрать из списка", "clear", d.id, I.close);
+    } else if (d.state === "progress") {
+      h += menuItem("Приостановить", "pause", d.id, I.pause);
+      h += menuItem("Отменить", "cancel", d.id, I.close, true);
+      h += '<div class="msep"></div>';
+      h += menuItem("Копировать ссылку", "copy_url", d.id, I.link);
+    } else if (d.state === "paused") {
+      h += menuItem("Продолжить", "resume", d.id, I.play);
+      h += menuItem("Отменить", "cancel", d.id, I.close, true);
+      h += '<div class="msep"></div>';
+      h += menuItem("Убрать из списка", "clear", d.id, I.close);
+    } else if (d.state === "blocked") {
+      h += menuItem("Разрешить загрузку", "resume", d.id, I.shield);
+      h += '<div class="msep"></div>';
+      h += menuItem("Убрать из списка", "clear", d.id, I.close);
+    } else {
+      h += menuItem("Повторить", "retry", d.id, I.retry);
+      h += '<div class="msep"></div>';
+      h += menuItem("Копировать ссылку", "copy_url", d.id, I.link);
+      h += menuItem("Удалить файл", "delete_file", d.id, I.trash, true);
+      h += menuItem("Убрать из списка", "clear", d.id, I.close);
+    }
+    menuEl.innerHTML = h;
+    menuEl.classList.remove("hidden");
+    var rect = menuEl.getBoundingClientRect();
+    var left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+    var top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+    menuEl.style.left = left + "px";
+    menuEl.style.top = top + "px";
+    menuEl.querySelectorAll("[data-menu-act]").forEach(function (btn) {
+      btn.onclick = function () {
+        var act = btn.getAttribute("data-menu-act");
+        var id = btn.getAttribute("data-menu-id");
+        closeMenu();
+        if (act === "copy_url" || act === "copy_path") {
+          var d = current(id);
+          if (!d) return;
+          copyText(act === "copy_url" ? d.url : d.path);
+          return;
+        }
+        send(act, id);
+      };
+    });
+  }
+
+  function copyText(text) {
+    if (!text) return;
+    var done = function () { toast("Скопировано"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text, done); });
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  listEl.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-act]");
+    if (btn) {
+      e.stopPropagation();
+      var id = btn.getAttribute("data-id");
+      var act = btn.getAttribute("data-act");
+      if (act === "menu") {
+        var d = current(id);
+        if (!d) return;
+        var r = btn.getBoundingClientRect();
+        openMenu(d, r.left, r.bottom + 4);
+        return;
+      }
+      send(act, id);
+      return;
+    }
+    var row = e.target.closest(".row");
+    if (!row || dragGuard) { dragGuard = false; return; }
+    var item = current(row.getAttribute("data-id"));
+    if (!item) return;
+    var action = primaryAction(item);
+    if (action) send(action, item.id);
+  });
+
+  listEl.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var row = e.target.closest(".row");
+    if (!row) return;
+    e.preventDefault();
+    var item = current(row.getAttribute("data-id"));
+    if (!item) return;
+    var action = primaryAction(item);
+    if (action) send(action, item.id);
+  });
+
+  listEl.addEventListener("contextmenu", function (e) {
+    var row = e.target.closest(".row");
+    if (!row) return;
+    e.preventDefault();
+    var item = current(row.getAttribute("data-id"));
+    if (!item) return;
+    openMenu(item, e.clientX, e.clientY);
+  });
+
+  listEl.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    if (e.target.closest && e.target.closest("button")) return;
+    var row = e.target.closest(".row");
+    if (!row) return;
+    var item = current(row.getAttribute("data-id"));
+    if (!item || item.state !== "completed" || !item.path) return;
+    drag = { id: item.id, x: e.clientX, y: e.clientY, armed: true };
+    try { row.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  listEl.addEventListener("pointermove", function (e) {
+    if (!drag || !drag.armed) return;
+    var dx = e.clientX - drag.x;
+    var dy = e.clientY - drag.y;
+    if (dx * dx + dy * dy < 25) return;
+    drag.armed = false;
+    dragGuard = true;
+    send("drag", drag.id);
+  });
+
+  function endDrag() {
+    if (drag) drag.armed = false;
+    drag = null;
+  }
+  listEl.addEventListener("pointerup", endDrag);
+  listEl.addEventListener("pointercancel", endDrag);
+
+  searchEl.addEventListener("input", function () {
+    query = searchEl.value;
+    applyFilter();
+  });
+  qclearEl.addEventListener("click", function () {
+    searchEl.value = "";
+    query = "";
+    applyFilter();
+    searchEl.focus();
+  });
+  clearBtn.addEventListener("click", function () {
+    clearBtn.blur();
+    send("clear_done", 0);
+  });
+  folderBtn.addEventListener("click", function () {
+    folderBtn.blur();
+    send("folderAll", 0);
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!menuEl.classList.contains("hidden") && !e.target.closest("#menu")) closeMenu();
+  });
+  document.addEventListener("contextmenu", function (e) {
+    if (!e.target.closest(".row")) {
+      e.preventDefault();
+      closeMenu();
+    }
+  });
+  window.addEventListener("blur", closeMenu);
+  window.addEventListener("resize", closeMenu);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeMenu();
+      if (toastEl && !toastEl.classList.contains("hidden")) toastEl.classList.add("hidden");
+    }
+  });
+
+  ipc({ rb: "dlPage", action: "state", id: 0 });
+  requestAnimationFrame(function () { ipc({ rb: "ready" }); });
+})();
+</script>
+</body>
+</html>
